@@ -1,0 +1,42 @@
+# Template Schemas 1.2.1: constraints from every definition of a job parameter are merged.
+# The item.allowedValues lists are intersected to [1.5]. The item 2.5, which the job template allows, is refused.
+# Each template is valid alone, and the job template alone accepts the value.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  name: TestJob
+  parameterDefinitions:
+  - name: Values
+    type: LIST[FLOAT]
+    item:
+      allowedValues: [1.5, 2.5]
+  steps:
+  - name: Step1
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - print(r'VALUES={{Param.Values}}')
+parameters:
+  Values: [2.5]
+environments:
+- specificationVersion: environment-2023-09
+  extensions:
+  - EXPR
+  parameterDefinitions:
+  - name: Values
+    type: LIST[FLOAT]
+    item:
+      allowedValues: [0.5, 1.5]
+  environment:
+    name: Env1
+    script:
+      actions:
+        onEnter:
+          command: python
+          args:
+          - -c
+          - print()

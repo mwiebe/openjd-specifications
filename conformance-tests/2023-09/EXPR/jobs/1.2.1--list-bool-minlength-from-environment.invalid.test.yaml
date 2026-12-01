@@ -1,0 +1,39 @@
+# Template Schemas 1.2.1: constraints from every definition of a job parameter are merged.
+# The environment template sets minLength 2; the job template sets no length. The value has 1 item.
+# Each template is valid alone, and the job template alone accepts the value.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  name: TestJob
+  parameterDefinitions:
+  - name: Values
+    type: LIST[BOOL]
+  steps:
+  - name: Step1
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - print(r'VALUES={{Param.Values}}')
+parameters:
+  Values: [true]
+environments:
+- specificationVersion: environment-2023-09
+  extensions:
+  - EXPR
+  parameterDefinitions:
+  - name: Values
+    type: LIST[BOOL]
+    minLength: 2
+  environment:
+    name: Env1
+    script:
+      actions:
+        onEnter:
+          command: python
+          args:
+          - -c
+          - print()

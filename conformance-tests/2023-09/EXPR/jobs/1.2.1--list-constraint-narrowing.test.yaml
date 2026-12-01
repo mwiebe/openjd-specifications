@@ -1,0 +1,101 @@
+# Template Schemas 1.2.1: constraints from every definition of an EXPR job parameter are merged:
+# lengths and item bounds narrow, and item.allowedValues lists are intersected. Each value here
+# satisfies the merged definition, so the job runs.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  name: TestJob
+  parameterDefinitions:
+  - name: Nums
+    type: LIST[INT]
+    minLength: 2
+    item:
+      maxValue: 60
+      allowedValues: [2, 3, 50, 70]
+  - name: Names
+    type: LIST[STRING]
+    item:
+      maxLength: 2
+      allowedValues: [cd, ef, gh]
+  - name: Scales
+    type: LIST[FLOAT]
+    item:
+      maxValue: 2.5
+  - name: Grid
+    type: LIST[LIST[INT]]
+    maxLength: 2
+    item:
+      maxLength: 2
+      item:
+        maxValue: 9
+        allowedValues: [0, 1, 9]
+  - name: Flags
+    type: LIST[BOOL]
+    maxLength: 2
+  - name: Frames
+    type: RANGE_EXPR
+    maxLength: 10
+  steps:
+  - name: Step1
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - print(r'NUMS={{Param.Nums[0]}},{{Param.Nums[1]}} NAMES={{Param.Names[0]}},{{Param.Names[1]}} SCALES={{Param.Scales[0]}},{{Param.Scales[1]}} GRID={{Param.Grid[0][0]}},{{Param.Grid[0][1]}},{{Param.Grid[1][0]}} FLAGS={{Param.Flags[0]}},{{Param.Flags[1]}} FRAMES={{len(list(Param.Frames))}}')
+parameters:
+  Nums: [2, 50]
+  Names: [cd, ef]
+  Scales: [0.5, 2.5]
+  Grid: [[0, 9], [1]]
+  Flags: [true, false]
+  Frames: '1-3'
+environments:
+- specificationVersion: environment-2023-09
+  extensions:
+  - EXPR
+  parameterDefinitions:
+  - name: Nums
+    type: LIST[INT]
+    minLength: 1
+    maxLength: 5
+    item:
+      minValue: 0
+      maxValue: 100
+      allowedValues: [1, 2, 3, 50]
+  - name: Names
+    type: LIST[STRING]
+    maxLength: 3
+    item:
+      minLength: 1
+      allowedValues: [ab, cd, ef]
+  - name: Scales
+    type: LIST[FLOAT]
+    item:
+      minValue: 0.5
+  - name: Grid
+    type: LIST[LIST[INT]]
+    item:
+      minLength: 1
+      item:
+        minValue: 0
+  - name: Flags
+    type: LIST[BOOL]
+    minLength: 1
+  - name: Frames
+    type: RANGE_EXPR
+    minLength: 1
+  environment:
+    name: Env1
+    script:
+      actions:
+        onEnter:
+          command: python
+          args:
+          - -c
+          - print()
+expected:
+  output:
+  - NUMS=2,50 NAMES=cd,ef SCALES=0.5,2.5 GRID=0,9,1 FLAGS=true,false FRAMES=3
