@@ -1,6 +1,7 @@
 # Template Schemas §7.4.2 (RFC 0010): in an entry whose enableIf is not known at template validation, a failure
 # that depends on a value is not reported before the Job is created. "{{ 1 // 0 }}" fails only if the entry is enabled,
-# so the template is valid. The same value in an entry with no enableIf is rejected.
+# so the template is valid. The same value in an entry with no enableIf fails for every input, and should be rejected
+# at template validation (§7.6 rule 6).
 specificationVersion: jobtemplate-2023-09
 extensions:
 - ENV_PARAMS

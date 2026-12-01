@@ -1059,10 +1059,11 @@ Where:
        evaluated when the Job is created, before the entry's name is resolved. A `null` result is an error. If omitted,
        the entry is enabled. Where it is `false`, the entry is *disabled*. A disabled entry requests nothing and
        supplies no values. Its *parameters* are not checked: constraints 5 and 6 do not apply to it, so a key that the
-       Environment does not declare, or a value that it would reject, is not an error. Template validation reports in
-       its values only the errors that [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) lists. A disabled
-       entry whose name resolves to no Environment has no effect, whatever *required* says. Nor does one whose name
-       resolves to an Environment without `ENV_PARAMS` active ([&lt;Environment&gt;](#4-environment) *activation*).
+       Environment does not declare, or a value that it would reject, is not an error. Each of its values must still be
+       one of the forms of an `<EnvironmentParameterValue>`, and in one that contains `{{ }}` template validation
+       reports only the errors that [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) lists. A disabled entry
+       whose name resolves to no Environment has no effect, whatever *required* says. Nor does one whose name resolves
+       to an Environment without `ENV_PARAMS` active ([&lt;Environment&gt;](#4-environment) *activation*).
        Otherwise its effect depends on the *activation* of the Environment it names:
         * `ON_REQUEST` — The Step does not request the Environment, as if the entry were absent.
         * `BY_DEFAULT` — The Step *declines* the Environment. Its Sessions do not enter it, exactly as for an
@@ -2410,8 +2411,8 @@ Job runs, and does not declare the files that the Job reads or writes.
    for that Step (see [§3.2.2](#322-effective-environment-parameter-values)). A literal `default`, one that contains no
    `{{ }}`, is also checked at template validation, even when every Step supplies the parameter and even when the
    Environment's *enableIf* disables it for every Step that would take the `default`. Any other `default` is checked
-   only for the Steps that take it. Before the Job is created, one that may not be evaluated is checked only for the
-   errors that [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) lists.
+   only for the Steps that take it. Before the Job is created, one that may not be evaluated is checked, apart from
+   item 1, only for the errors that [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) lists.
 3. *PATH values* — A value of a PATH parameter, and each element of a LIST[PATH] value, is used as given. It is never
    joined with a directory, and it need not be absolute: unlike a PATH Job Parameter, whose value the submitting
    workstation resolves and may use to choose files to send with the Job, an Environment parameter value only reaches
@@ -2907,10 +2908,10 @@ each of these is a *value that may not be evaluated*:
    ([§3.2.2](#322-effective-environment-parameter-values) items 1 and 6), and the Step's entry for it, if it has one,
    is known to be enabled and does not supply the parameter. No Step is known to take a `default` of an Environment
    Template validated alone.
-5. Any other value of an entry for an Environment that may be disabled for the Step (§3.2.2 item 1): one whose
-   *activation* is not `ALWAYS` and whose *enableIf* is known to be `false` or is not known, or one with an
-   *exclusiveGroup* whose Sessions the Step is not known to enter ([&lt;Environment&gt;](#4-environment)). Job creation
-   does not check the effective values of an Environment that is disabled for the Step (§3.2.2 item 3).
+5. A value of an entry not covered by cases 1 to 3, for an Environment that may be disabled for the Step (§3.2.2 item
+   1): one whose *activation* is not `ALWAYS` and whose *enableIf* is known to be `false` or is not known, or one with
+   an *exclusiveGroup* whose Sessions the Step is not known to enter ([&lt;Environment&gt;](#4-environment)). Job
+   creation does not check the effective values of an Environment that is disabled for the Step (§3.2.2 item 3).
 
 A value that the Environment's own *enableIf* reads is not one of these where a Step certainly uses it: the Step's
 entry for the Environment, if it has one, is known to be enabled, the Environment is known to apply to the Step and has
@@ -2943,22 +2944,25 @@ or an index out of range, nor the conversion of the result to the parameter's ty
 evaluates and checks. As when the Job is created, evaluation stops at the first failure, so a name after it is not
 reached: `"{{ (1 // 0) + nosuchfn(1) }}"` and `"{{ 1 // 0 }}{{ nosuchfn(1) }}"` give no error.
 
-This section does not change the check that each value is one of the forms of an `<EnvironmentParameterValue>`
-(§3.2.2 item 4), or that a `default` of a list-typed parameter that is not a literal is a single `{{ }}` expression
-(§4.5 item 1). For an entry value, the rule that a list-typed value is a list literal or a single `{{ }}` expression is
-part of its type (§3.2.2 item 3), so it is not checked in a value that may not be evaluated.
+This section does not change the check that each value is one of the forms of an `<EnvironmentParameterValue>` (§3.2
+*enableIf*, §3.2.2 item 4), or that a `default` of a list-typed parameter that is not a literal is a single `{{ }}`
+expression (§4.5 item 1). For an entry value, the rule that a list-typed value is a list literal or a single `{{ }}`
+expression is part of its type (§3.2.2 item 3), so it is not checked in a value that may not be evaluated.
 
 So for an INT parameter, `"{{ nosuchfn(1) }}"` and `"{{ Param.Typo }}"` are errors in every case. `"{{ len(5) }}"`,
 `"{{ 1 // 0 }}"`, `"{{ int('x') }}"` and `"{{ 'abc' }}"` are errors only in a value that is certainly evaluated.
-`"{{ abs('5') }}"` is not an error in any case, since with the target type it resolves to 5, and
-`"{{ 'a' * 200000000 }}"` exceeds the recommended default memory limit and is an error everywhere.
+`"{{ abs('5') }}"` is not an error in any case: with the target type it resolves to 5, and without one (case 3) its type
+error is not reported. `"{{ 'a' * 200000000 }}"` exceeds the recommended default memory limit, and so is an error
+everywhere at that limit.
 
 Reporting a name that resolves nowhere or an exceeded budget in a value that may not be evaluated is an exception to
 [§7.6](#76-expression-fields) rule 6, which forbids reporting an error that some inputs would avoid: an input for which
 Job creation does not evaluate the value avoids it, and for a disabled entry every input does. A name that resolves
 nowhere is reported because it does not depend on any value: it is a mistake in the template, and every Job that
 evaluates the value fails on it. An exceeded budget is reported because template validation's own evaluation exceeded
-it, whatever Job creation would do. The failures that are not reported are those that rule 6 forbids reporting.
+it, whatever Job creation would do. The other failures are not reported in a value that may not be evaluated even where
+an implementation could show that every input evaluates the value, which rule 6 alone would recommend; where some input
+does not, rule 6 already forbids reporting them.
 
 ### 7.5. Numeric strings
 
