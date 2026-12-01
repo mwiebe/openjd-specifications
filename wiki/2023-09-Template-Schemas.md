@@ -1060,11 +1060,13 @@ Where:
        the entry is enabled. Where it is `false`, the entry is *disabled*. A disabled entry requests nothing and
        supplies no values. Its *parameters* are not checked: constraints 5 and 6 do not apply to it, so a key that the
        Environment does not declare, or a value that it would reject, is not an error. Each of its values must still be
-       one of the forms of an `<EnvironmentParameterValue>`, and in one that contains `{{ }}` template validation
-       reports only the errors that [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) lists. A disabled entry
-       whose name resolves to no Environment has no effect, whatever *required* says. Nor does one whose name resolves
-       to an Environment without `ENV_PARAMS` active ([&lt;Environment&gt;](#4-environment) *activation*).
-       Otherwise its effect depends on the *activation* of the Environment it names:
+       one of the forms of an `<EnvironmentParameterValue>` as [§3.2.2](#322-effective-environment-parameter-values)
+       item 4 says, so a `null` or an object is an error, though a literal of another type is not. In a value that
+       contains `{{ }}`, template validation reports only the errors that
+       [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) lists. A disabled entry whose name resolves to no
+       Environment has no effect, whatever *required* says. Nor does one whose name resolves to an Environment without
+       `ENV_PARAMS` active ([&lt;Environment&gt;](#4-environment) *activation*). Otherwise its effect depends on the
+       *activation* of the Environment it names:
         * `ON_REQUEST` — The Step does not request the Environment, as if the entry were absent.
         * `BY_DEFAULT` — The Step *declines* the Environment. Its Sessions do not enter it, exactly as for an
           `ON_REQUEST` Environment that the Step does not request. The Environment's *enableIf* is not evaluated for the
@@ -2889,9 +2891,9 @@ text (§4.5 item 3).
 
 #### 7.4.2. `ENV_PARAMS` Values That May Not Be Evaluated
 
-Template validation checks some values of the `ENV_PARAMS` extension that Job creation evaluates only for some inputs,
-or whose failures it reports only for some, or whose target type is not known until then. Before the Job is created,
-each of these is a *value that may not be evaluated*:
+Template validation checks some values of the `ENV_PARAMS` extension that Job creation evaluates for only some inputs or
+for none, or whose failures it reports only for some, or whose target type is not known until then. Before the Job is
+created, each of these is a *value that may not be evaluated*:
 
 1. A value of an *environment* entry whose *enableIf* is not known ([§7.6](#76-expression-fields) rule 5). Job creation
    evaluates it only if the entry is enabled.
@@ -2907,7 +2909,8 @@ each of these is a *value that may not be evaluated*:
    `default` when the Environment is known to apply to the Step and not to be disabled for it
    ([§3.2.2](#322-effective-environment-parameter-values) items 1 and 6), and the Step's entry for it, if it has one,
    is known to be enabled and does not supply the parameter. No Step is known to take a `default` of an Environment
-   Template validated alone.
+   Template validated alone. A validator that is given the Environment Templates with the Job Template may treat their
+   `default`s as it treats a Job Environment's.
 5. A value of an entry not covered by cases 1 to 3, for an Environment that may be disabled for the Step (§3.2.2 item
    1): one whose *activation* is not `ALWAYS` and whose *enableIf* is known to be `false` or is not known, or one with
    an *exclusiveGroup* whose Sessions the Step is not known to enter ([&lt;Environment&gt;](#4-environment)). Job
@@ -2924,8 +2927,8 @@ A literal value has no expression to evaluate, and §3.2 and §4.5 say when it i
 evaluated and that contains `{{ }}` is evaluated at template validation, with the values not yet known as
 `unresolved[T]` ([§7.6](#76-expression-fields) rule 5), and with the parameter's type as its target type where the
 value is a single `{{ }}` expression and the type is known: for a parameter of a Job Environment, and for a `default`.
-An entry value of case 3 has no target type, unless the validator resolves the entry. Only these failures are
-reported:
+An entry value of case 3 has no target type, unless the validator resolves the entry. Template validation reports
+these failures, and only these:
 
 1. A parse error, which template validation reports in every format string.
 2. A name that resolves nowhere: an undefined symbol, an unknown function, or a method or property that no type has,
@@ -2961,8 +2964,8 @@ Job creation does not evaluate the value avoids it, and for a disabled entry eve
 nowhere is reported because it does not depend on any value: it is a mistake in the template, and every Job that
 evaluates the value fails on it. An exceeded budget is reported because template validation's own evaluation exceeded
 it, whatever Job creation would do. The other failures are not reported in a value that may not be evaluated even where
-an implementation could show that every input evaluates the value, which rule 6 alone would recommend; where some input
-does not, rule 6 already forbids reporting them.
+an implementation could show that Job creation fails with them for every input, as rule 6 alone would then recommend;
+where some input does not evaluate the value, rule 6 already forbids reporting them.
 
 ### 7.5. Numeric strings
 

@@ -573,7 +573,8 @@ Expression Language's rules for unknown operands give a result with the values n
 an implementation should report before the Job is created, and which it must not. The new
 [§7.4.2](../wiki/2023-09-Template-Schemas.md#742-env_params-values-that-may-not-be-evaluated) says what template
 validation reports in a value that Job creation may not evaluate, such as a value of a disabled entry or a `default`
-that no Step is known to take: parse errors, names that resolve nowhere and exceeded budgets, and no other failure.
+that no Step is known to take: parse errors, names that resolve nowhere and exceeded budgets, and no other failure of
+its evaluation.
 
 ### Expression Language
 
