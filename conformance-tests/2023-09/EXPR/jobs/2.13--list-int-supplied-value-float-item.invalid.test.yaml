@@ -1,0 +1,22 @@
+# Template Schemas §2.13: each item of a LIST[INT] value is an integer or an <intstring>. The supplied item 1.0
+# is a float, which is neither, so job creation must fail, as it does for the INT value "1.0", which is not an
+# <intstring> (§7.5).
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  name: TestJob
+  parameterDefinitions:
+  - name: Values
+    type: LIST[INT]
+  steps:
+  - name: Step1
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - print(r'VALUES:{{ Param.Values }}')
+parameters:
+  Values: [1, 1.0]

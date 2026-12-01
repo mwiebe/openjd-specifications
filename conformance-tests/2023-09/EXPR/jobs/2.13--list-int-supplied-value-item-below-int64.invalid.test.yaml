@@ -1,0 +1,24 @@
+# Template Schemas §2.13: each item of a LIST[INT] value is an integer, and an int is a 64-bit signed integer
+# (Expression Language §1.2.1). The supplied item -9223372036854775809 is one below the smallest, so job creation
+# must fail. A parser that reads the number as the nearest 64-bit float gets exactly -2^63, which is in range, so
+# this pins that the item is not read through a float. The other end is
+# 2.13--list-int-supplied-value-item-above-int64, and the accepted ends are 2.13--list-int-supplied-value-int64-bounds.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  name: TestJob
+  parameterDefinitions:
+  - name: Values
+    type: LIST[INT]
+  steps:
+  - name: Step1
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - print(r'VALUES:{{ Param.Values }}')
+parameters:
+  Values: [1, -9223372036854775809]
