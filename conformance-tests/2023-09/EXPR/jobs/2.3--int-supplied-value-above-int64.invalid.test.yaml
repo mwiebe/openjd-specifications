@@ -1,0 +1,24 @@
+# Template Schemas §2.3 and Expression Language §1.2.2: with the EXPR extension, Param.<name> of an INT parameter is
+# an int, and an int is a 64-bit signed integer (Expression Language §1.2.1). The supplied value 9223372036854775808
+# (2^63) is one above the largest, so job creation must fail. The other end is
+# 2.3--int-supplied-value-below-int64.invalid.test.yaml, and the accepted ends are
+# 2.3--int-supplied-value-int64-bounds.test.yaml.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  name: TestJob
+  parameterDefinitions:
+  - name: Value
+    type: INT
+  steps:
+  - name: Step1
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - print(r'VALUE:{{ Param.Value }}')
+parameters:
+  Value: '9223372036854775808'

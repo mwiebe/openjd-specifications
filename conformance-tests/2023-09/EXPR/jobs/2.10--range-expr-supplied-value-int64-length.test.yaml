@@ -1,0 +1,26 @@
+# Template Schemas §2.10 and Expression Language §1.2.1 and §1.2.2: the supplied value 1-9223372036854775807 has an
+# integer at the int64 maximum and denotes 2^63-1 values, the largest count an int holds, so it is accepted, and len()
+# of it (Expression Language §2.2.1) is that int. The value one past the end is refused
+# (2.10--range-expr-supplied-value-endpoint-above-int64.invalid.test.yaml).
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  name: TestJob
+  parameterDefinitions:
+  - name: Frames
+    type: RANGE_EXPR
+  steps:
+  - name: Step1
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - print(r'FRAMES:{{ Param.Frames }} LEN:{{ len(Param.Frames) }}')
+parameters:
+  Frames: '1-9223372036854775807'
+expected:
+  output:
+  - FRAMES:1-9223372036854775807 LEN:9223372036854775807
