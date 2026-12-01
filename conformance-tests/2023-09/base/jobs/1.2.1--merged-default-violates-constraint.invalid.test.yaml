@@ -6,7 +6,6 @@ template:
     type: INT
     minValue: 100
     maxValue: 200
-    default: 50
   steps:
   - name: Step1
     script:
@@ -23,7 +22,7 @@ environments:
     type: INT
     minValue: 0
     maxValue: 1000
-    default: 0
+    default: 50
   environment:
     name: TestEnv
     variables:

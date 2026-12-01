@@ -7,7 +7,6 @@ template:
     allowedValues:
     - 30
     - 40
-    default: 0
   steps:
   - name: Step1
     script:
@@ -17,6 +16,8 @@ template:
           args:
           - -c
           - print(r'MERGE:success')
+parameters:
+  Value: '30'
 environments:
 - specificationVersion: environment-2023-09
   parameterDefinitions:
@@ -25,7 +26,6 @@ environments:
     allowedValues:
     - 10
     - 20
-    default: 0
   environment:
     name: TestEnv
     variables:
