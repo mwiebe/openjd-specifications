@@ -1,0 +1,19 @@
+# Template Schemas §3.4.1.1 and §7.5: a string element of an INT range list is an <intstring>, an optional sign and
+# base-10 digits with white space around them. "3_0" has a digit separator, so it is not one.
+specificationVersion: jobtemplate-2023-09
+name: TestJob
+steps:
+- name: Step1
+  parameterSpace:
+    taskParameterDefinitions:
+    - name: Frame
+      type: INT
+      range:
+      - 1
+      - "3_0"
+  script:
+    actions:
+      onRun:
+        command: echo
+        args:
+        - "{{Task.Param.Frame}}"

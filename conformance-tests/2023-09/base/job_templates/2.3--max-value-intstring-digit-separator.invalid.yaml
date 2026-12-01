@@ -1,0 +1,16 @@
+# Template Schemas §2.3 and §7.5: an INT Job Parameter's maxValue written as a string is an <intstring>, an optional
+# sign and base-10 digits with white space around them. "3_0" has a digit separator, so it is not one.
+specificationVersion: jobtemplate-2023-09
+name: TestJob
+parameterDefinitions:
+- name: MyParam
+  type: INT
+  maxValue: "3_0"
+steps:
+- name: Step1
+  script:
+    actions:
+      onRun:
+        command: echo
+        args:
+        - "{{Param.MyParam}}"
