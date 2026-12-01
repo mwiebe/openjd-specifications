@@ -1059,10 +1059,11 @@ Where:
        evaluated when the Job is created, before the entry's name is resolved. A `null` result is an error. If omitted,
        the entry is enabled. Where it is `false`, the entry is *disabled*. A disabled entry requests nothing and
        supplies no values. Its *parameters* are not checked: constraints 5 and 6 do not apply to it, so a key that the
-       Environment does not declare, or a value that it would reject, is not an error. A disabled entry whose name
-       resolves to no Environment has no effect, whatever *required* says. Nor does one whose name resolves to an
-       Environment without `ENV_PARAMS` active ([&lt;Environment&gt;](#4-environment) *activation*). Otherwise its
-       effect depends on the *activation* of the Environment it names:
+       Environment does not declare, or a value that it would reject, is not an error. Template validation reports in
+       its values only the errors that [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) lists. A disabled
+       entry whose name resolves to no Environment has no effect, whatever *required* says. Nor does one whose name
+       resolves to an Environment without `ENV_PARAMS` active ([&lt;Environment&gt;](#4-environment) *activation*).
+       Otherwise its effect depends on the *activation* of the Environment it names:
         * `ON_REQUEST` — The Step does not request the Environment, as if the entry were absent.
         * `BY_DEFAULT` — The Step *declines* the Environment. Its Sessions do not enter it, exactly as for an
           `ON_REQUEST` Environment that the Step does not request. The Environment's *enableIf* is not evaluated for the
@@ -1137,7 +1138,7 @@ only to an enabled entry, and constraint 6 only where the Environment is not dis
 
 The keys and values of an entry that is enabled when the Job is created are checked then (item 2). For an entry whose
 *enableIf* is not known at template validation, an error in them is reported before then only as
-[§7.6](#76-expression-fields) rule 6 says.
+[§7.6](#76-expression-fields) rule 6 and [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) say.
 
 Constraint 7 depends only on the Step's entries, the Environments' *activation*, and which parameters have a `default`.
 It is checked at template validation for the *jobEnvironments* entries, and when the Job is created for every
@@ -1148,8 +1149,9 @@ otherwise an error is reported only as §7.6 rule 6 says. Any other check that d
 an Environment is disabled is made at template validation where §7.4 says, and otherwise when the Job is created; §7.6
 rule 6 says when its error should be reported earlier.
 
-For an entry that names no *jobEnvironments* entry, template validation can check only constraints 1–4, 8, and 9, and
-that each value has one of the forms of an `<EnvironmentParameterValue>`. A validator that is given the Environment
+For an entry that names no *jobEnvironments* entry, template validation can check only constraints 1–4, 8, and 9,
+that each value has one of the forms of an `<EnvironmentParameterValue>`, and each value's expressions for the errors
+that [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) lists. A validator that is given the Environment
 Templates a scheduler will attach can resolve the entry as [§3.2.1](#321-resolving-external-environments) describes. It
 can then check constraints 5–7 before the Job is created.
 
@@ -1252,8 +1254,9 @@ rules apply:
    is one of the forms of an `<EnvironmentParameterValue>`. So a `null` or an object is an error. Constraint 7 applies
    to it as to any Environment that applies to the Step.
 5. At template validation, the *enableIf* is known when [§7.6](#76-expression-fields) rule 5 says it is. This bears
-   only on which errors template validation reports ([§7.4](#74-template-processing-stages), §7.6 rule 6). When the Job
-   is created, the *enableIf* is evaluated again, as item 2 says, and, if it is evaluated for no Step, once for the Job
+   only on which errors template validation reports ([§7.4](#74-template-processing-stages), §7.6 rule 6,
+   [§7.4.2](#742-env_params-values-that-may-not-be-evaluated)). When the Job is created, the *enableIf* is
+   evaluated again, as item 2 says, and, if it is evaluated for no Step, once for the Job
    ([&lt;Environment&gt;](#4-environment) *enableIf*).
 6. An Environment whose *activation* is `ALWAYS` cannot be disabled (see [&lt;Environment&gt;](#4-environment)
    *activation*).
@@ -2444,7 +2447,8 @@ Job runs, and does not declare the files that the Job reads or writes.
    for that Step (see [§3.2.2](#322-effective-environment-parameter-values)). A literal `default`, one that contains no
    `{{ }}`, is also checked at template validation, even when every Step supplies the parameter and even when the
    Environment's *enableIf* disables it for every Step that would take the `default`. Any other `default` is checked
-   only for the Steps that take it.
+   only for the Steps that take it. Before the Job is created, one that no Step is known to take is checked only for
+   the errors that [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) lists.
 3. *PATH values* — A value of a PATH parameter, and each element of a LIST[PATH] value, is used as given. It is never
    joined with a directory, and it need not be absolute: unlike a PATH Job Parameter, whose value the submitting
    workstation resolves and may use to choose files to send with the Job, an Environment parameter value only reaches
@@ -2842,7 +2846,7 @@ different sets of values are known, which determines which format strings can be
 
 | Stage | When | Known Values | Unknown Values | What Happens |
 |-------|------|-------------|----------------|--------------|
-| **Template validation** | `openjd check` or equivalent | Literal values, parameter type declarations, and the documents the validator is given | Every Job Parameter (`Param.*`, `RawParam.*`), `Job.Name`, `Job.EnvNames`, `Step.Name`, `Task.*`, `Session.*`, and every `Env.*` value; the value of every format string that contains a `{{ }}` expression; the documents of the submission that the validator is not given, such as the Environment Templates to be attached when it validates a Job Template; the Worker Host and its path mapping rules | Syntax validation, structural checks. With the `EXPR` extension: type checking of expressions using declared parameter types. `Job.Name` and `Step.Name` are available as `unresolved[string]`. With the `ENV_PARAMS` extension: `Env.Param.*` is type-checked against the Environment's *envParameterDefinitions* and `Job.EnvNames` is `unresolved[list[string]]`; literal Environment parameter `default`s, and literal `environment:` values for Job Environments in entries whose *enableIf* is absent or known to be `true`, for an Environment known not to be disabled for the Step ([§7.6](#76-expression-fields) rule 5, and for an Environment with an *exclusiveGroup* the bullets of [&lt;Environment&gt;](#4-environment) on what is known before the Job is created), are checked against their definitions, and PATH and LIST[PATH] Job Parameter defaults are checked as [§2.2](#22-jobpathparameterdefinition) says. |
+| **Template validation** | `openjd check` or equivalent | Literal values, parameter type declarations, and the documents the validator is given | Every Job Parameter (`Param.*`, `RawParam.*`), `Job.Name`, `Job.EnvNames`, `Step.Name`, `Task.*`, `Session.*`, and every `Env.*` value; the value of every format string that contains a `{{ }}` expression; the documents of the submission that the validator is not given, such as the Environment Templates to be attached when it validates a Job Template; the Worker Host and its path mapping rules | Syntax validation, structural checks. With the `EXPR` extension: type checking of expressions using declared parameter types. `Job.Name` and `Step.Name` are available as `unresolved[string]`. With the `ENV_PARAMS` extension: `Env.Param.*` is type-checked against the Environment's *envParameterDefinitions* and `Job.EnvNames` is `unresolved[list[string]]`; literal Environment parameter `default`s, and literal `environment:` values for Job Environments in entries whose *enableIf* is absent or known to be `true`, for an Environment known not to be disabled for the Step ([§7.6](#76-expression-fields) rule 5, and for an Environment with an *exclusiveGroup* the bullets of [&lt;Environment&gt;](#4-environment) on what is known before the Job is created), are checked against their definitions, and PATH and LIST[PATH] Job Parameter defaults are checked as [§2.2](#22-jobpathparameterdefinition) says. A value that may not be evaluated is checked as [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) says. |
 | **Job creation** | Job submission with parameter values | Every document of the submission, `RawParam.*`, `Param.*` other than PATH and LIST[PATH], `Job.Name`, `Step.Name`, and the value of each format string not annotated `@fmtstring[host]` once it is resolved; with `ENV_PARAMS`, `Job.EnvNames` once [§7.4.1](#741-job-creation-with-env_params) step 1 determines the attached Environments, and, once [§7.4.1](#741-job-creation-with-env_params) step 5 resolves them, each Step's Environment parameter effective values (`Env.RawParam.*`, and `Env.Param.*` other than PATH and LIST[PATH]) | `Task.*`, `Session.*`, `Env.File.*`; `Param.*` and `Env.Param.*` of PATH and LIST[PATH] type; with `ENV_PARAMS`, an Environment's `Env.Param.*` and `Env.RawParam.*`, and for a Step Environment its Step's `let` bindings, where its *enableIf* or *hostRequirements* are evaluated once for the Job, and a superseded Environment's values that fail to resolve or do not convert ([§7.4.1](#741-job-creation-with-env_params) steps 6 and 8); the value of each format string annotated `@fmtstring[host]` that contains a `{{ }}` expression; the Worker Host and its path mapping rules | Parameter values are bound. Format strings not annotated `@fmtstring[host]` are resolved (e.g., `name`, `parameterSpace` ranges). PATH and `LIST[PATH]` Job Parameter defaults must be relative and are joined with the job template directory (see [§2.2](#22-jobpathparameterdefinition)); relative PATH and `LIST[PATH]` parameter values are joined with the current working directory. With the `EXPR` extension: `let` bindings in `<StepTemplate>` are evaluated; expressions in TEMPLATE scope are fully evaluated; `Job.Name` and `Step.Name` are concrete. With the `ENV_PARAMS` extension, the steps of [§7.4.1](#741-job-creation-with-env_params) are taken. |
 | **Task execution** | On the worker host | All values, including `Task.*`, `Session.*`, `Env.File.*`, `Env.Param.*`, `Env.RawParam.*`, and path mapping rules | *(none)* | Format strings annotated `@fmtstring[host]` are resolved. Path mapping rules are applied to PATH-type parameters, including PATH and LIST[PATH] Environment parameters (`ENV_PARAMS`). Embedded files are written. With the `EXPR` extension: `let` bindings in `<StepScript>` and `<EnvironmentScript>` are evaluated; all remaining expressions are fully evaluated. |
 
@@ -2857,6 +2861,8 @@ which other errors an implementation should report before the Job is created, an
 an Environment's *enableIf* and *hostRequirements* are also evaluated at Job creation with some of the values they read
 never known, where [§7.4.1](#741-job-creation-with-env_params) steps 6 and 8 say, and those evaluations report only the
 errors that hold whatever those values are.
+[§7.4.2](#742-env_params-values-that-may-not-be-evaluated) says which errors template validation reports in a value of
+the `ENV_PARAMS` extension that Job creation may not evaluate.
 
 The `@fmtstring` and `@fmtstring[host]` annotations in this specification indicate which stage
 a format string is resolved in. An expression field, marked `@expr <type>` (see [§7.6](#76-expression-fields)),
@@ -2929,6 +2935,70 @@ which of them an implementation reports, and in what order, is not specified.
 Environment parameter PATH and LIST[PATH] values are used as given, never joined with any directory (see
 [§4.5](#45-environmentparameterdefinition-extension-env_params)), and a string that becomes such a value keeps its
 text (§4.5 item 3).
+
+#### 7.4.2. `ENV_PARAMS` Values That May Not Be Evaluated
+
+Template validation checks some format strings of the `ENV_PARAMS` extension that Job creation evaluates only for some
+inputs, or whose failures it reports only for some, or whose target type is not known until then. Before the Job is
+created, each of these is a *value that may not be evaluated*:
+
+1. A value of an *environment* entry whose *enableIf* is not known ([§7.6](#76-expression-fields) rule 5). Job creation
+   evaluates it only if the entry is enabled.
+2. A value of a disabled entry, one whose *enableIf* is known to be `false`. A disabled entry supplies no values
+   ([§3.2](#32-stepdependency) *enableIf*), so Job creation never evaluates it.
+3. A value of an entry that names no *jobEnvironments* entry. Which Environment it names, and whether that Environment
+   declares the parameter and with what type, is not known until the Job is created
+   ([§3.2.1](#321-resolving-external-environments)). A validator that is given the Environment Templates to be attached,
+   and resolves the entry, may check the value as one for the Environment it resolves to.
+4. A `default` that contains `{{ }}` and that no Step is known to take
+   ([§4.5](#45-environmentparameterdefinition-extension-env_params) item 2). A Step is known to take a Job Environment's
+   `default` when the Environment is known to apply to the Step and not to be disabled for it
+   ([§3.2.2](#322-effective-environment-parameter-values) item 1), and the Step has no enabled entry for it that
+   supplies the parameter. No Step is known to take a `default` of an Environment Template validated alone.
+5. Any other value for an Environment that is or may be disabled for the Step: one whose *enableIf* is known to be
+   `false` or is not known, or that has an *exclusiveGroup* (§3.2.2 item 1). Job creation does not check the effective
+   values of an Environment that is disabled for the Step (§3.2.2 item 3).
+
+A value that the Environment's own *enableIf* reads is not one of these where a Step is known to use it: the Step's
+entry for the Environment, if it has one, is known to be enabled, the Environment applies to the Step and has no
+*exclusiveGroup*, and the value is the entry's if the entry supplies the parameter and the `default` otherwise. Job
+creation then resolves and converts the value for the *enableIf*, whatever the *enableIf* gives (§3.2.2 item 2).
+Every value that is not one of these is certainly evaluated, and template validation checks it as
+[§3.2](#32-stepdependency) and [§4.5](#45-environmentparameterdefinition-extension-env_params) say.
+
+A value that may not be evaluated is evaluated at template validation, with the values not yet known as
+`unresolved[T]` ([§7.6](#76-expression-fields) rule 5), and with the parameter's type as its target type where the
+value is a single `{{ }}` expression and the type is known: for a parameter of a Job Environment, and for a `default`.
+An entry value of case 3 has no target type. Only these failures are reported:
+
+1. A parse error.
+2. A name that resolves nowhere: an undefined symbol, an unknown function, or a method or property that no type has,
+   anywhere in the value. The Expression Language reports such a name in a part of an expression that a run may skip
+   ([Names that Resolve Nowhere](2026-02-Expression-Language#static-type-checking-via-unresolved-values)), and here
+   the whole value is such a part.
+3. An exceeded budget: an evaluation that exceeds the memory limit or the operation limit that bounds every evaluation
+   ([Expression Language §1.3.9](2026-02-Expression-Language#139-memory-bounded-evaluation) and
+   [§1.3.10](2026-02-Expression-Language#1310-operation-bounded-evaluation)).
+
+No other failure is reported before the Job is created: not a type error, such as a function call that no signature
+matches, nor a failure that depends on a value, such as a division by zero, a conversion like `int('x')` that fails,
+or an index out of range, nor the conversion of the result to the parameter's type or the parameter's constraints
+([&lt;StepDependency&gt;](#32-stepdependency) constraint 6, §4.5 item 2). Job creation reports them for a value it
+evaluates and checks. As when the Job is created, evaluation of a value stops at the first of its expressions that
+fails, so `"{{ 1 // 0 }}{{ nosuchfn(1) }}"` gives no error. This section does not change the checks of a value's form,
+which §3.2, §3.2.2 item 4 and §4.5 item 1 give.
+
+So for an INT parameter, `"{{ abs('5') }}"` is not an error in any of these cases. `"{{ nosuchfn(1) }}"` and
+`"{{ Param.Typo }}"` are errors in every case, `"{{ 1 // 0 }}"`, `"{{ int('x') }}"` and `"{{ 'abc' }}"` are errors only
+in a value that is certainly evaluated, and `"{{ 'a' * 100000000 }}"` exceeds the default memory limit and is an error
+everywhere.
+
+Reporting a parse error or a name that resolves nowhere is an exception to [§7.6](#76-expression-fields) rule 6, which
+forbids reporting an error that some inputs would avoid: an input for which Job creation does not evaluate the value
+avoids it, and for a disabled entry every input does. It is made because these errors do not depend on any value: they
+are mistakes in the template, and every Job that evaluates the value fails on them. An exceeded budget is reported
+because template validation's own evaluation exceeded it. The failures that are not reported are those that rule 6
+forbids reporting.
 
 ### 7.5. Numeric strings
 
@@ -3014,6 +3084,7 @@ Rules:
    at its own stage, every value it reads is concrete, except where the `ENV_PARAMS` extension evaluates an
    Environment's *enableIf*, or resolves its *hostRequirements*, for a Step for which the Environment is superseded,
    or once for the Job ([&lt;Environment&gt;](#4-environment) items 5–7).
+   [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) states an exception for a value that may not be evaluated.
 
 > **NOTE:** With a BOOL Job Parameter `F`, at template validation `"true"` and `"Param.F or true"` are known to be
 > `true`, `"Param.F and false"` and `"false if Param.F else false"` are known to be `false`, and `"Param.F"`,
