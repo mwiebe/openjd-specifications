@@ -1,6 +1,6 @@
-# Template Schemas §3.4.1.5 and §7.5: chunks.targetRuntimeSeconds written as a Format String must resolve to an <intstring>,
-# an optional sign and base-10 digits with white space around them. "3_0" has a digit separator, so the job cannot
-# be created.
+# Template Schemas §3.4.1.5 and §7.5: chunks.targetRuntimeSeconds written as a Format String must resolve to an
+# <intstring>, an optional sign and base-10 digits with white space around them. "3_0" has a digit separator, so the
+# job cannot be created.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:
