@@ -1,0 +1,29 @@
+# Section 2.3 says it is an error to provide a value for the parameter that is less than
+# *minValue*. A bound of zero is a bound like any other.
+#
+# The parameter has minValue: 0 and the submitted value is -5, on the wrong side of it.
+# Job creation must fail. An implementation that tests the bound for truthiness instead of
+# presence skips a zero bound and admits the job.
+#
+# Positive twin: 2.3--int-float-zero-bounds-satisfied.test.yaml.
+#
+# .invalid.test.yaml, not .invalid.yaml: the template is valid on its own and the error only
+# fires once the submitted value is bound.
+template:
+  specificationVersion: jobtemplate-2023-09
+  name: TestJob
+  parameterDefinitions:
+  - name: Value
+    type: INT
+    minValue: 0
+  steps:
+  - name: Step1
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - print(r'VALUE:{{Param.Value}}:END')
+parameters:
+  Value: -5

@@ -1,0 +1,41 @@
+# Sections 2.3 and 2.4 make minValue and maxValue inclusive bounds, and a bound of zero is a
+# bound like any other.
+#
+# Both parameters have minValue: 0 and maxValue: 0, and the submitted values are 0 and '0.0',
+# the only value inside them. The FLOAT value is a string so that its printed form is fixed.
+# Negative twins: 2.3--int-zero-minvalue-violation.invalid.test.yaml,
+# 2.3--int-zero-maxvalue-violation.invalid.test.yaml,
+# 2.4--float-zero-minvalue-violation.invalid.test.yaml and
+# 2.4--float-zero-maxvalue-violation.invalid.test.yaml.
+#
+# The job must be created and print both values. An implementation that treats a zero bound
+# as exclusive rejects it instead.
+template:
+  specificationVersion: jobtemplate-2023-09
+  name: TestJob
+  parameterDefinitions:
+  - name: Count
+    type: INT
+    minValue: 0
+    maxValue: 0
+  - name: Scale
+    type: FLOAT
+    minValue: 0
+    maxValue: 0.0
+  steps:
+  - name: Step1
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - print(r'COUNT:{{Param.Count}}:SCALE:{{Param.Scale}}:END')
+parameters:
+  Count: 0
+  Scale: '0.0'
+expected:
+  output:
+  - 'COUNT:0:SCALE:0.0:END'
+  forbidden:
+  - '{{Param.'
