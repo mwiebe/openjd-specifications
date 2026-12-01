@@ -2447,8 +2447,8 @@ Job runs, and does not declare the files that the Job reads or writes.
    for that Step (see [§3.2.2](#322-effective-environment-parameter-values)). A literal `default`, one that contains no
    `{{ }}`, is also checked at template validation, even when every Step supplies the parameter and even when the
    Environment's *enableIf* disables it for every Step that would take the `default`. Any other `default` is checked
-   only for the Steps that take it. Before the Job is created, one that no Step is known to take is checked only for
-   the errors that [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) lists.
+   only for the Steps that take it. Before the Job is created, one that may not be evaluated is checked only for the
+   errors that [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) lists.
 3. *PATH values* — A value of a PATH parameter, and each element of a LIST[PATH] value, is used as given. It is never
    joined with a directory, and it need not be absolute: unlike a PATH Job Parameter, whose value the submitting
    workstation resolves and may use to choose files to send with the Job, an Environment parameter value only reaches
@@ -2873,7 +2873,8 @@ execution time on the worker host.
 With the `EXPR` extension enabled, expressions that reference values not yet known at a given
 stage are type-checked using the declared types of those values, catching type errors as early
 as possible. That a format string's value is not known does not change which errors the Expression
-Language reports when template validation evaluates the expressions in it. See the
+Language reports when template validation evaluates the expressions in it, except in a value that may not be
+evaluated ([§7.4.2](#742-env_params-values-that-may-not-be-evaluated)). See the
 [Expression Language](2026-02-Expression-Language) specification for details.
 
 #### 7.4.1. Job Creation with `ENV_PARAMS`
@@ -2938,9 +2939,9 @@ text (§4.5 item 3).
 
 #### 7.4.2. `ENV_PARAMS` Values That May Not Be Evaluated
 
-Template validation checks some format strings of the `ENV_PARAMS` extension that Job creation evaluates only for some
-inputs, or whose failures it reports only for some, or whose target type is not known until then. Before the Job is
-created, each of these is a *value that may not be evaluated*:
+Template validation checks some values of the `ENV_PARAMS` extension that Job creation evaluates only for some inputs,
+or whose failures it reports only for some, or whose target type is not known until then. Before the Job is created,
+each of these is a *value that may not be evaluated*:
 
 1. A value of an *environment* entry whose *enableIf* is not known ([§7.6](#76-expression-fields) rule 5). Job creation
    evaluates it only if the entry is enabled.
@@ -2949,31 +2950,37 @@ created, each of these is a *value that may not be evaluated*:
 3. A value of an entry that names no *jobEnvironments* entry. Which Environment it names, and whether that Environment
    declares the parameter and with what type, is not known until the Job is created
    ([§3.2.1](#321-resolving-external-environments)). A validator that is given the Environment Templates to be attached,
-   and resolves the entry, may check the value as one for the Environment it resolves to.
+   and resolves the entry, may instead treat it as an entry for the Environment it resolves to, as for a Job
+   Environment.
 4. A `default` that contains `{{ }}` and that no Step is known to take
    ([§4.5](#45-environmentparameterdefinition-extension-env_params) item 2). A Step is known to take a Job Environment's
    `default` when the Environment is known to apply to the Step and not to be disabled for it
-   ([§3.2.2](#322-effective-environment-parameter-values) item 1), and the Step has no enabled entry for it that
-   supplies the parameter. No Step is known to take a `default` of an Environment Template validated alone.
-5. Any other value for an Environment that is or may be disabled for the Step: one whose *enableIf* is known to be
-   `false` or is not known, or that has an *exclusiveGroup* (§3.2.2 item 1). Job creation does not check the effective
-   values of an Environment that is disabled for the Step (§3.2.2 item 3).
+   ([§3.2.2](#322-effective-environment-parameter-values) items 1 and 6), and the Step's entry for it, if it has one,
+   is known to be enabled and does not supply the parameter. No Step is known to take a `default` of an Environment
+   Template validated alone.
+5. Any other value of an entry for an Environment that may be disabled for the Step (§3.2.2 item 1): one whose
+   *activation* is not `ALWAYS` and whose *enableIf* is known to be `false` or is not known, or one with an
+   *exclusiveGroup* whose Sessions the Step is not known to enter ([&lt;Environment&gt;](#4-environment)). Job creation
+   does not check the effective values of an Environment that is disabled for the Step (§3.2.2 item 3).
 
-A value that the Environment's own *enableIf* reads is not one of these where a Step is known to use it: the Step's
-entry for the Environment, if it has one, is known to be enabled, the Environment applies to the Step and has no
-*exclusiveGroup*, and the value is the entry's if the entry supplies the parameter and the `default` otherwise. Job
+A value that the Environment's own *enableIf* reads is not one of these where a Step certainly uses it: the Step's
+entry for the Environment, if it has one, is known to be enabled, the Environment is known to apply to the Step and has
+no *exclusiveGroup*, and the value is the entry's if the entry supplies the parameter and the `default` otherwise. Job
 creation then resolves and converts the value for the *enableIf*, whatever the *enableIf* gives (§3.2.2 item 2).
 Every value that is not one of these is certainly evaluated, and template validation checks it as
 [§3.2](#32-stepdependency) and [§4.5](#45-environmentparameterdefinition-extension-env_params) say.
 
-A value that may not be evaluated is evaluated at template validation, with the values not yet known as
+A literal value has no expression to evaluate, and §3.2 and §4.5 say when it is checked. A value that may not be
+evaluated and that contains `{{ }}` is evaluated at template validation, with the values not yet known as
 `unresolved[T]` ([§7.6](#76-expression-fields) rule 5), and with the parameter's type as its target type where the
 value is a single `{{ }}` expression and the type is known: for a parameter of a Job Environment, and for a `default`.
-An entry value of case 3 has no target type. Only these failures are reported:
+An entry value of case 3 has no target type, unless the validator resolves the entry. Only these failures are
+reported:
 
-1. A parse error.
+1. A parse error, which template validation reports in every format string.
 2. A name that resolves nowhere: an undefined symbol, an unknown function, or a method or property that no type has,
-   anywhere in the value. The Expression Language reports such a name in a part of an expression that a run may skip
+   in any part of the value that the evaluation reaches. The Expression Language reports such a name in a part of an
+   expression that a run may skip
    ([Names that Resolve Nowhere](2026-02-Expression-Language#static-type-checking-via-unresolved-values)), and here
    the whole value is such a part.
 3. An exceeded budget: an evaluation that exceeds the memory limit or the operation limit that bounds every evaluation
@@ -2984,21 +2991,25 @@ No other failure is reported before the Job is created: not a type error, such a
 matches, nor a failure that depends on a value, such as a division by zero, a conversion like `int('x')` that fails,
 or an index out of range, nor the conversion of the result to the parameter's type or the parameter's constraints
 ([&lt;StepDependency&gt;](#32-stepdependency) constraint 6, §4.5 item 2). Job creation reports them for a value it
-evaluates and checks. As when the Job is created, evaluation of a value stops at the first of its expressions that
-fails, so `"{{ 1 // 0 }}{{ nosuchfn(1) }}"` gives no error. This section does not change the checks of a value's form,
-which §3.2, §3.2.2 item 4 and §4.5 item 1 give.
+evaluates and checks. As when the Job is created, evaluation stops at the first failure, so a name after it is not
+reached: `"{{ (1 // 0) + nosuchfn(1) }}"` and `"{{ 1 // 0 }}{{ nosuchfn(1) }}"` give no error.
 
-So for an INT parameter, `"{{ abs('5') }}"` is not an error in any of these cases. `"{{ nosuchfn(1) }}"` and
-`"{{ Param.Typo }}"` are errors in every case, `"{{ 1 // 0 }}"`, `"{{ int('x') }}"` and `"{{ 'abc' }}"` are errors only
-in a value that is certainly evaluated, and `"{{ 'a' * 100000000 }}"` exceeds the default memory limit and is an error
-everywhere.
+This section does not change the check that each value is one of the forms of an `<EnvironmentParameterValue>`
+(§3.2.2 item 4), or that a `default` of a list-typed parameter that is not a literal is a single `{{ }}` expression
+(§4.5 item 1). For an entry value, the rule that a list-typed value is a list literal or a single `{{ }}` expression is
+part of its type (§3.2.2 item 3), so it is not checked in a value that may not be evaluated.
 
-Reporting a parse error or a name that resolves nowhere is an exception to [§7.6](#76-expression-fields) rule 6, which
-forbids reporting an error that some inputs would avoid: an input for which Job creation does not evaluate the value
-avoids it, and for a disabled entry every input does. It is made because these errors do not depend on any value: they
-are mistakes in the template, and every Job that evaluates the value fails on them. An exceeded budget is reported
-because template validation's own evaluation exceeded it. The failures that are not reported are those that rule 6
-forbids reporting.
+So for an INT parameter, `"{{ nosuchfn(1) }}"` and `"{{ Param.Typo }}"` are errors in every case. `"{{ len(5) }}"`,
+`"{{ 1 // 0 }}"`, `"{{ int('x') }}"` and `"{{ 'abc' }}"` are errors only in a value that is certainly evaluated.
+`"{{ abs('5') }}"` is not an error in any case, since with the target type it resolves to 5, and
+`"{{ 'a' * 200000000 }}"` exceeds the recommended default memory limit and is an error everywhere.
+
+Reporting a name that resolves nowhere or an exceeded budget in a value that may not be evaluated is an exception to
+[§7.6](#76-expression-fields) rule 6, which forbids reporting an error that some inputs would avoid: an input for which
+Job creation does not evaluate the value avoids it, and for a disabled entry every input does. A name that resolves
+nowhere is reported because it does not depend on any value: it is a mistake in the template, and every Job that
+evaluates the value fails on it. An exceeded budget is reported because template validation's own evaluation exceeded
+it, whatever Job creation would do. The failures that are not reported are those that rule 6 forbids reporting.
 
 ### 7.5. Numeric strings
 

@@ -1,5 +1,5 @@
-# Template Schemas §7.4.2 (RFC 0010): the same with "{{ nosuchfn(1) }}": a name that resolves nowhere
-# is reported in a value for an Environment that may be disabled for the Step. Rejected.
+# Template Schemas §7.4.2 (RFC 0010): a name that resolves nowhere is reported in a Step's value for an Environment that
+# may be disabled for it. Lic's own enableIf is not known, and the entry value "{{ nosuchfn(1) }}" is rejected.
 specificationVersion: jobtemplate-2023-09
 extensions:
 - ENV_PARAMS
