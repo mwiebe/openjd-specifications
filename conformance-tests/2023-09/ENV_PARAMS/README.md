@@ -138,6 +138,9 @@ and every attached Environment from an Environment Template that does not list `
 - **`Job.EnvNames`** (§7.3.1): the names of every Job Environment, own and attached, whatever its `activation`, in
   the Job's Environment order (the attached ones first, in the order they are attached; §1.1 *jobEnvironments*),
   excluding Step Environments, with a name repeated when two attached Environments share it.
+- **Values that may not be evaluated** (§7.4.2): before the Job is created, an entry value or a `default` that Job
+  creation may not evaluate, or whose failures it may not report, is checked only for parse errors, names that resolve
+  nowhere and exceeded budgets; a value that is certainly evaluated is checked in full.
 - **`enableIf` on the entry** (§3.2 *enableIf*): a disabled entry requests and supplies nothing, and a missing
   `required: true` Environment is not an error. Its name is still resolved: it declines a `BY_DEFAULT` Environment, so
   the Step's Sessions do not enter it, for an `ALWAYS` Environment it is an error, and for an Environment without
@@ -207,8 +210,8 @@ Filenames follow `<section>--<description>[.invalid][.test].yaml`, where `<secti
 [2023-09-Template-Schemas](../../../wiki/2023-09-Template-Schemas.md): `1.1`/`1.2` (document roots and per-document
 extensions), `1.2.1` (merging), `2.2`/`2.12` (PATH and LIST[PATH] Job Parameter defaults), `3.2`/`3.2.1`/`3.2.2` (`<StepDependency>`, resolution, effective values), `3.3.3`
 (combined host requirements), `3.3`/`3.3.1`/`3.3.2` (empty and resolved-empty host requirements), `4` (`<Environment>` `envParameterDefinitions`, `activation`, `hostRequirements`), `4.5`
-(`<EnvironmentParameterDefinition>`), `7.3.1` (`Env.Param.*`, `Env.RawParam.*`, `Job.EnvNames`), and `7.4.1` (Job
-creation across documents).
+(`<EnvironmentParameterDefinition>`), `7.3.1` (`Env.Param.*`, `Env.RawParam.*`, `Job.EnvNames`), `7.4.1` (Job
+creation across documents), and `7.4.2` (values that may not be evaluated).
 
 ## Coverage matrix
 
@@ -266,7 +269,7 @@ lists the extensions the document under test declares, where it matters (`EP` = 
 | JT-207 | `4--env-parameter-definitions-limit-with-feature-bundle.invalid.yaml` | EP, EX, FB1 | 51 `envParameterDefinitions` are rejected also with `FEATURE_BUNDLE_1`, which raises the limit on `parameterDefinitions` only (§4 item 3). |
 | JT-208 | `4.5--value-length-literal-at-limit.yaml` | EP, EX | A literal STRING value of 1024 characters for a Job Environment is valid (§4.5 item 5). |
 | JT-209 | `4.5--value-length-literal-over-limit.invalid.yaml` | EP, EX | The same value with 1025 characters is rejected at template validation (§4.5 item 5). |
-| JT-215 | `4.5--non-literal-default-every-step-supplies.yaml` | EP, EX | An INT `default: "{{ 'abc' }}"` that every Step supplies is valid: a `default` that contains `{{ }}` is checked against its type and constraints only for the Steps that take it (§4.5 item 2). |
+| JT-215 | `4.5--non-literal-default-every-step-supplies.yaml` | EP, EX | An INT `default: "{{ 'abc' }}"` that every Step supplies is valid: a `default` that contains `{{ }}` is checked against its type and constraints only for the Steps that take it (§4.5 item 2, §7.4.2 case 4). |
 
 #### `activation` (§4 item 4)
 
@@ -407,8 +410,8 @@ lists the extensions the document under test declares, where it matters (`EP` = 
 | JT-157 | `3.2--literal-value-violation-env-enable-if-undetermined.yaml` | EP, EX | The same with an expression `enableIf`: the check depends on it, and with it `false` the Job is valid, so template validation reports nothing (§7.6 rule 6). JB-108 and JB-109 run it. |
 | JT-206 | `3.2--fifty-environment-entries.yaml` | EP, EX | A Step with 50 `required: false` `environment:` entries is valid: an implementation that limits *dependencies* must accept at least 50 such entries (§3 *dependencies*). |
 | JT-212 | `3.2.2--grouped-job-environment-literal-value-deferred.yaml` | EP, EX | A Job Environment with an `exclusiveGroup` is never known to be entered at template validation, so a Step's literal value outside its `allowedValues` is not checked there, and the template is valid (§3.2.2 item 1, §4, §7.4, §7.6 rule 6). |
-| JT-213 | `3.2--expression-entry-value-deferred.yaml` | EP, EX | `"{{ abs('5') }}"` for an INT parameter, in an entry whose `enableIf` is not known at template validation, is valid: when the Job is created its values are checked if the entry is enabled, and the value then resolves to 5 with the parameter's type as its target type (§3.2, §7.6 rule 6). |
-| JT-214 | `3.2--external-entry-value-not-type-checked.yaml` | EP, EX | The same value in an entry that names an external Environment is valid: the Environment's parameter types are not known before the Job is created, so template validation does not check the value against one (§3.2). |
+| JT-213 | `3.2--expression-entry-value-deferred.yaml` | EP, EX | `"{{ abs('5') }}"` for an INT parameter, in an entry whose `enableIf` is not known at template validation, is valid: when the Job is created its values are checked if the entry is enabled, and the value then resolves to 5 with the parameter's type as its target type (§3.2, §7.4.2 case 1, §7.6 rule 6). |
+| JT-214 | `3.2--external-entry-value-not-type-checked.yaml` | EP, EX | The same value in an entry that names an external Environment is valid: the Environment's parameter types are not known before the Job is created, so template validation does not check the value against one (§3.2, §7.4.2 case 3). |
 
 #### `<StepDependency>` `step:` entries (§3.2 item 2)
 
@@ -495,6 +498,26 @@ value of `F` lets Job creation succeed.
 | JT-188 | `4--exclusive-group-not-identifier.invalid.yaml` | EP, EX | An `exclusiveGroup` that is not an `<Identifier>` is rejected. |
 | JT-189 | `4--exclusive-group-job-environment-required-param.invalid.yaml` | EP, EX | A `BY_DEFAULT` Job Environment with an `exclusiveGroup` applies to every Step whether or not it is superseded, so its unsupplied required parameter is a constraint 7 error at template validation. |
 
+#### Values that may not be evaluated (§7.4.2)
+
+An entry value or a `default` that Job creation may not evaluate is checked at template validation only for parse
+errors, names that resolve nowhere and exceeded budgets. Each case has a test that a name is reported and one that
+another failure is not; the value is for the INT parameter `N`. JT-213 to JT-215 and JT-183 cover the same cases for a
+type or constraint that is not checked.
+
+| ID | File | Exts | Assertion |
+|---|---|---|---|
+| JT-225 | `7.4.2--unknown-enable-if-entry-unknown-function.invalid.yaml` | EP, EX | `"{{ nosuchfn(1) }}"` in an entry whose `enableIf` is not known is rejected: a name that resolves nowhere is reported in a value that may not be evaluated (§7.4.2 case 1). |
+| JT-226 | `7.4.2--unknown-enable-if-entry-value-failure-deferred.yaml` | EP, EX | `"{{ 1 // 0 }}"` in the same entry is valid: a failure that depends on a value is not reported before the Job is created (§7.4.2 case 1). |
+| JT-227 | `7.4.2--disabled-entry-unknown-function.invalid.yaml` | EP, EX | `"{{ nosuchfn(1) }}"` in an entry with `enableIf: false` is rejected, although Job creation never evaluates it (§7.4.2 case 2). |
+| JT-228 | `7.4.2--disabled-entry-value-failure-not-reported.yaml` | EP, EX | `"{{ int('x') }}"` in an entry with `enableIf: false` is valid (§7.4.2 case 2). |
+| JT-229 | `7.4.2--disabled-entry-budget-exceeded.invalid.yaml` | EP, EX | `"{{ 'a' * 100000000 }}"` in an entry with `enableIf: false` is rejected: it exceeds the default memory limit when template validation evaluates it (§7.4.2, Expression Language §1.3.9). |
+| JT-230 | `7.4.2--external-entry-unknown-function.invalid.yaml` | EP, EX | `"{{ nosuchfn(1) }}"` in an entry that names an external Environment is rejected (§7.4.2 case 3). |
+| JT-231 | `7.4.2--external-entry-value-failure-deferred.yaml` | EP, EX | `"{{ 1 // 0 }}"` in an entry that names an external Environment is valid (§7.4.2 case 3). |
+| JT-232 | `7.4.2--untaken-default-unknown-function.invalid.yaml` | EP, EX | A Job Environment `default: "{{ nosuchfn(1) }}"` that the only Step does not take, since it supplies `N`, is rejected (§7.4.2 case 4). JT-215 is the same with `"{{ 'abc' }}"`, valid. |
+| JT-233 | `7.4.2--maybe-disabled-environment-value-failure-deferred.yaml` | EP, EX | `"{{ 1 // 0 }}"` in an entry with no `enableIf`, for a Job Environment whose own `enableIf` is not known, is valid: Job creation does not check the values of an Environment disabled for the Step (§7.4.2 case 5, §3.2.2 item 3). |
+| JT-234 | `7.4.2--maybe-disabled-environment-unknown-function.invalid.yaml` | EP, EX | The same with `"{{ nosuchfn(1) }}"` is rejected (§7.4.2 case 5). |
+
 #### PATH and LIST[PATH] Job Parameter defaults (§2.2, §2.12)
 
 | ID | File | Exts | Assertion |
@@ -533,12 +556,12 @@ value of `F` lets Job creation succeed.
 | ET-16 | `4--host-requirements-env-path-param.invalid.yaml` | EP | `hostRequirements` reading `Env.Param.<PATH>` are rejected. |
 | ET-17 | `4--host-requirements-step-name.invalid.yaml` | EP, EX | `hostRequirements` reading `Step.Name` are rejected. |
 | ET-18 | `4.5--default-reads-own-job-parameter.yaml` | EP | A `default` reading a Job Parameter the Environment Template defines is valid. |
-| ET-19 | `4.5--default-reads-undefined-param.invalid.yaml` | EP | A `default` reading a Job Parameter the Environment Template does not define is rejected, even if a Job Template might define it ("of the same document"). |
+| ET-19 | `4.5--default-reads-undefined-param.invalid.yaml` | EP | A `default` reading a Job Parameter the Environment Template does not define is rejected, even if a Job Template might define it ("of the same document"). No Step is known to take the `default`, and an undefined symbol is a name that resolves nowhere, which is reported even in a value that may not be evaluated (§4.5 item 1, §7.4.2). |
 | ET-20 | `4.5--default-reads-path-param.invalid.yaml` | EP | A `default` reading `Param.<PATH>` is rejected. |
 | ET-21 | `4.5--default-reads-raw-path-param.yaml` | EP | A `default` reading `RawParam.<PATH>` is valid. |
 | ET-22 | `4.5--default-reads-env-names.invalid.yaml` | EP, EX | A `default` reading `Job.EnvNames` is rejected. |
 | ET-52 | `4.5--default-reads-job-name.yaml` | EP, EX | An Environment Template's `default` may read `Job.Name` (§4.5 item 1, §7.3.2). |
-| ET-53 | `4.5--non-literal-default-checked-only-for-steps-that-take-it.yaml` | EP, EX | An INT `default: "{{ 'abc' }}"` in an Environment Template validated alone is valid: no Step takes it, so its type and constraints are not checked (§4.5 item 2). |
+| ET-53 | `4.5--non-literal-default-checked-only-for-steps-that-take-it.yaml` | EP, EX | An INT `default: "{{ 'abc' }}"` in an Environment Template validated alone is valid: no Step takes it, so its type and constraints are not checked (§4.5 item 2, §7.4.2 case 4). |
 | ET-54 | `2.2--path-default-absolute.invalid.yaml` | EP, EX | An Environment Template's PATH Job Parameter `default: /tmp/output` is rejected at template validation (§2.2). |
 | ET-23 | `4.5--literal-default-violates-constraint.invalid.yaml` | EP | A literal `default` outside `allowedValues` is rejected. |
 | ET-24 | `4.5--list-default-not-single-expression.invalid.yaml` | EP, EX | A list `default` that is a format string other than one `{{ }}` expression is rejected. |
@@ -560,6 +583,13 @@ value of `F` lets Job creation succeed.
 | ET-49 | `4--exclusive-group-always.invalid.yaml` | EP, EX | `exclusiveGroup` on an `ALWAYS` Environment is rejected (§4 item 7 constraint 1). |
 | ET-50 | `4--exclusive-group-without-extension.invalid.yaml` | — | `exclusiveGroup` is rejected without `ENV_PARAMS`. |
 | ET-51 | `7.6--activation-always-enable-if-known-false.invalid.yaml` | EP, EX | An `ALWAYS` Environment whose `enableIf` `"Env.Param.X == 1 and false"` is known to be `false` at template validation is rejected, as for a Job Environment (§7.4, §7.6 rule 5, JT-194). |
+
+#### Values that may not be evaluated in an Environment Template (§7.4.2)
+
+| ID | File | Exts | Assertion |
+|---|---|---|---|
+| ET-55 | `7.4.2--default-unknown-function.invalid.yaml` | EP, EX | An INT `default: "{{ nosuchfn(1) }}"` in an Environment Template validated alone is rejected: no Step is known to take it, but a name that resolves nowhere is reported in it (§7.4.2 case 4). ET-19 is the same for an undefined symbol. |
+| ET-56 | `7.4.2--default-value-failure-not-reported.yaml` | EP, EX | An INT `default: "{{ 1 // 0 }}"` in an Environment Template validated alone is valid: a failure that depends on a value is not reported in a `default` that no Step is known to take (§7.4.2 case 4). |
 
 #### Environment `enableIf` in an Environment Template (§4 item 6)
 
@@ -892,7 +922,7 @@ stage is job creation, an error can also be reported earlier, as Template Schema
 | V22 | Keys and values for an external Environment; a key the resolved Environment lacks is an error whatever `required` says, including any key for an Environment that declares no parameters (§3.2 constraint 5) | Job creation | JB-18, JB-24–JB-26, JB-166; an Environment that declares none: JB-19, JB-165, JB-167, JB-172, JB-210; accepted without `parameters`: JB-20; not type checked at template validation: JT-214 |
 | V23 | Removed: `ENV_PARAMS` requires `EXPR`, so no requesting document lacks `EXPR`; see V36 | — | — |
 | V24 | A format-string value or `default` for a list-typed parameter is one `{{ }}` expression | Template validation for `default`s, and for Job Environment entries where the Environment is known not to be disabled (V35); job creation otherwise | JT-37, JT-38, JT-91, ET-24, JB-29 |
-| V25 | A resolved, non-literal `default` satisfies its type and constraints for each Step that takes it | Job creation; at template validation, where no Step takes it, it is not checked against its type (other than V24's single-expression form for a list) or constraints | JB-11, JB-12, JT-215, ET-53 |
+| V25 | A resolved, non-literal `default` satisfies its type and constraints for each Step that takes it | Job creation; at template validation, where no Step takes it, it is not checked against its type (other than V24's single-expression form for a list) or constraints | JB-11, JB-12, JT-215, ET-53; names and budgets still reported: JT-232, ET-19, ET-55 |
 | V26 | PATH / LIST[PATH] values used as given, not required to be absolute; string constraints on the unmapped value, including an unused literal `default` | Job creation | JB-60–JB-63, JB-157–JB-164; an unmapped value outside `allowedValues` is rejected even when its mapped value is in them: JB-200; relative format-string values and `default`s, never joined: JB-206; empty and relative values in a join: JB-207; a single expression's string result keeps its text: JB-208; mapping: JB-54–JB-59 |
 | V27 | Merged into V20 | — | — |
 | V28 | Removed: the RFC no longer specifies composition with `SERVICE` | — | — |
@@ -912,7 +942,7 @@ stage is job creation, an error can also be reported earlier, as Template Schema
 | V42 | An `anyOf` or `allOf` written as one expression that resolves to `null` is omitted, and an attribute requirement left with neither is discarded; each element of a list result satisfies `<AttributeCapabilityValue>` (§3.3 item 2, §3.3.2). | Job creation, per Step | JB-135; a list result: JB-137; an invalid element: JB-201 |
 | V43 | A Step's disabled `environment:` entry for an `ALWAYS` Environment is an error naming the Step and the Environment (§3.2 *enableIf*). | Template validation for an `enableIf` known there to be `false` on an entry naming a Job Environment; otherwise job creation, or earlier as §7.6 rule 6 says | JT-181, JT-202, JB-44, JB-92, JB-141; an expression for which some inputs (§7.6 rule 6) let Job creation succeed is not rejected at template validation: JT-182 |
 | V44 | A Step's disabled `environment:` entry for a `BY_DEFAULT` Environment declines it: its Sessions do not enter it, and constraint 7, its effective-value checks, and the Environment's `hostRequirements` do not apply to the Step (§3.2 *enableIf*, §3.3.3). | Template validation for an `enableIf` known there to be `false` (§7.4, §7.6 rule 5); job creation otherwise | JT-103, JB-35, JB-139, JB-140, JB-142 |
-| V45 | Constraints 5 and 6 apply only to an enabled entry; a disabled entry's `parameters` are not checked (§3.2 *enableIf*). | Template validation for an entry whose `enableIf` is absent or known there to be `true` (§7.4, §7.6 rule 5); job creation for one that resolves to `true` then, or earlier as §7.6 rule 6 says | JT-183, JT-184, JT-203, JT-213, JB-143, JB-144 |
+| V45 | Constraints 5 and 6 apply only to an enabled entry; a disabled entry's `parameters` are not checked (§3.2 *enableIf*). | Template validation for an entry whose `enableIf` is absent or known there to be `true` (§7.4, §7.6 rule 5); job creation for one that resolves to `true` then, or earlier as §7.6 rule 6 says | JT-183, JT-184, JT-203, JT-213, JB-143, JB-144; a disabled entry's or an unknown entry's values: JT-225–JT-229 |
 | V46 | A RANGE_EXPR value satisfies *minLength* and *maxLength* both as written and in canonical form: every Environment parameter, and a Job Parameter in a document that lists `ENV_PARAMS` (§2.10, §4.5). | Template validation for literals; job creation | JT-166, JT-167, JB-122, JB-145, JB-209; merged definitions, each under its own document's rule: JB-155, JB-156; without `ENV_PARAMS`, EXPR `2.10--range-expr-min-length-written-only` |
 | V47 | An attached `ALWAYS` or `BY_DEFAULT` Environment named like a Job Environment has every parameter supplied by a `default`, whatever its `enableIf` (§3.2.1 item 4). | Job creation | JB-146; `BY_DEFAULT`: JB-123, JB-124 |
 | V48 | An expression field (§7.6): parses as one expression without `{{ }}`, its static type fits the target type with only `int` to `float` widening, and a `null` value is an error. | Template validation | JT-95–JT-98, JT-149, JT-185 |
@@ -928,6 +958,7 @@ stage is job creation, an error can also be reported earlier, as Template Schema
 | V58 | When any document lists `ENV_PARAMS`, job creation takes the steps of §7.4.1, and each rule for a document's content applies only to a document that lists it: a Step's own requirements in a Job Template without the extension keep the base rules, and an attached Environment's are discarded or combined by its own document's rules (§7.4.1, §3.3, §3.3.3) | Job creation | JB-188, JB-189, JB-190 |
 | V59 | A disabled Environment's other fields resolved at job creation, such as an action's *timeout*, are resolved and checked as without the extension (§3.2.2) | Job creation | JB-196 |
 | V60 | In a document that lists `ENV_PARAMS`, a literal PATH Job Parameter `default`, and each element of a LIST[PATH] one, follows §2.2's default rules (relative, and within the Job Template's directory after the join and lexical normalization; URIs exempt) with both POSIX and Windows path rules (§2.2, §2.12). Without `ENV_PARAMS`, template validation does not check them. | Template validation | JT-216–JT-220, JT-224, ET-54; valid: JT-221, JT-223 (URIs); without `ENV_PARAMS`: JT-222 |
+| V61 | Before the Job is created, a value that may not be evaluated (an entry value whose entry's `enableIf` is not known or is `false`, or that names an external Environment; a `default` that no Step is known to take; a value for an Environment that is or may be disabled for the Step) is checked only for parse errors, names that resolve nowhere and exceeded budgets, with the parameter's type as target where it is known (§7.4.2) | Template validation | rejected: JT-225, JT-227, JT-229, JT-230, JT-232, JT-234, ET-19, ET-55; valid: JT-213–JT-215, JT-226, JT-228, JT-231, JT-233, ET-53, ET-56 |
 
 The rule that a Session runs Tasks of a Step only when its Environments and values match (§3.2.2) is V53. Whether two
 Steps with equal values share a Session is not observable as a requirement (item 3 of

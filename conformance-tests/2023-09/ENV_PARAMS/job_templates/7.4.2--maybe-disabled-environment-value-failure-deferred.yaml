@@ -1,0 +1,36 @@
+# Template Schemas §7.4.2 (RFC 0010): a Step's value for an Environment that may be disabled for it is
+# not checked against its failures before the Job is created: Job creation does not check the effective values of an
+# Environment that is disabled for the Step (§3.2.2 item 3). Lic's enableIf is not known, so "{{ 1 // 0 }}" is valid.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_PARAMS
+- EXPR
+name: TestJob
+parameterDefinitions:
+- name: Mode
+  type: STRING
+  allowedValues: ["on", "off"]
+  default: "on"
+jobEnvironments:
+- name: Lic
+  enableIf: "Param.Mode == 'on'"
+  envParameterDefinitions:
+  - name: N
+    type: INT
+    default: 1
+  script:
+    actions:
+      onEnter:
+        command: echo
+        args: ["{{Env.Param.N}}"]
+steps:
+- name: Render
+  dependencies:
+  - environment: Lic
+    parameters:
+      N: "{{ 1 // 0 }}"
+  script:
+    actions:
+      onRun:
+        command: echo
+        args: ["render"]

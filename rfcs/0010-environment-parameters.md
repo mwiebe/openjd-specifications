@@ -570,7 +570,10 @@ new [§7.6](../wiki/2023-09-Template-Schemas.md#76-expression-fields) defines ex
 fields are: one typed expression with no `{{ }}` and no implicit conversion other than widening `int` to `float`. Its
 rule 5 says that before it is evaluated, its value is known when it is a boolean, integer, or float scalar, or when the
 Expression Language's rules for unknown operands give a result with the values not yet known. Rule 6 says which errors
-an implementation should report before the Job is created, and which it must not.
+an implementation should report before the Job is created, and which it must not. The new
+[§7.4.2](../wiki/2023-09-Template-Schemas.md#742-env_params-values-that-may-not-be-evaluated) says what template
+validation reports in a value that Job creation may not evaluate, such as a disabled entry's or a `default` that no Step
+is known to take: parse errors, names that resolve nowhere and exceeded budgets, and no other failure.
 
 ### Expression Language
 
