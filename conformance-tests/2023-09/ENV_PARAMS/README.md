@@ -508,8 +508,8 @@ value of `F` lets Job creation succeed.
 
 An entry value or a `default` that Job creation may not evaluate is checked at template validation only for parse
 errors, names that resolve nowhere and exceeded budgets. Each case has a test that a name is reported and one that
-another failure is not; the value is for the INT parameter `N`. JT-213 to JT-215 and JT-183 cover the same cases for a
-type or constraint that is not checked.
+another failure is not; the value is for the INT parameter `N`. JT-214, JT-215 and JT-183 cover the same cases for a
+type or constraint that is not checked, and JT-213 the target type.
 
 | ID | File | Exts | Assertion |
 |---|---|---|---|
@@ -517,7 +517,7 @@ type or constraint that is not checked.
 | JT-226 | `7.4.2--unknown-enable-if-entry-value-failure-deferred.yaml` | EP, EX | `"{{ 1 // 0 }}"` in the same entry is valid: a failure that depends on a value is not reported before the Job is created (§7.4.2 case 1). |
 | JT-227 | `7.4.2--disabled-entry-unknown-function.invalid.yaml` | EP, EX | `"{{ nosuchfn(1) }}"` in an entry with `enableIf: false` is rejected, although Job creation never evaluates it (§7.4.2 case 2). |
 | JT-228 | `7.4.2--disabled-entry-value-failure-not-reported.yaml` | EP, EX | `"{{ int('x') }}"` in an entry with `enableIf: false` is valid (§7.4.2 case 2). |
-| JT-229 | `7.4.2--disabled-entry-budget-exceeded.invalid.yaml` | EP, EX | `"{{ 'a' * 200000000 }}"` in an entry with `enableIf: false` is rejected: it exceeds the recommended default memory limit when template validation evaluates it (§7.4.2, Expression Language §1.3.9). |
+| JT-229 | `7.4.2--disabled-entry-budget-exceeded.invalid.yaml` | EP, EX | `"{{ 'a' * 200000000 }}"` in an entry with `enableIf: false` is rejected: it exceeds the recommended default memory limit when template validation evaluates it (§7.4.2 case 2, Expression Language §1.3.9). |
 | JT-230 | `7.4.2--external-entry-unknown-function.invalid.yaml` | EP, EX | `"{{ nosuchfn(1) }}"` in an entry that names an external Environment is rejected (§7.4.2 case 3). |
 | JT-231 | `7.4.2--external-entry-value-failure-deferred.yaml` | EP, EX | `"{{ 1 // 0 }}"` in an entry that names an external Environment is valid (§7.4.2 case 3). |
 | JT-232 | `7.4.2--untaken-default-unknown-function.invalid.yaml` | EP, EX | A Job Environment `default: "{{ nosuchfn(1) }}"` that the only Step does not take, since it supplies `N`, is rejected (§7.4.2 case 4). JT-215 is the same with `"{{ 'abc' }}"`, valid. |
@@ -942,8 +942,8 @@ stage is job creation, an error can also be reported earlier, as Template Schema
 | V21 | External resolution: missing with `required: true`, or ambiguous for an enabled entry; a disabled entry with an ambiguous name applies to each match (§3.2.1) | Job creation | JB-16, JB-21; disabled and ambiguous: JB-204, JB-205; accepted forms: JB-15, JB-17, JB-22, JB-23, JB-30, JB-45, JB-87 |
 | V22 | Keys and values for an external Environment; a key the resolved Environment lacks is an error whatever `required` says, including any key for an Environment that declares no parameters (§3.2 constraint 5) | Job creation | JB-18, JB-24–JB-26, JB-166; an Environment that declares none: JB-19, JB-165, JB-167, JB-172, JB-210; accepted without `parameters`: JB-20; not type checked at template validation: JT-214 |
 | V23 | Removed: `ENV_PARAMS` requires `EXPR`, so no requesting document lacks `EXPR`; see V36 | — | — |
-| V24 | A format-string value or `default` for a list-typed parameter is one `{{ }}` expression | Template validation for `default`s, and for Job Environment entries where the Environment is known not to be disabled (V35); job creation otherwise | JT-37, JT-38, JT-91, ET-24, JB-29 |
-| V25 | A resolved, non-literal `default` satisfies its type and constraints for each Step that takes it | Job creation; at template validation, where no Step is known to take it (§7.4.2 case 4), it is not checked against its type (other than V24's single-expression form for a list) or constraints | JB-11, JB-12, JT-215, ET-53; names and budgets still reported: JT-232, ET-19, ET-55 |
+| V24 | A format-string value or `default` for a list-typed parameter is one `{{ }}` expression | Template validation for `default`s, and for Job Environment entry values that are certainly evaluated: the entry's `enableIf` is absent or known to be `true` and the Environment is known not to be disabled (V35, §7.4.2); job creation otherwise | JT-37, JT-38, JT-91, ET-24, JB-29 |
+| V25 | A resolved, non-literal `default` satisfies its type and constraints for each Step that takes it | Job creation; at template validation, where no Step is known to take it (§7.4.2 case 4), it is not checked against its type (other than V24's single-expression form for a list) or constraints | JB-11, JB-12, JT-215, ET-53; names still reported: JT-232, ET-19, ET-55 |
 | V26 | PATH / LIST[PATH] values used as given, not required to be absolute; string constraints on the unmapped value, including an unused literal `default` | Job creation | JB-60–JB-63, JB-157–JB-164; an unmapped value outside `allowedValues` is rejected even when its mapped value is in them: JB-200; relative format-string values and `default`s, never joined: JB-206; empty and relative values in a join: JB-207; a single expression's string result keeps its text: JB-208; mapping: JB-54–JB-59 |
 | V27 | Merged into V20 | — | — |
 | V28 | Removed: the RFC no longer specifies composition with `SERVICE` | — | — |
