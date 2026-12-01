@@ -1,6 +1,6 @@
 # Template Schemas §2.13: each item of a LIST[INT] value is an integer or an <intstring>. The supplied item 1.0
 # is a float, which is neither, so job creation must fail, as it does for the INT value "1.0", which is not an
-# <intstring> (§7.5).
+# <intstring> (a base-10 integer, §2.3).
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:

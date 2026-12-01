@@ -1,7 +1,8 @@
 # Template Schemas §2.16: each item of an inner list of a LIST[LIST[INT]] value is an integer, and an int is a
 # 64-bit signed integer (Expression Language §1.2.1). The supplied item -9223372036854775809 is one below the
-# smallest, so job creation must fail. A parser that reads the number as the nearest 64-bit float gets exactly
-# -2^63, which is in range. The LIST[INT] twin is 2.13--list-int-supplied-value-item-below-int64.
+# smallest, so job creation must fail. Read as the nearest 64-bit float, the number is exactly -2^63, which is in
+# range, so the item must not be accepted as -9223372036854775808. The LIST[INT] twin is
+# 2.13--list-int-supplied-value-item-below-int64.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:
