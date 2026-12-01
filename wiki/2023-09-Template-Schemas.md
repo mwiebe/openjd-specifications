@@ -1824,7 +1824,7 @@ An Action is a specific command with arguments that is run on a host. An `<Actio
 ```yaml
 command: <CommandString> # @fmtstring[host]
 args: [ <ArgString>, ... ] # @optional @fmtstring[host]
-timeout: <posinteger> # @optional
+timeout: <posinteger> | <posintstring> # @optional
 timeout: <posinteger> | <posintstring> # @optional @fmtstring @extension FEATURE_BUNDLE_1
 cancelation: <CancelationMethod> # @optional
 ```
@@ -1839,7 +1839,11 @@ positive integer value in base-10, with optional white space around it
    command is run on the host.
 3. *timeout* — The positive number of seconds that the command is given to successfully run to completion. A command that
    does not return before the timeout is canceled and is treated as a failed
-   run. Can only be a `<posintstring>` when using the extension `FEATURE_BUNDLE_1`.
+   run. Can only be a [Format String](#73-format-strings) when using the extension `FEATURE_BUNDLE_1`.
+   The value is at most 9223372036854775807 (2⁶³−1), the largest
+   [`int`](2026-02-Expression-Language#121-expression-types), so that every timeout can be carried
+   by the `int?` that a whole-field expression resolves to and that `WrappedAction.Timeout`
+   holds (see [Wrap hook template variables](#431-wrap-hook-template-variables)).
    When the value is a single whole-field interpolation expression (`"{{ ... }}"` with no
    surrounding text), its target type is `int?` per the
    [expression evaluation type](2026-02-Expression-Language#expression-evaluation-types) rules:
@@ -1964,8 +1968,8 @@ A `<CancelationMethodNotifyThenTerminate>` is the object:
 
 ```yaml
 mode: "NOTIFY_THEN_TERMINATE"
-notifyPeriodInSeconds: <posinteger> # @optional
-notifyPeriodInSeconds: <posinteger> | <posintstring> # @optional @fmtstring @extension FEATURE_BUNDLE_1 # @optional
+notifyPeriodInSeconds: <posinteger> | <posintstring> # @optional
+notifyPeriodInSeconds: <posinteger> | <posintstring> # @optional @fmtstring @extension FEATURE_BUNDLE_1
 ```
 
 Where `<posintstring>` is a string whose value is the string representation of a
@@ -1974,7 +1978,7 @@ positive integer value in base-10, with optional white space around it
 
 1. *notifyPeriodInSeconds* — Defines the maximum number of seconds between the two signals. It is possible that the actual
    duration allowed in a particular cancel event will be less than this amount
-   if circumstances warrant. Can only be a `<posintstring>` when using the
+   if circumstances warrant. Can only be a [Format String](#73-format-strings) when using the
    extension `FEATURE_BUNDLE_1`.
    1. Maximum value: 600
    2. Defaults:
@@ -2376,7 +2380,8 @@ positive integer value in base-10, with optional white space around it
    as arguments to the **command** when the command is run on the host.
 4. *timeout* — The positive number of seconds that the command is given to
    successfully run to completion. A command that does not return before the
-   timeout is canceled and is treated as a failed run.
+   timeout is canceled and is treated as a failed run. The value is at most
+   9223372036854775807 (2⁶³−1), as for the *timeout* of an [&lt;Action&gt;](#5-action).
 
    The default timeout, if not provided, depends on the action:
 
