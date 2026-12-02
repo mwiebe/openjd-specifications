@@ -1258,9 +1258,9 @@ rules apply:
    to it as to any Environment that applies to the Step.
 5. At template validation, the *enableIf* is known when [§7.6](#76-expression-fields) rule 5 says it is. This bears
    only on which errors template validation reports ([§7.4](#74-template-processing-stages), §7.6 rule 6,
-   [§7.4.2](#742-env_params-values-that-may-not-be-evaluated)). When the Job is created, the *enableIf* is
-   evaluated again, as item 2 says, and, if it is evaluated for no Step, once for the Job
-   ([&lt;Environment&gt;](#4-environment) *enableIf*).
+   [§7.4.2](#742-env_params-values-that-may-not-be-evaluated)). When the Job is created, the *enableIf* is evaluated
+   again, as item 2 says, and, if it is evaluated for no Step, once for the Job ([&lt;Environment&gt;](#4-environment)
+   *enableIf*).
 6. An Environment whose *activation* is `ALWAYS` cannot be disabled (see [&lt;Environment&gt;](#4-environment)
    *activation*).
 
@@ -2966,6 +2966,11 @@ created, each of these is a *value that may not be evaluated*:
    1): one whose *activation* is not `ALWAYS` and whose *enableIf* is known to be `false` or is not known, or one with
    an *exclusiveGroup* whose Sessions the Step is not known to enter ([&lt;Environment&gt;](#4-environment)). Job
    creation does not check the effective values of an Environment that is disabled for the Step (§3.2.2 item 3).
+
+An Environment's own *enableIf* and *hostRequirements* are not among these. Job creation evaluates each of them at least
+once, for a Step or once for the Job, whether or not any Step's Sessions enter the Environment
+([&lt;Environment&gt;](#4-environment) items 5–7), so [§7.6](#76-expression-fields) rule 6 says which of their errors
+template validation reports.
 
 A value that the Environment's own *enableIf* reads is not one of these where a Step certainly uses it: the Step's
 entry for the Environment, if it has one, is known to be enabled, the Environment is known to apply to the Step and has
