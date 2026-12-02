@@ -2863,9 +2863,8 @@ already certain. [§7.6](#76-expression-fields) rule 5 says when an expression f
 which other errors an implementation should report before the Job is created, and which it must not. With `ENV_PARAMS`,
 an Environment's *enableIf* and *hostRequirements* are also evaluated at Job creation with some of the values they read
 never known, where [§7.4.1](#741-job-creation-with-env_params) steps 6 and 8 say, and those evaluations report only the
-errors that hold whatever those values are.
-[§7.4.2](#742-env_params-values-that-may-not-be-evaluated) says which errors template validation reports in a value of
-the `ENV_PARAMS` extension that Job creation may not evaluate.
+errors that hold whatever those values are. [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) says which
+errors template validation reports in a value of the `ENV_PARAMS` extension that Job creation may not evaluate.
 
 The `@fmtstring` and `@fmtstring[host]` annotations in this specification indicate which stage
 a format string is resolved in. An expression field, marked `@expr <type>` (see [§7.6](#76-expression-fields)),
@@ -3107,7 +3106,8 @@ Rules:
    at its own stage, every value it reads is concrete, except where the `ENV_PARAMS` extension evaluates an
    Environment's *enableIf*, or resolves its *hostRequirements*, for a Step for which the Environment is superseded,
    or once for the Job ([&lt;Environment&gt;](#4-environment) items 5–7).
-   [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) states an exception for a value that may not be evaluated.
+   [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) states an exception to this rule for a value that may not
+   be evaluated.
 
 > **NOTE:** With a BOOL Job Parameter `F`, at template validation `"true"` and `"Param.F or true"` are known to be
 > `true`, `"Param.F and false"` and `"false if Param.F else false"` are known to be `false`, and `"Param.F"`,
