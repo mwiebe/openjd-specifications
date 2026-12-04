@@ -336,14 +336,14 @@ pipelines:
 3. **License proxies.** A local proxy for a floating license server, which keeps a license checked out across Tasks or
    gives the license server one client per host.
 4. **Telemetry.** A metrics or log shipper, or a GPU monitor, that records what the Tasks do.
-5. **Language servers and coordinators for one host.** A process that several Tasks of a Session talk to over a local
-   socket, such as a database of results built up across the Session's Tasks.
+5. **Per-host coordinators.** A process that several Tasks of a Session talk to over a local socket, such as a database
+   of results built up across the Session's Tasks.
 
 All of these exist today, and template authors write them by hand. The usual pattern starts the process in an
 Environment's `onEnter` with `nohup` or `&`, writes its process ID to a file, and kills it in `onExit`. That pattern has
 four problems. Nothing waits for the process to be ready, so the first Task races it. Nothing notices when it dies, so
-later Tasks fail one after another without a cause in the log. Nothing reliably stops it: the `onExit` that should
-must find the process from a file it hopes is current, and a process left behind by a canceled or failed Session can
+later Tasks fail one after another without a cause in the log. Nothing reliably stops it: an `onExit` that stops it
+must find the process ID in a file and hope it is current, and a process left behind by a canceled or failed Session can
 outlive it. And its output is lost or mixed into `onEnter`'s, with no way to tell it apart.
 
 RFC 0009's `<Service>` solves these problems for a process that a Job's Tasks reach over the network: it is started
@@ -441,15 +441,15 @@ items 12 to 14 add three fields to `<Environment>`, each permitted only with `on
 
 The new [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) gives the daemon's rules
 in eleven items: when it is launched and with which environment variables, how §9.4 is read for it and what it holds
-back until READY, what is a failure,
-the restart in place, and the re-entry with new port numbers that a daemon that was never READY allows, what FAILED
-does to the Session, how an exit of the daemon's own Environment, and only that, cancels the daemon without waiting for
-it, which `openjd_*` messages count, the actions that now run at the same time, several daemons in one Session,
-wrapping, and a daemon in a Service Session. It ends with the constraints checked at template validation, the wrapper
-check, which applies whatever the wrapper's document declares, and the rule that a wrapped daemon has no `TCP_CONNECT`
-probe. [§9.7.1](../wiki/2023-09-Template-Schemas.md#971-concurrency-of-onhealthcheck-with-onrun) now says that a
-daemon's actions also run beside others. The new [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section of How Jobs Are
-Run explains the same for template authors, with the order of actions in a Session, and the
+back until READY, what is a failure, the restart in place, and the re-entry with new port numbers that a daemon that was
+never READY allows, what FAILED does to the Session, how an exit of the daemon's own Environment, and only that, cancels
+the daemon without waiting for it, which `openjd_*` messages count, the actions that now run at the same time, several
+daemons in one Session, wrapping, and a daemon in a Service Session. It ends with the constraints checked at template
+validation, the wrapper check, which applies whatever the wrapper's document declares, and the rule that a wrapped
+daemon has no `TCP_CONNECT` probe.
+[§9.7.1](../wiki/2023-09-Template-Schemas.md#971-concurrency-of-onhealthcheck-with-onrun) now says that a daemon's
+actions also run beside others. The new [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section of How Jobs Are Run
+explains the same for template authors, with the order of actions in a Session, and the
 [Sessions](../wiki/How-Jobs-Are-Run.md#sessions) section points to it.
 
 The [§5](../wiki/2023-09-Template-Schemas.md#5-action) table of default timeouts gains `onDaemonRun` and
@@ -529,7 +529,7 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
    their wrapping Environments, so a loopback address does only where neither side has a network namespace of its own.
 4. **Ending early.** A host instance may end when its host gets no more Tasks of the scope, on RFC 0009's conditions
    for a suspension: `completedTasks: KEEP`, and no dependent with a Service Session there. A `RERUN` host instance
-   stays until the scope completes, it fails, or the host is lost.
+   stays until the scope completes, it fails, it is stopped under RFC 0009's steps 7 or 8, or the host is lost.
 5. **Relaunch.** A relaunch is on the same host, and under `RERUN` returns only the Tasks that ran or completed on that
    host.
 6. **Failed.** Each host has its own count of restarts, and when one host's instance has none left the Service is
@@ -660,13 +660,13 @@ new failure. Once a Session begins to exit the daemon's Environment, nothing in 
 a daemon that is not READY is canceled at once, and its later events are not failures. The rule is about the daemon's
 own Environment, not the Session as a whole: under RFC 0010, a Session can exit only the Environments entered after
 the daemon's and enter others in their place, and RFC 0009 has a Session exit the Environments that list a Service
-whose scope has completed. The daemon then stays entered, so it stays supervised, and the Environments entered next
-wait for it as the first ones did.
+whose scope has completed, with those entered after them. Where the daemon's Environment is not among them, it stays
+entered, so the daemon stays supervised, and the Environments entered next wait for it as the first ones did. Where it
+is among them, its daemon is stopped as for any exit.
 
 The gate holds back only what could race the daemon: entering the next Environment, the next Task, and a Service's own
-actions. Everything else,
-such as the probes and relaunches of other daemons and the Session's exits, carries on, so one daemon's outage does not
-use up another's readiness timeout.
+actions. Everything else, such as the probes and relaunches of other daemons and the Session's exits, carries on, so one
+daemon's outage does not use up another's readiness timeout.
 
 ### A daemon's policy is fixed for the Job
 

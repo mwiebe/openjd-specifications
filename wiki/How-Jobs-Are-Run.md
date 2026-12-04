@@ -50,12 +50,12 @@ Environment's own `onEnter` and `onExit` are never wrapped; they always run norm
 an action the inner Environment defines: if an inner Environment defines no `onExit` (or defines no script at all),
 there is nothing to replace and the corresponding wrap hook does not run for it. If more than one Environment in the
 session stack defines any wrap hook, the session is invalid and the scheduler must reject it before entering any
-Environment. If an Environment defines any wrap hook, it must define all three; with the SERVICE extension, it must
-instead define the hook for every kind of action that may run inside it, for each kind of **Session** that enters it,
-which for an Environment that a **Service Session** enters includes the four `onWrapService*` hooks (see [Section
-4.3](2023-09-Template-Schemas#43-environmentactions)). With the ENV_DAEMON extension, whatever extensions are in use,
-a wrapping Environment must also define `onWrapDaemonRun` and `onWrapDaemonHealthCheck` when a **Session** enters,
-after it, an **Environment** that runs a daemon (see [Daemons](#daemons)).
+Environment. If an Environment defines any wrap hook, it must define all three; when its template lists the SERVICE or
+ENV_DAEMON extension, it must instead define the hook for every kind of action that may run inside it, for each kind
+of **Session** that enters it, which for an Environment that a **Service Session** enters includes the four
+`onWrapService*` hooks (see [Section 4.3](2023-09-Template-Schemas#43-environmentactions)). Whatever its own template
+lists, a wrapping Environment must also define `onWrapDaemonRun` and `onWrapDaemonHealthCheck` when a **Session**
+enters, after it, an **Environment** that runs a daemon (ENV_DAEMON, see [Daemons](#daemons)).
 
 A wrap hook is treated as the action it replaces. A failed `onWrapEnvEnter` is an inner `onEnter`
 failure, a failed `onWrapTaskRun` is a task `onRun` failure, and a failed `onWrapEnvExit` is an inner
@@ -232,11 +232,11 @@ it does (see [Environment Parameters](#environment-parameters)). As a Step **Env
 every **Session** of its Step. The **Session** runs the **Environment**'s `onEnter`, launches `onDaemonRun`, and probes
 it with the **Environment**'s `healthCheck`. Nothing that could race the daemon starts until a probe succeeds and the
 daemon is **READY**: not the entry of a later **Environment** (its `onEnter`, or its `variables` and daemon when it has
-none), and not a Task. The daemon keeps running, and is
-probed for its health, while the **Session** runs its Tasks. When the **Session** exits the **Environment**, it first
-exits every **Environment** entered after it, then cancels `onDaemonRun` with its `cancelation` method, and then runs
-the **Environment**'s `onExit`, which can clean up or collect the daemon's logs. For a **Session** with a Job
-Environment `E`, a Step **Environment** `D` with a daemon, and Tasks `T1` and `T2`:
+none), and not a Task. The daemon keeps running, and is probed for its health, while the **Session** runs its Tasks.
+When the **Session** exits the **Environment**, it first exits every **Environment** entered after it, then cancels
+`onDaemonRun` with its `cancelation` method, and then runs the **Environment**'s `onExit`, which can clean up or collect
+the daemon's logs. For a **Session** with a Job Environment `E`, a Step **Environment** `D` with a daemon, and Tasks
+`T1` and `T2`:
 
 ```
 E.onEnter
@@ -301,8 +301,10 @@ keeps its result: a daemon serves only the Tasks of its own **Session**, and its
 completed Task produced. Each time a **Session** enters the **Environment**, it starts with all of its restarts and with
 newly chosen ports.
 
-A **Session** never waits for a daemon in order to exit. Once it begins to exit the daemon's **Environment**, because
-it is ending, has failed or been canceled, or is moving to Tasks that need other **Environments** in its place, a
+A **Session** never waits for a daemon in order to exit. Once it begins to exit the daemon's **Environment**, for
+whatever reason, such as ending, failing, being canceled, moving to Tasks that need other **Environments** in its place,
+or, with the SERVICE extension, a **Service**'s scope completing when the daemon's **Environment** reads that
+**Service**, a
 daemon that is not **READY** is canceled at once, a pending relaunch is dropped, and an exit of the daemon is no longer
 a failure. A **Session** that exits only **Environments** entered after the daemon's, to enter others in their place,
 keeps the daemon running and supervised, and enters the others only once it is **READY**. In a **Service Session**, the
