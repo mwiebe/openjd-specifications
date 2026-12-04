@@ -2666,8 +2666,11 @@ require of it, also satisfies this requirement. With the `ENV_DAEMON` extension,
 >    hook must not run for that environment. Every `<StepScript>` defines `onRun`, so
 >    `onWrapTaskRun` runs for every task.
 > 6. *Every action that runs inside a wrapping environment is wrapped by it* (`SERVICE` and `ENV_DAEMON` extensions).
->    When `SERVICE` or `ENV_DAEMON` is declared, this rule replaces rule 1. An action runs inside a wrapping environment
->    (one that defines any wrap hook) when it runs in a session that has entered the environment and not yet exited it.
+>    When the wrapping environment's document declares `SERVICE` or `ENV_DAEMON`, this rule replaces rule 1; the check
+>    of the two `ENV_DAEMON` hooks below applies whatever the document declares. An action runs inside a wrapping
+>    environment (one that defines any wrap hook) when it runs in a session that has entered the environment and not yet
+>    exited it, except that, by rule 4, a daemon's actions run inside it only when the daemon's environment was entered
+>    after it.
 >    Each kind of action has one wrap hook:
 >
 >    | Action | Wrap hook |
@@ -2892,11 +2895,11 @@ meanings this section gives them.
 
 An Environment whose script defines *onDaemonRun* runs a **daemon**: a long-lived process in each Session that enters
 the Environment, beside that Session's Tasks. One launch of *onDaemonRun* is an **instance** of the daemon. A daemon is
-in one of the states that [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) defines for a Service: UNREADY,
-READY, UNHEALTHY, or FAILED. Which Sessions enter the Environment is decided as for any Environment, by its position in
-the Job's Environment order and, with the `ENV_PARAMS` extension, by its *activation* and *enableIf* and the
-*environment* entries of each Step. [How Jobs Are Run](How-Jobs-Are-Run#daemons) explains the daemon's lifecycle for
-template authors. The rules are:
+in one of the states that [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) defines for a Service: UNREADY, READY,
+UNHEALTHY, or FAILED. Which Sessions enter the Environment is decided as for any Environment, by its position in the
+Job's Environment order and, with the `ENV_PARAMS` extension, by its *activation* and *enableIf* and the *environment*
+entries of each Step and, with `SERVICE`, of each Service. [How Jobs Are Run](How-Jobs-Are-Run#daemons) explains the
+daemon's lifecycle for template authors. The rules are:
 
 1. **Launch.** The runtime allocates the numbers of the Environment's *ports* before it resolves the Environment's
    *variables*. It launches *onDaemonRun* once the Environment's *onEnter* has completed successfully, or, when the
@@ -2939,22 +2942,24 @@ template authors. The rules are:
    Environment declares *ports* and *onDaemonRun* exited without ever becoming READY, which may be a port conflict.
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
    Session's running Task, *onEnter*, or Service action, which fails; an *onExit* or *onWrapEnvExit* that is running
-   runs to completion, and its Environment counts as exited. The Session then fails, exiting the other Environments it
-   entered as after any failure, which stops the other daemons by item 6. Restarts are counted for each time a Session
-   enters the Environment, so a Session that exits it and enters it again, other than by item 4's re-entry, begins with
-   none used, and with newly allocated ports.
-6. **Stop.** A Session begins to exit the Environment when it begins to end, because its work is done, it has failed,
-   or it is canceled, and when it begins to exit the Environment to run Tasks that need others, together with the
-   Environments entered after it. A Session that exits only Environments entered after this one, keeps this one, and
-   enters others after it has not begun to exit this one: its daemon stays supervised, and item 2's gate holds for the
-   Environments the Session enters next. Item 4's re-entry is not an exit either. From the moment a Session begins to
-   exit the Environment, the daemon is not relaunched, a relaunch that is pending is dropped, its readiness timeout and
-   health probes no longer count, and none of item 3's events is a failure. A daemon that is not READY at that moment
-   is canceled at once, with its cancelation method, and the exit does not wait for it to become READY. The Session
-   exits every Environment entered after this one, in reverse order, and then this one: it cancels *onDaemonRun* if it
-   is still running, with its cancelation method, cancels an *onDaemonHealthCheck* in progress, waits for both to exit,
-   and then runs the Environment's *onExit*. A daemon that is not running, because it failed or was never launched, is
-   not canceled.
+   runs to completion, and its Environment counts as exited. The Session then fails, exiting every Environment it
+   entered and has not exited, this one included, as after any failure, which stops the other daemons by item 6.
+   Restarts are counted for each time a Session enters the Environment, so a Session that exits it and enters it again,
+   other than by item 4's re-entry, begins with none used, and with newly allocated ports.
+6. **Stop.** A Session begins to exit the Environment whenever it starts the exit of this Environment, other than by
+   item 4's re-entry: when it begins to end, because its work is done, it has failed, or it is canceled, and when it
+   exits this Environment with the Environments entered after it, to run Tasks that need others or, with the `SERVICE`
+   extension, because a Service that an Environment entered before this one lists has completed its scope (lifecycle
+   constraint 6 of [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle)). A Session that exits only Environments
+   entered after this one, keeps this one, and enters others after it has not begun to exit this one: its daemon stays
+   supervised, and item 2's gate holds for the Environments the Session enters next. Item 4's re-entry is not an exit
+   either. From the moment a Session begins to exit the Environment, the daemon is not relaunched, a relaunch that is
+   pending is dropped, its readiness timeout and health probes no longer count, and none of item 3's events is a
+   failure. A daemon that is not READY at that moment is canceled at once, with its cancelation method, and the exit
+   does not wait for it to become READY. The Session exits every Environment entered after this one, in reverse order,
+   and then this one: it cancels *onDaemonRun* if it is still running, with its cancelation method, cancels an
+   *onDaemonHealthCheck* in progress, waits for both to exit, and then runs the Environment's *onExit*. A daemon that is
+   not running, because it failed or was never launched, is not canceled.
 7. **Messages.** The runtime watches the stdout of *onDaemonRun* for `openjd_fail` (item 3) and, when the
    *healthCheck* has type `STDOUT`, for `openjd_service_ready`, with the meaning [How Jobs Are
    Run](How-Jobs-Are-Run#stdoutstderr-messages) gives it for a Service's *onRun*. It ignores `openjd_progress`,
@@ -3051,7 +3056,8 @@ daemon's or, with the `SERVICE` extension, a Service Session's. It keeps the num
 Session exits the Environment, across relaunches of *onDaemonRun* ([Environment
 daemons](#46-environment-daemons-extension-env_daemon) item 4). For a daemon that a wrapper wraps, the number is chosen
 on the Worker Host, and may be in use in the context the wrapper runs the daemon in, such as a container or another
-host. A daemon that cannot bind it before it has been READY is handled by item 4's re-entry with new numbers. The daemon
+host. A daemon that cannot bind it before it has been READY may be re-entered with new numbers by item 4, which uses a
+restart. The daemon
 binds `127.0.0.1` and the number, and its clients connect to the same address. A port has no fixed number: a daemon that
 must use a number of its own chooses it itself and declares no port for it, at the risk that another Session on the host
 uses the same number.
@@ -4476,10 +4482,12 @@ A conflict rejects the Job, naming the Step and the requirements that conflict. 
 Step's Sessions and each Service's host instance, and are not combined.
 
 [&lt;ServiceRestartPolicy&gt;](#95-servicerestartpolicy) bounds how often `RERUN` returns a Task by the Service's
-*maxRestarts*. For a `WITH_CONSUMERS` Service the bound is per host: a Task is returned at most once for each restart of
-the host instance on a host where it completed, and once for each loss of such a host, which uses no restart ([How
-Jobs Are Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 7). Repeated host losses can therefore return
-a Task without limit, as repeated losses of the hosts that run Tasks already can.
+*maxRestarts*. In that bound, a restart of a `WITH_CONSUMERS` Service counts for a Task only when it is a restart of
+the host instance on a host where the Task completed, and each loss of such a host, which uses no restart ([How Jobs
+Are Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 7), adds one return. Repeated host losses can
+therefore return a Task without limit, as repeated losses of the hosts that run Tasks already can. Amounts are not
+checked against any host when the Job is created: a Job whose Step's amounts and a `WITH_CONSUMERS` Service's together
+exceed every host is accepted and not scheduled, unless a scheduler that knows its hosts rejects it.
 
 Constraints:
 
