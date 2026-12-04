@@ -13,6 +13,9 @@ steps:
   - name: Wrapper
     script:
       actions:
+        onEnter:
+          command: python
+          args: ["-c", "print()"]
         onWrapEnvEnter:
           command: python
           args: ["-c", "print()", "{{ WrappedEnv.Name }}"]

@@ -2627,12 +2627,12 @@ onWrapDaemonHealthCheck: <Action> # @optional @extension WRAP_ACTIONS ENV_DAEMON
    reasonable default expectation should be that OpenJobDescription sessions are able to end and
    cleanup within a bound amount of time.
 7. *onDaemonRun* — The long-lived action whose process is the Environment's *daemon*. The runtime launches it once the
-   Environment's *onEnter* has completed, holds back the later actions that [Environment
-   daemons](#46-environment-daemons-extension-env_daemon) item 2 lists until it is READY, keeps it running while the
-   Session is inside the Environment, and cancels it with its *cancelation* method before the Environment's *onExit*
-   runs. An exit before the Session begins to exit the Environment is a failure of the daemon (§4.6 items 3 and 6). See
-   [Environment daemons](#46-environment-daemons-extension-env_daemon) and [How Jobs Are Run](How-Jobs-Are-Run#daemons).
-   Available only when using the `ENV_DAEMON` extension.
+   Environment is entered ([Environment daemons](#46-environment-daemons-extension-env_daemon) item 1), holds back the
+   later actions that [Environment daemons](#46-environment-daemons-extension-env_daemon) item 2 lists until it is
+   READY, keeps it running while the Session is inside the Environment, and cancels it with its *cancelation* method
+   before the Environment's *onExit* runs. An exit before the Session begins to exit the Environment is a failure of the
+   daemon (§4.6 items 3 and 6). See [Environment daemons](#46-environment-daemons-extension-env_daemon) and [How Jobs
+   Are Run](How-Jobs-Are-Run#daemons). Available only when using the `ENV_DAEMON` extension.
 8. *onDaemonHealthCheck* — A short action the runtime runs repeatedly while *onDaemonRun* is running, as the probe of
    a *healthCheck* of type `COMMAND`; its exit status is the probe result, as for a Service's *onHealthCheck* (see
    [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck)). Must be defined if and only if the Environment's
@@ -2911,13 +2911,13 @@ daemon's lifecycle for template authors. The rules are:
    [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck) says for a Service's instance, reading "Service" there as the
    Environment's daemon, "*onRun*" as *onDaemonRun*, "*onHealthCheck*" as *onDaemonHealthCheck*, and the Service's
    *ports* as the Environment's. A daemon has no `bindAddress`: a `TCP_CONNECT` probe connects to `127.0.0.1` and the
-   port's number from the Worker Host. The first successful probe makes the daemon READY. While the daemon is not
-   READY, the runtime starts none of these: entering an Environment after this one, that is, its *onEnter* or, when it
-   has none, setting its *variables* and launching its daemon; a Task, or with `TASK_CHUNKING` a Chunk; and, in a
-   Service Session (item 11), the Service's *onEnter* or a launch of its *onRun*. Every other action continues to run
-   and start as it otherwise would, including this daemon's relaunch and re-entry (item 4), the probes and relaunches
-   of every other daemon of the Session, the probes of a Service, and the *onExit* of the Environments the Session
-   exits. An action already running when the daemon stops being READY continues (item 4).
+   port's number from the Worker Host. The first successful probe makes the daemon READY. While the daemon is not READY,
+   the runtime starts none of these: entering an Environment after this one, from allocating its *ports* and setting its
+   *variables* on, including the *onEnter* of another daemon's re-entry (item 4); a Task, or with `TASK_CHUNKING` a
+   Chunk; and, in a Service Session (item 11), the Service's *onEnter* or a launch of its *onRun*. Every other action
+   continues to run and start as it otherwise would, including this daemon's relaunch and re-entry (item 4), the probes
+   and relaunches of every other daemon of the Session, the probes of a Service, and the *onExit* of the Environments
+   the Session exits. An action already running when the daemon stops being READY continues (item 4).
 3. **Failure.** A failure of the daemon is any of: *onDaemonRun* exits, with any exit status, other than because the
    runtime canceled it; it emits `openjd_fail`, which makes the runtime cancel it at once with its cancelation method;
    *readinessTimeoutSeconds* elapses before the instance is READY; the *timeout* of *onDaemonRun*, if it has one,
@@ -2946,14 +2946,15 @@ daemon's lifecycle for template authors. The rules are:
    entered and has not exited, this one included, as after any failure, which stops the other daemons by item 6.
    Restarts are counted for each time a Session enters the Environment, so a Session that exits it and enters it again,
    other than by item 4's re-entry, begins with none used, and with newly allocated ports.
-6. **Stop.** A Session begins to exit the Environment whenever it starts the exit of this Environment, other than by
-   item 4's re-entry: when it begins to end, because its work is done, it has failed, or it is canceled, and when it
-   exits this Environment with the Environments entered after it, to run Tasks that need others or, with the `SERVICE`
-   extension, because a Service that an Environment entered before this one lists has completed its scope (lifecycle
-   constraint 6 of [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle)). A Session that exits only Environments
-   entered after this one, keeps this one, and enters others after it has not begun to exit this one: its daemon stays
-   supervised, and item 2's gate holds for the Environments the Session enters next. Item 4's re-entry is not an exit
-   either. From the moment a Session begins to exit the Environment, the daemon is not relaunched, a relaunch that is
+6. **Stop.** A Session begins to exit the Environment when it begins the exit sequence that ends with exiting this
+   Environment, for whatever reason, other than item 4's re-entry. Examples are a Session that ends because its work is
+   done, fails, or is canceled; one that exits this Environment to run Tasks that need others; and, with the `SERVICE`
+   extension, one that exits this Environment because a Service's scope has completed, or, with `COLOCATED_SERVICE`, its
+   host instance ends early, and this Environment lists that Service, is a Step Environment of a Step that lists it, or
+   was entered after such an Environment ([How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint
+   6). A Session that exits only Environments entered after this one, keeps this one, and enters others after it has not
+   begun to exit this one: its daemon stays supervised, and item 2's gate holds for the Environments the Session enters
+   next. From the moment a Session begins to exit the Environment, the daemon is not relaunched, a relaunch that is
    pending is dropped, its readiness timeout and health probes no longer count, and none of item 3's events is a
    failure. A daemon that is not READY at that moment is canceled at once, with its cancelation method, and the exit
    does not wait for it to become READY. The Session exits every Environment entered after this one, in reverse order,
@@ -3015,17 +3016,17 @@ Constraints, each checked at template validation except where it says otherwise:
    [&lt;Environment&gt;](#4-environment) scope item 10 permits.
 7. The hooks *onWrapDaemonRun* and *onWrapDaemonHealthCheck* are defined together or not at all, and only with both
    `WRAP_ACTIONS` and `ENV_DAEMON` listed.
-8. The wrapper check and the rule on a wrapped daemon's `TCP_CONNECT` check, below, at the stage the paragraphs below
-   give.
+8. The wrapper check and the rule on a wrapped daemon's `TCP_CONNECT` check hold, each checked at the stage the
+   paragraphs below give.
 
 The check that a wrapping environment defines the daemon hooks when a Session that enters it enters a daemon's
-Environment after it ([&lt;EnvironmentActions&gt;](#43-environmentactions) `WRAP_ACTIONS` constraint 6) applies
-whatever the wrapping environment's document declares, over the combined Job. A document that does not list
-`ENV_DAEMON` cannot define the hooks, so such a wrapper is rejected wherever a Session would enter a daemon's
-Environment after it, rather than leaving the daemon unwrapped. The error names the wrapping environment, its document,
-and the daemon's Environment. The wrapper's author fixes it by listing `ENV_DAEMON` and defining the hooks, and the
-author of the daemon's Environment, by having it entered before the wrapper, or, with `ENV_PARAMS`, by letting the Steps
-that enter the wrapper leave it out. The check is made at template validation when both Environments are in the Job
+Environment after it ([&lt;EnvironmentActions&gt;](#43-environmentactions) `WRAP_ACTIONS` constraint 6) applies whatever
+the wrapping environment's document declares, over the combined Job. A document that does not list `ENV_DAEMON` cannot
+define the hooks, so such a wrapper is rejected wherever a Session would enter a daemon's Environment after it, rather
+than leaving the daemon unwrapped. The error names the wrapping environment, its document, and the daemon's Environment.
+The wrapper's author fixes it by listing `ENV_DAEMON` and defining the hooks, and the author of the daemon's
+Environment, by having it entered before the wrapper, or, with `ENV_PARAMS`, by letting the Steps that enter the wrapper
+leave out the daemon's Environment. The check is made at template validation when both Environments are in the Job
 Template and the Sessions of some Step or Service are known then to enter both (see the bullets of
 [&lt;Environment&gt;](#4-environment) on what is known before the Job is created), and otherwise when the Job is
 created.
@@ -3057,10 +3058,9 @@ Session exits the Environment, across relaunches of *onDaemonRun* ([Environment
 daemons](#46-environment-daemons-extension-env_daemon) item 4). For a daemon that a wrapper wraps, the number is chosen
 on the Worker Host, and may be in use in the context the wrapper runs the daemon in, such as a container or another
 host. A daemon that cannot bind it before it has been READY may be re-entered with new numbers by item 4, which uses a
-restart. The daemon
-binds `127.0.0.1` and the number, and its clients connect to the same address. A port has no fixed number: a daemon that
-must use a number of its own chooses it itself and declares no port for it, at the risk that another Session on the host
-uses the same number.
+restart. The daemon binds `127.0.0.1` and the number, and its clients connect to the same address. A port has no fixed
+number: a daemon that must use a number of its own chooses it itself and declares no port for it, at the risk that
+another Session on the host uses the same number.
 
 #### 4.6.2. `<EnvironmentDaemonRestartPolicy>`
 
@@ -3465,10 +3465,11 @@ contains the field, with their merged values (see [§1.2.1](#121-merging-environ
 | `<Environment>` *hostRequirements*, and the *enableIf* of a *jobEnvironments* entry or of an Environment Template's *environment* | `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], `Job.Name`, `Job.EnvNames`, and this Environment's own `Env.RawParam.*` of any type and `Env.Param.*` other than PATH and LIST[PATH] |
 | `<Environment>` *enableIf* of a *stepEnvironments* entry | `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], `Job.Name`, `Job.EnvNames`, `Step.Name`, and the names bound by the Step's `let` |
 | `<EnvironmentParameterDefinition>` *default* | `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], and `Job.Name` |
+| `<EnvironmentDaemonRestartPolicy>` *maxRestarts*, and the numeric fields of an Environment's *healthCheck* (`ENV_DAEMON` extension, [§4.6.2](#462-environmentdaemonrestartpolicy)) | `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], and `Job.Name` |
 
-No other scope is available to these fields. In particular, `Task.*`, `Session.*`, `Env.File.*`, and another
-Environment's parameters are not available, and an Environment's *hostRequirements* and *enableIf* in a
-*jobEnvironments* entry or an Environment Template cannot read `Step.Name` or a Step's `let` bindings.
+No other scope is available to these fields. In particular, `Task.*`, `Session.*`, `Env.File.*`, `Env.Port.*`
+(`ENV_DAEMON`), and another Environment's parameters are not available, and an Environment's *hostRequirements* and
+*enableIf* in a *jobEnvironments* entry or an Environment Template cannot read `Step.Name` or a Step's `let` bindings.
 
 ### 7.4. Template Processing Stages
 
