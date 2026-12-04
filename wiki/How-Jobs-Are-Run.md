@@ -52,10 +52,10 @@ there is nothing to replace and the corresponding wrap hook does not run for it.
 session stack defines any wrap hook, the session is invalid and the scheduler must reject it before entering any
 Environment. If an Environment defines any wrap hook, it must define all three; with the SERVICE extension, it must
 instead define the hook for every kind of action that may run inside it, for each kind of **Session** that enters it,
-which for an Environment that a **Service Session** enters includes the four `onWrapService*` hooks, and with the
-ENV_DAEMON extension it must also define `onWrapDaemonRun` and `onWrapDaemonHealthCheck` when a **Session** enters,
-after it, an **Environment** that runs a daemon (see [Section 4.3](2023-09-Template-Schemas#43-environmentactions)
-and [Daemons](#daemons)).
+which for an Environment that a **Service Session** enters includes the four `onWrapService*` hooks (see [Section
+4.3](2023-09-Template-Schemas#43-environmentactions)). With the ENV_DAEMON extension, whatever extensions are in use,
+a wrapping Environment must also define `onWrapDaemonRun` and `onWrapDaemonHealthCheck` when a **Session** enters,
+after it, an **Environment** that runs a daemon (see [Daemons](#daemons)).
 
 A wrap hook is treated as the action it replaces. A failed `onWrapEnvEnter` is an inner `onEnter`
 failure, a failed `onWrapTaskRun` is a task `onRun` failure, and a failed `onWrapEnvExit` is an inner
@@ -231,7 +231,8 @@ ENV_PARAMS extension, when the **Environment**'s `activation` and `enableIf` and
 it does (see [Environment Parameters](#environment-parameters)). As a Step **Environment**, as above, a daemon runs in
 every **Session** of its Step. The **Session** runs the **Environment**'s `onEnter`, launches `onDaemonRun`, and probes
 it with the **Environment**'s `healthCheck`. Nothing that could race the daemon starts until a probe succeeds and the
-daemon is **READY**: not the `onEnter` of a later **Environment**, and not a Task. The daemon keeps running, and is
+daemon is **READY**: not the entry of a later **Environment** (its `onEnter`, or its `variables` and daemon when it has
+none), and not a Task. The daemon keeps running, and is
 probed for its health, while the **Session** runs its Tasks. When the **Session** exits the **Environment**, it first
 exits every **Environment** entered after it, then cancels `onDaemonRun` with its `cancelation` method, and then runs
 the **Environment**'s `onExit`, which can clean up or collect the daemon's logs. For a **Session** with a Job
@@ -737,8 +738,8 @@ scope's Tasks, and with these differences:
    A `WITH_CONSUMERS` **Service**'s ports have no fixed number ([Template
    Schemas §9.10](2023-09-Template-Schemas#910-serviceplacement-extension-colocated_service) constraint 3).
 2. **Readiness.** A Task of a Step in the scope runs on a host only once the host instance there is **READY**, and an
-   **Environment** that lists the **Service** is entered on a host only then. A **Session** on another host does not
-   wait for it.
+   **Environment** that lists the **Service**, or a Step **Environment** of a Step that lists it, is entered on a host
+   only then. A **Session** on another host does not wait for it.
 3. **Endpoint.** In a **Session** on a host, `Service.<name>.<port>.*` are the values of the host instance on that host.
    `connectAddress` and `port` need reach the service process only from the **Sessions** on that host, but from inside
    the wrapping **Environments** they run in, such as a container. A loopback `connectAddress` does that only when
@@ -752,8 +753,8 @@ scope's Tasks, and with these differences:
    so its `onExit` still finds the host instance **READY**. A `restartPolicy` that gives no `completedTasks` is read as
    `RERUN` here, as for a suspension, so a host instance ends early only with `completedTasks: KEEP`, which an author
    whose results allow it should give. A later Task of the scope on that host starts the host instance again in a new
-   **Service Session**. A `RERUN` host instance is not ended early: it stays until the scope completes, it fails, or the
-   host is lost.
+   **Service Session**. A `RERUN` host instance is not ended early: it stays until the scope completes, it fails, it is
+   stopped under step 7 or 8 of [Service failure and restart](#service-failure-and-restart), or the host is lost.
 5. **Relaunch.** A relaunch is always on the same host. Relocation does not exist. Under `RERUN`, a failure of a host
    instance cancels and returns to the queue only the Tasks that are running on that host, and returns only the Tasks
    that completed on that host (steps 1 and 3 of [Service failure and restart](#service-failure-and-restart)). Step 7
