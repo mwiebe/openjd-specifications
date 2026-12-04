@@ -2451,12 +2451,11 @@ Where:
    set prior to running either `onEnter` or `onExit` for the environment, and for all actions that are run with the
    environment active.
 11. At least one of "script" or "variables" must be provided.
-12. *ports* — The named ports of the Environment's daemon, which it binds on the Worker Host's loopback interface for
-    clients in the same Session, such as a Task that can reach the daemon only over TCP. The runtime allocates each
-    number. Permitted only on an Environment whose script defines `onDaemonRun`. See [Environment
-    daemons](#46-environment-daemons-extension-env_daemon) and
-    [&lt;EnvironmentDaemonPort&gt;](#461-environmentdaemonport). Available with the `ENV_DAEMON` extension.
-    Constraints:
+12. *ports* — The named ports of the Environment's daemon, which it binds on the Worker Host's loopback interface, or,
+    when a wrapper wraps it, on that of the context the wrapper runs it in, for clients in the same Session, such as a
+    Task that can reach the daemon only over TCP. The runtime allocates each number. Permitted only on an Environment
+    whose script defines `onDaemonRun`. See [Environment daemons](#46-environment-daemons-extension-env_daemon) and
+    [&lt;EnvironmentDaemonPort&gt;](#461-environmentdaemonport). Available with the `ENV_DAEMON` extension. Constraints:
     1. Minimum number of elements: If provided, then this list must contain at least one element.
     2. Maximum number of elements: 10.
     3. No two elements may have the same value for the *name* property.
@@ -2910,7 +2909,8 @@ template authors. The rules are:
    Environment's daemon, "*onRun*" as *onDaemonRun*, "*onHealthCheck*" as *onDaemonHealthCheck*, and the Service's
    *ports* as the Environment's. A daemon has no `bindAddress`: a `TCP_CONNECT` probe connects to `127.0.0.1` and the
    port's number from the Worker Host. The first successful probe makes the daemon READY. While the daemon is not
-   READY, the runtime starts none of these: the *onEnter* of an Environment entered after this one, a Task, and, in a
+   READY, the runtime starts none of these: entering an Environment after this one, that is, its *onEnter* or, when it
+   has none, setting its *variables* and launching its daemon; a Task, or with `TASK_CHUNKING` a Chunk; and, in a
    Service Session (item 11), the Service's *onEnter* or a launch of its *onRun*. Every other action continues to run
    and start as it otherwise would, including this daemon's relaunch and re-entry (item 4), the probes and relaunches
    of every other daemon of the Session, the probes of a Service, and the *onExit* of the Environments the Session
@@ -4405,13 +4405,13 @@ Where:
 
 ### 9.9. Validation
 
-This section indexes the rules the `SERVICE` extension adds; each is stated in full where the pointer leads. Every rule
-is checked at template validation, except that the [numeric `@fmtstring` fields](#951-numeric-fmtstring-fields) are
-checked when resolved at job creation, the rules marked *(submission)* need the combined Job and are checked at
-submission (which is Job creation, [§7.4](#74-template-processing-stages), with the attached Environment Templates), and
-these are checked when the Job is created: a cycle with an edge not known at template validation (see
-[&lt;StepDependency&gt;](#32-stepdependency) constraint 12), resolving an Environment Template Service's *environment*
-entry that does not name its own document's *environment* and checking it under
+This section indexes the rules the `SERVICE` extension adds, and those `COLOCATED_SERVICE` adds to them; each is stated
+in full where the pointer leads. Every rule is checked at template validation, except that the [numeric `@fmtstring`
+fields](#951-numeric-fmtstring-fields) are checked when resolved at job creation, the rules marked *(submission)* need
+the combined Job and are checked at submission (which is Job creation, [§7.4](#74-template-processing-stages), with the
+attached Environment Templates), and these are checked when the Job is created: a cycle with an edge not known at
+template validation (see [&lt;StepDependency&gt;](#32-stepdependency) constraint 12), resolving an Environment Template
+Service's *environment* entry that does not name its own document's *environment* and checking it under
 [&lt;StepDependency&gt;](#32-stepdependency) constraints 5–7 and, where its *enableIf* is not known at template
 validation, the `required: false` rule of [Environment Template](#12-environment-template) item 6 constraint 5, and,
 like the checks `ENV_PARAMS` adds for a Step, any other check that depends on an *enableIf* not known at template
@@ -4438,7 +4438,7 @@ host requirements, and a scope that depends on which Environments a Step's or a 
 | An attached wrapping Environment that a Service Session enters defines the `onWrapService*` hooks *(submission)* | [Services from Environment Templates](#122-services-from-environment-templates) item 4 |
 | Each `externalServices` entry matches exactly one attached Service *(submission)* | [Services from Environment Templates](#122-services-from-environment-templates) item 2 |
 | With `COLOCATED_SERVICE`: a document that lists it also lists `SERVICE`, and *placement* is a recognized value | [Job Template](#11-job-template) item 3; [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service) |
-| With `COLOCATED_SERVICE`: a `WITH_CONSUMERS` Service's attribute requirements do not conflict with a scoped Step's *(Job creation)* | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service), before its constraints |
+| With `COLOCATED_SERVICE`: a Step's attribute requirements and those of every `WITH_CONSUMERS` Service whose scope includes it do not conflict *(submission)* | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service), before its constraints |
 | With `COLOCATED_SERVICE`: an `ANY_HOST` Service does not depend on a `WITH_CONSUMERS` one (at Job creation where the dependency is known only then), and a `WITH_CONSUMERS` Service fixes no *port* | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service) constraints 1 and 3 |
 | With `COLOCATED_SERVICE`: an external `ANY_HOST` Service does not depend on a `WITH_CONSUMERS` one *(submission)* | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service) constraint 2 |
 
@@ -4469,10 +4469,17 @@ the values of its host instance on that host. Its `connectAddress` and `port` ne
 the Sessions on that host, including from inside the wrapping Environments they run in ([How Jobs Are
 Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 3). The scope of a `WITH_CONSUMERS` Service is
 determined by [Service scope](#91-service-scope) as for any Service. Its host instances run on the hosts of its scope's
-Sessions, so when the Job is created, the attribute requirements of its combined host requirements are checked against
-those of each Step in its scope, as [Combined Host Requirements](#333-combined-host-requirements) checks one entity's,
-and a conflict rejects the Job, naming the Service and the Step. Its amounts are reserved apart from the Step's and are
-not combined with them.
+Sessions, so when the Job is created, for each Step, the attribute requirements of the Step's combined host requirements
+and of the combined host requirements of every `WITH_CONSUMERS` Service whose scope includes the Step are checked
+together, as one conjunction, as [Combined Host Requirements](#333-combined-host-requirements) checks one entity's.
+A conflict rejects the Job, naming the Step and the requirements that conflict. Amounts are reserved separately for the
+Step's Sessions and each Service's host instance, and are not combined.
+
+[&lt;ServiceRestartPolicy&gt;](#95-servicerestartpolicy) bounds how often `RERUN` returns a Task by the Service's
+*maxRestarts*. For a `WITH_CONSUMERS` Service the bound is per host: a Task is returned at most once for each restart of
+the host instance on a host where it completed, and once for each loss of such a host, which uses no restart ([How
+Jobs Are Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 7). Repeated host losses can therefore return
+a Task without limit, as repeated losses of the hosts that run Tasks already can.
 
 Constraints:
 
@@ -4482,7 +4489,9 @@ Constraints:
    that Service. The error names both Services. It is reported at template validation when the dependency is known
    then, and otherwise when the Job is created, as the other checks that depend on which Environments a Service's
    Sessions enter are. A `WITH_CONSUMERS` Service may depend on a Service of either placement.
-2. For an external Service, constraint 1 applies over the combined Job, when the Job is created.
+2. Where either Service of constraint 1 is an attached Service of an Environment Template, or the `WITH_CONSUMERS`
+   Service is one that a Job Template's `externalServices` entry names, constraint 1 is checked over the combined Job,
+   when the Job is created.
 3. A Service whose *placement* is `WITH_CONSUMERS` must not provide *port* in any of its *ports*, as a literal or a
    format string. This is checked at template validation. Its host
    instances share each host with the Sessions and Services of other Jobs, and a host instance cannot be relocated to

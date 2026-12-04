@@ -1,4 +1,4 @@
-# Section 4.6 constraint 4 (RFC 0014): Env.Port.<name> must name a port of the same
+# Section 4.6 constraint 6 (RFC 0014): Env.Port.<name> must name a port of the same
 # Environment.
 specificationVersion: jobtemplate-2023-09
 extensions:
