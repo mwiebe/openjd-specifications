@@ -230,12 +230,12 @@ A **Session** enters an **Environment** with a daemon as it enters any other: in
 ENV_PARAMS extension, when the **Environment**'s `activation` and `enableIf` and the Step's `environment:` entries say
 it does (see [Environment Parameters](#environment-parameters)). As a Step **Environment**, as above, a daemon runs in
 every **Session** of its Step. The **Session** runs the **Environment**'s `onEnter`, launches `onDaemonRun`, and probes
-it with the **Environment**'s `healthCheck`. Nothing else runs in the **Session** until a probe succeeds and the daemon
-is **READY**: not the `onEnter` of a later **Environment**, and not a Task. The daemon keeps running, and is probed for
-its health, while the **Session** runs its Tasks. When the **Session** exits the **Environment**, it first exits every
-**Environment** entered after it, then cancels `onDaemonRun` with its `cancelation` method, and then runs the
-**Environment**'s `onExit`, which can clean up or collect the daemon's logs. For a **Session** with a Job Environment
-`E`, a Step **Environment** `D` with a daemon, and Tasks `T1` and `T2`:
+it with the **Environment**'s `healthCheck`. Nothing that could race the daemon starts until a probe succeeds and the
+daemon is **READY**: not the `onEnter` of a later **Environment**, and not a Task. The daemon keeps running, and is
+probed for its health, while the **Session** runs its Tasks. When the **Session** exits the **Environment**, it first
+exits every **Environment** entered after it, then cancels `onDaemonRun` with its `cancelation` method, and then runs
+the **Environment**'s `onExit`, which can clean up or collect the daemon's logs. For a **Session** with a Job
+Environment `E`, a Step **Environment** `D` with a daemon, and Tasks `T1` and `T2`:
 
 ```
 E.onEnter
@@ -253,8 +253,8 @@ The health check, and the states **READY**, **UNREADY**, **UNHEALTHY**, and **FA
 extension defines for a **Service** (see [Service lifecycle](#service-lifecycle)), and a template uses them without
 listing SERVICE ([Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon)): a
 `TCP_CONNECT` probe of the daemon's ports, a `COMMAND` probe that runs the **Environment**'s `onDaemonHealthCheck`, or
-a `STDOUT` probe that waits for the daemon to print `openjd_service_ready`. A daemon that declares no TCP port gives a
-`COMMAND` or `STDOUT` health check, since there is nothing to connect to.
+a `STDOUT` probe that waits for the daemon to print `openjd_service_ready`. Every daemon gives a health check;
+one that declares no TCP port gives a `COMMAND` or `STDOUT` check, since there is nothing to connect to.
 
 A daemon that speaks only TCP or UDP declares named `ports`. The runtime chooses a free number on the Worker Host's
 loopback interface `127.0.0.1` for each, before the **Environment** is entered, and the **Environment** reads it as
@@ -270,6 +270,8 @@ stepEnvironments:
     variables:
       # Tasks read this variable; the number is chosen when the Session enters the Environment.
       FOO_LICENSE_SERVER: "127.0.0.1:{{ Env.Port.main }}"
+    healthCheck:
+      type: TCP_CONNECT
     script:
       actions:
         onDaemonRun:
@@ -277,7 +279,8 @@ stepEnvironments:
           args: ["--listen", "127.0.0.1:{{ Env.Port.main }}", "--upstream", "{{ Param.LicenseServer }}"]
 ```
 
-The `healthCheck` here defaults to a `TCP_CONNECT` probe of `main`. A port keeps its number for as long as the
+The `healthCheck` is required; this one is a `TCP_CONNECT` probe of `main`, which suits a daemon that no container
+wrapper wraps. A wrapped daemon gives a `STDOUT` or `COMMAND` check instead. A port keeps its number for as long as the
 **Session** is inside the **Environment**, so a daemon that is relaunched binds the same number. The one exception is a
 daemon that fails before it has ever been **READY**, perhaps because another process took its port: the **Session** may
 then exit the **Environment** and enter it again with new numbers, which counts as one restart.
@@ -307,7 +310,7 @@ An **Environment** has at most one daemon. A **Session** that enters several **E
 makes each **READY** before it enters the next **Environment**, and stops them in the reverse order. A daemon's
 environment variables are those of the **Environments** entered before it and of its own **Environment**, including
 those its `onEnter` sets with `openjd_env`. The daemon's output is interleaved with the Tasks' in the **Session**'s
-log, and each line is tagged with the **Action** that wrote it.
+log, and each line of the daemon and its probe is tagged with its **Environment** and **Action**.
 
 Under the WRAP_ACTIONS extension, a wrapping **Environment** wraps the daemon of an **Environment** entered after it
 with its `onWrapDaemonRun` and `onWrapDaemonHealthCheck` hooks, so the daemon runs in the same container as the Tasks.
@@ -567,11 +570,13 @@ scheduler takes steps 1–4; steps 5–8 govern the outcomes those steps can pro
 3. If the **Service**'s restart policy has restarts remaining, the scheduler relaunches the **Service**. If the policy's
    `completedTasks` is `RERUN`, every Task in the scope that had completed successfully is first returned to the queue,
    except the Tasks of a Step that has failed or that is in the scope of a **FAILED** **Service** (step 7); with `KEEP`,
-   completed Tasks keep their results. After a start failure or host loss the relaunch must begin a new **Service
-   Session**. After an instance failure on a host that is still available, it may relaunch `onRun` within the existing
-   **Service Session** (same working directory, same ports, `onEnter` not re-run), preserving the state `onEnter`
-   established; it should begin a new **Service Session**, which allocates new ports, when the failure may be a port
-   conflict (`onRun` exited and no instance of the **Service Session** has been **READY**); or it may relocate (step 5).
+   completed Tasks keep their results. After a start failure, host loss, or, with ENV_DAEMON, a daemon of an
+   **Environment** the **Service Session** entered that failed for good, the relaunch must begin a new **Service
+   Session**. After any other instance failure on a host that is still available, it may relaunch `onRun` within the
+   existing **Service Session** (same working directory, same ports, `onEnter` not re-run), preserving the state
+   `onEnter` established; it should begin a new **Service Session**, which allocates new ports, when the failure may be
+   a port conflict (`onRun` exited and no instance of the **Service Session** has been **READY**); or it may relocate
+   (step 5).
    Before it relaunches `onRun` within the existing **Service Session**, it should terminate every descendant of an
    earlier `onRun` of the **Service Session** (constraint 10) that it can find and that is still running, since a
    descendant may still hold its ports or use its working directory; where it has no means to find them (for example, it
@@ -739,9 +744,13 @@ scope's Tasks, and with these differences:
 4. **Ending early.** A host instance's **Service Session** ends when the scope completes, or earlier, when the scheduler
    will run no further Task of the scope on that host, on the conditions that lifecycle constraint 9 sets for a
    suspension: the **Service**'s `completedTasks` is `KEEP`, and no **Service** that depends on it has a **Service
-   Session** on that host. A later Task of the scope on that host starts the host instance again in a new **Service
-   Session**. A `RERUN` host instance is not ended early: it stays until the scope completes, it fails, or the host is
-   lost.
+   Session** on that host. As at scope completion (lifecycle constraint 6), the scheduler first exits every
+   **Environment** on that host that lists the **Service**, or that is a Step **Environment** of a Step that lists it,
+   so its `onExit` still finds the host instance **READY**. A `restartPolicy` that gives no `completedTasks` is read as
+   `RERUN` here, as for a suspension, so a host instance ends early only with `completedTasks: KEEP`, which an author
+   whose results allow it should give. A later Task of the scope on that host starts the host instance again in a new
+   **Service Session**. A `RERUN` host instance is not ended early: it stays until the scope completes, it fails, or the
+   host is lost.
 5. **Relaunch.** A relaunch is always on the same host. Relocation does not exist. Under `RERUN`, a failure of a host
    instance cancels and returns to the queue only the Tasks that are running on that host, and returns only the Tasks
    that completed on that host (steps 1 and 3 of [Service failure and restart](#service-failure-and-restart)). Step 7
@@ -763,9 +772,9 @@ scope's Tasks, and with these differences:
 
 An Environment Template that supplies a `WITH_CONSUMERS` **Service** with a client **Environment** should make the
 client `activation: ON_REQUEST`. A `BY_DEFAULT` client **Environment** is entered by the **Sessions** of every
-`ANY_HOST` **Service** of a Job Template that does not decline it, which makes that **Service** depend on the
-`WITH_CONSUMERS` one, and the Job is rejected ([Template
-Schemas §9.10](2023-09-Template-Schemas#910-serviceplacement-extension-colocated_service) constraint 1). The cost of
+`ANY_HOST` **Service** of a Job Template, or of a later attachment, that does not decline it, which makes that
+**Service** depend on the `WITH_CONSUMERS` one, and the Job is rejected ([Template Schemas
+§9.10](2023-09-Template-Schemas#910-serviceplacement-extension-colocated_service) constraint 1). The cost of
 `ON_REQUEST` is that each Step that wants the client configuration must request it.
 
 Each host instance costs a **Service Session** on its host, so a `WITH_CONSUMERS` **Service** whose scope runs on a

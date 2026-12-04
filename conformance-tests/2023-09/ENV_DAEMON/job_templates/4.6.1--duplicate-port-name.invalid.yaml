@@ -12,6 +12,8 @@ steps:
     - name: main
     - name: main
       protocol: UDP
+    healthCheck:
+      type: TCP_CONNECT
     script:
       actions:
         onDaemonRun:
