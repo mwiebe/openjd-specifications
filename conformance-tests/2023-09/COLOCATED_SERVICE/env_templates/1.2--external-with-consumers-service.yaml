@@ -1,5 +1,7 @@
 # Section 1.2 item 6 / Section 9.10 (RFC 0014): an Environment Template may supply a
-# WITH_CONSUMERS Service, with a client Environment that the Service declines.
+# WITH_CONSUMERS Service with a client Environment. The client is ON_REQUEST, as How
+# Jobs Are Run recommends, so a Job Template's ANY_HOST Services do not enter it, and
+# the Service's own Sessions do not either.
 specificationVersion: environment-2023-09
 extensions:
 - SERVICE
@@ -9,9 +11,6 @@ extensions:
 services:
 - name: NodeCache
   placement: WITH_CONSUMERS
-  dependencies:
-  - environment: CacheClient
-    enableIf: false
   ports:
   - name: main
   restartPolicy:
@@ -24,6 +23,7 @@ services:
         args: ["-c", "print()", "{{ Service.NodeCache.main.port }}"]
 environment:
   name: CacheClient
+  activation: ON_REQUEST
   dependencies:
   - service: NodeCache
   variables:

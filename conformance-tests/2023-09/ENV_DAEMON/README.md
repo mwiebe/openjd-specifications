@@ -44,11 +44,11 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 - **`Env.Port` scope** (§4 scope item 10, §4.6 constraint 4): a declared port of the same Environment, read where the
   table above says; not from a Step's script, another Environment, a `timeout`, a `cancelation`, or an `enableIf`.
 - **Wrapping** (§4.3 `WRAP_ACTIONS` constraints 4 and 6): a wrapper that a Session enters before a daemon's Environment
-  defines both daemon hooks, reported at template validation when both are in the Job Template and known to be
-  entered; a wrapper needs no daemon hooks for its own daemon, for a daemon entered before it, or when no daemon is
-  entered after it, including a wrapping Step Environment, an `ON_REQUEST` wrapper that a Step requests, and a wrapper
-  that only a Service Session enters before a daemon's Environment; an `ON_REQUEST` wrapper that no daemon's Step
-  requests needs none;
+  defines both daemon hooks, reported at template validation when both are in the Job Template and some Step's or
+  Service's Sessions are known to enter both. The fixtures cover a wrapping Job Environment, a wrapping Step
+  Environment, an `ON_REQUEST` wrapper that a Step requests, and a wrapper that only a Service Session enters before a
+  daemon's Environment. A wrapper needs no daemon hooks for its own daemon, for a daemon entered before it, or when no
+  daemon is entered after it, as for an `ON_REQUEST` wrapper that no daemon's Step requests;
   `WrappedEnv.*` is in scope in the daemon hooks and not in a daemon's own `onDaemonRun`; a wrapped daemon has no
   `TCP_CONNECT` health check, given or defaulted, and uses `COMMAND` or `STDOUT`.
 
@@ -143,7 +143,9 @@ No job-run fixtures yet: they need an implementation that runs daemons. These ar
 - a wrapper from a document without `ENV_DAEMON`, attached before a daemon's Environment, is rejected at Job creation;
 - an exit of the daemon after the Session has begun to exit is not a failure, and a Session canceled while its daemon
   is not READY exits at once without waiting for it;
-- a daemon that exits before it was ever READY may be re-entered with new port numbers, using one restart;
+- a daemon that exits before it was ever READY may be re-entered with new port numbers, using one restart, and its
+  `variables` and embedded files then hold the new numbers;
+- an earlier daemon that fails while a later one is not READY is relaunched, and the later one's probes go on;
 - the daemon's process environment has the variables of earlier Environments and of its own `onEnter`, not of later
   ones;
 - with `WRAP_ACTIONS`, an inner daemon runs as `onWrapDaemonRun` and the wrapper's own daemon is not wrapped;

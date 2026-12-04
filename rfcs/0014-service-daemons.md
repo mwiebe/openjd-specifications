@@ -199,13 +199,13 @@ environment:
         args: ["--listen", "127.0.0.1:{{ Env.Port.main }}", "--upstream", "{{ Param.LicenseServer }}"]
 ```
 
-Without `ENV_PARAMS`, the Environment behaves as `activation: ALWAYS`, so with RFC 0009's Services every Service
-Session of a Job runs a proxy too, and cannot decline it; a template that should run only in some Sessions lists
-`ENV_PARAMS` and uses RFC 0010's `activation`. On a queue that also attaches a Docker Environment, the administrator
-attaches this one after it, so the proxy runs in
-the Tasks' container and they reach it on its loopback interface. The Docker Environment must then define the daemon
-wrap hooks, or every Job whose Sessions enter both is rejected. Attached before it, the proxy would run on the host,
-where a Task in a container without host networking cannot reach `127.0.0.1` of the host.
+Without `ENV_PARAMS`, the Environment behaves as `activation: ALWAYS`, so with RFC 0009's Services the Service Sessions
+of the Job Template's Services and of later attachments' Services run a proxy too, and cannot decline it; a template
+that should run only in some Sessions lists `ENV_PARAMS` and uses RFC 0010's `activation`. On a queue that also attaches
+a Docker Environment, the administrator attaches this one after it, so the proxy runs in the Tasks' container and they
+reach it on its loopback interface. The Docker Environment must then define the daemon wrap hooks, or every Job whose
+Sessions enter both is rejected. Attached before it, the proxy would run on the host, where a Task in a container
+without host networking cannot reach `127.0.0.1` of the host.
 
 ### A detector in its own container beside a render
 
@@ -402,12 +402,19 @@ it need not.
 
 ### Backward compatibility
 
-Both extensions are additive and gated by their names under RFC 0002. No existing field changes meaning. One
-combination is newly rejected: a wrapping Environment (RFC 0008) without the `onWrapDaemonRun` and
-`onWrapDaemonHealthCheck` hooks, entered by a Session that enters, after it, an Environment with a daemon. The daemon
-would otherwise run outside the container that runs the Tasks, so the Job is rejected rather than run that way (see
-[Wrap hooks](#wrap-hooks)). A wrapper written before `ENV_DAEMON` keeps working for every Job whose inner Environments
-have no daemon, which is every Job written before it.
+Both extensions are additive and gated by their names under RFC 0002. No existing field changes meaning. Two
+combinations of documents are newly rejected:
+
+- A wrapping Environment (RFC 0008) without the `onWrapDaemonRun` and `onWrapDaemonHealthCheck` hooks, entered by a
+  Session that enters, after it, an Environment with a daemon. The daemon would otherwise run outside the container
+  that runs the Tasks, so the Job is rejected rather than run that way (see [Wrap hooks](#wrap-hooks)). A wrapper
+  written before `ENV_DAEMON` keeps working for every combined Job whose Sessions enter no daemon's Environment after
+  it, which includes every Job whose documents were all written before `ENV_DAEMON`.
+- An Environment Template that supplies a `WITH_CONSUMERS` Service with a `BY_DEFAULT` client Environment, attached to
+  a Job Template with an RFC 0009 Service that does not decline that Environment. The Job Template's Service enters
+  the client Environment, and so depends on the `WITH_CONSUMERS` Service, which §9.10 rejects (see [An `ANY_HOST`
+  Service does not depend on a `WITH_CONSUMERS` one](#an-any_host-service-does-not-depend-on-a-with_consumers-one)).
+  How Jobs Are Run recommends an `ON_REQUEST` client Environment for such a Service.
 
 ### Form A: an Environment's daemon
 
@@ -649,14 +656,28 @@ the daemon's and enter others in their place, and RFC 0009 has a Session exit th
 whose scope has completed. The daemon then stays entered, so it stays supervised, and the Environments entered next
 wait for it as the first ones did.
 
+The gate holds back only what
+could race the daemon: the next Environment's `onEnter`, the next Task, and a Service's own actions. Everything else,
+such as the probes and relaunches of other daemons and the Session's exits, carries on, so one daemon's outage does not
+use up another's readiness timeout.
+
+### A daemon's policy is fixed for the Job
+
+`maxRestarts` and the health check's numbers may be format strings, but they read only Job Parameters and `Job.Name`,
+not an Environment parameter. An Environment's `hostRequirements` may read its parameters because RFC 0010 resolves
+them for each Step, and a scheduler needs them per Step to place Sessions. A daemon's policy is applied by the worker
+runtime, once per entry of the Environment, and nothing gains from its varying by Step that a parameter of the daemon's
+own command line could not give. Allowing it later would not change what a valid template means.
+
 ### A daemon that was never READY may get new ports
 
-A daemon keeps its port numbers across relaunches, because the Environment's `variables` and every action after it
-have read them. Before the daemon has ever been READY, though, nothing after the Environment has started, and the most
-likely cause of a daemon that exits without becoming READY is that another process took its port in the moment between
+A daemon keeps its port numbers across relaunches, because the Environment's `variables` and every action after it have
+read them. Before the daemon has ever been READY, though, nothing after the Environment has started, and the most likely
+cause of a daemon that exits without becoming READY is that another process took its port in the moment between
 allocation and bind. The runtime may then exit and re-enter the Environment, with new numbers, as RFC 0009 lets a
-scheduler begin a new Service Session with new ports when it suspects a port conflict. Re-entering runs `onEnter`
-again, which may have written the old number into a file, and counts as a restart.
+scheduler begin a new Service Session with new ports when it suspects a port conflict. Re-entering runs `onEnter` again,
+and resolves the Environment's `variables` and embedded files again, since `onEnter` may have written the old number
+into a file, and counts as a restart.
 
 ### A wrapped daemon has no `TCP_CONNECT` probe
 
@@ -707,9 +728,14 @@ Failing at once bounds that cost. Excluding a host is [Future Work](#future-work
 
 A Service that lists another reads its endpoint, and for a `WITH_CONSUMERS` Service that endpoint exists only on the
 hosts that run its scope. The host the scheduler chooses for an `ANY_HOST` Service need not be one of them, so the
-dependency is rejected. A `WITH_CONSUMERS` Service may depend on one of either placement: RFC 0009's scope rules put
-every Step in its scope into the scope of a Service it depends on, so each of its hosts runs an instance of a
-`WITH_CONSUMERS` Service it lists.
+dependency is rejected. The alternative was to start a host instance on the host of every Service Session that depends
+on the `WITH_CONSUMERS` Service, as on the host of every Task Session. It would remove the rejection of a queue's
+`BY_DEFAULT` client Environment (see [Backward compatibility](#backward-compatibility)), at the cost of placement rules
+that follow every chain of Services, and of host instances whose consumers are one Service each. This RFC keeps the
+smaller rule; a queue that supplies a `WITH_CONSUMERS` Service makes its client Environment `ON_REQUEST`.
+
+A `WITH_CONSUMERS` Service may depend on one of either placement: RFC 0009's scope rules put every Step in its scope
+into the scope of a Service it depends on, so each of its hosts runs an instance of a `WITH_CONSUMERS` Service it lists.
 
 ### No fixed port numbers for form B
 
