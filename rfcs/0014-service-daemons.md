@@ -697,12 +697,12 @@ is all a backoff would add here.
 ### A daemon's policy is fixed for the Job
 
 `maxRestarts` and the health check's numbers may be format strings, but they read only values fixed when the Job is
-created: Job Parameters and `Job.Name`, and in a Step Environment `Step.Name` and the Step's `let` bindings, as its
-other fields may. They do not read an Environment parameter. An Environment's `hostRequirements` may read its parameters
-because RFC 0010 resolves them for each Step, and a scheduler needs them per Step to place Sessions. A daemon's policy
-is applied by the worker runtime, once per entry of the Environment, and nothing gains from its varying by Step that a
-parameter of the daemon's own command line could not give. Allowing it later would not change what a valid template
-means.
+created: Job Parameters, `Job.Name` and `Job.EnvNames`, and in a Step Environment `Step.Name` and the Step's `let`
+bindings, as its other fields may. They do not read an Environment parameter. An Environment's `hostRequirements` may
+read its parameters because RFC 0010 resolves them for each Step, and a scheduler needs them per Step to place Sessions.
+A daemon's policy is applied by the worker runtime, once per entry of the Environment, and nothing gains from its
+varying by Step that a parameter of the daemon's own command line could not give. Allowing it later would not change
+what a valid template means.
 
 ### A daemon that was never READY may get new ports
 

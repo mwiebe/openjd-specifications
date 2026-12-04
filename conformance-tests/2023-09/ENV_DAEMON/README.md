@@ -7,8 +7,8 @@ The extension is unreleased: the runner skips this folder unless it is named or 
 
 `ENV_DAEMON` lets an Environment run a *daemon*, a long-lived process in each Session that enters the Environment,
 beside the Session's Tasks (Template Schemas §4.6). The daemon is the action `onDaemonRun`; the Session launches it
-after the Environment's `onEnter`, holds back what could race it (§4.6 item 2: entering the next Environment, Tasks and
-Chunks, and a Service's `onEnter` and launches of its `onRun`) until it is READY, keeps it running and probed while
+after the Environment's `onEnter`, holds back what could race it (§4.6 item 2: entering the next Environment, launching or
+relaunching a later daemon, Tasks and Chunks, and a Service's `onEnter` and launches of its `onRun`) until it is READY, keeps it running and probed while
 the Session runs Tasks, relaunches it in place under its `restartPolicy`, and cancels it before the Environment's
 `onExit`. `ENV_DAEMON` requires `EXPR` and not `SERVICE`: the `healthCheck` is RFC 0009's `<ServiceHealthCheck>`,
 available with `ENV_DAEMON` alone.
@@ -105,8 +105,8 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 | [`4.6--tcp-connect-without-ports.invalid.yaml`](job_templates/4.6--tcp-connect-without-ports.invalid.yaml) | invalid | Section 4 item 13 constraint 1, Section 4.6 constraint 4 (RFC 0014): a TCP_CONNECT check needs a TCP port; this daemon declares no ports. |
 | [`4.6--tcp-connect-without-tcp-port.invalid.yaml`](job_templates/4.6--tcp-connect-without-tcp-port.invalid.yaml) | invalid | Section 4 item 13 constraint 1, Section 4.6 constraint 4 (RFC 0014): a TCP_CONNECT check needs a TCP port; this daemon's only port is UDP. |
 | [`4.6--two-daemons-in-one-session.yaml`](job_templates/4.6--two-daemons-in-one-session.yaml) | valid | Section 4.6 item 9 (RFC 0014): a Job Environment and a Step Environment each run a daemon in the same Session. |
-| [`4.6--wrapped-daemon-command-check.yaml`](job_templates/4.6--wrapped-daemon-command-check.yaml) | valid | Section 4.6 (RFC 0014): a wrapped daemon with a TCP port uses a COMMAND health check, whose probe runs through onWrapDaemonHealthCheck. |
-| [`4.6--wrapped-daemon-tcp-connect.invalid.yaml`](job_templates/4.6--wrapped-daemon-tcp-connect.invalid.yaml) | invalid | Section 4.6 (RFC 0014): a TCP_CONNECT health check is an error on a daemon that a wrapper wraps, since the probe connects from the Worker Host. The wrapper defines the daemon hooks, so that is the only error. |
+| [`4.6--wrapped-daemon-command-check.yaml`](job_templates/4.6--wrapped-daemon-command-check.yaml) | valid | Section 4.6.3 (RFC 0014): a wrapped daemon with a TCP port uses a COMMAND health check, whose probe runs through onWrapDaemonHealthCheck. |
+| [`4.6--wrapped-daemon-tcp-connect.invalid.yaml`](job_templates/4.6--wrapped-daemon-tcp-connect.invalid.yaml) | invalid | Section 4.6.3 (RFC 0014): a TCP_CONNECT health check is an error on a daemon that a wrapper wraps, since the probe connects from the Worker Host. The wrapper defines the daemon hooks, so that is the only error. |
 | [`4.6.1--duplicate-port-name.invalid.yaml`](job_templates/4.6.1--duplicate-port-name.invalid.yaml) | invalid | Section 4 item 12 constraint 3 (RFC 0014): no two ports may have the same name. |
 | [`4.6.1--empty-ports.invalid.yaml`](job_templates/4.6.1--empty-ports.invalid.yaml) | invalid | Section 4 item 12 constraint 1 (RFC 0014): ports, if given, has at least one element. |
 | [`4.6.1--more-than-ten-ports.invalid.yaml`](job_templates/4.6.1--more-than-ten-ports.invalid.yaml) | invalid | Section 4 item 12 constraint 2 (RFC 0014): at most 10 ports. |
@@ -156,6 +156,8 @@ No job-run fixtures yet: they need an implementation that runs daemons. These ar
 - an earlier daemon that fails while a later one is not READY is relaunched, and the later one's probes go on;
 - a later daemon that fails while an earlier one is not READY is relaunched only once the earlier one is READY, and
   the wait uses none of its restarts;
+- a daemon canceled with `NOTIFY_THEN_TERMINATE` while a Task runs writes no `cancel_info.json`, and a wrapped
+  daemon's `WrappedAction.Environment` holds none of a later Environment's variables;
 - a daemon's Environment without `onEnter`, entered after a daemon that is not yet READY, is entered, and its daemon
   launched, only once the earlier daemon is READY;
 - the daemon's process environment has the variables of earlier Environments and of its own `onEnter`, not of later
