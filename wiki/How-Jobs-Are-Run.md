@@ -689,9 +689,10 @@ scope's Tasks, and with these differences:
    **Environment** on that host that lists the **Service**, or that is a Step **Environment** of a Step that lists it,
    so its `onExit` still finds the host instance **READY**. A `restartPolicy` that gives no `completedTasks` is read as
    `RERUN` here, as for a suspension, so a host instance ends early only with `completedTasks: KEEP`, which an author
-   whose results allow it should give. A later Task of the scope on that host starts the host instance again in a new
-   **Service Session**. A `RERUN` host instance is not ended early: it stays until the scope completes, it fails, it is
-   stopped under step 7 or 8 of [Service failure and restart](#service-failure-and-restart), or the host is lost.
+   whose results allow it should give. This is a suspension of the host instance (lifecycle constraint 9), and uses none
+   of its restarts. A later Task of the scope on that host starts the host instance again in a new **Service Session**.
+   A `RERUN` host instance is not ended early: it stays until the scope completes, it fails, it is stopped under step 7
+   or 8 of [Service failure and restart](#service-failure-and-restart), or the host is lost.
 5. **Relaunch.** A relaunch is always on the same host. Relocation does not exist. Under `RERUN`, a failure of a host
    instance cancels and returns to the queue only the Tasks that are running on that host, and returns only the Tasks
    that completed on that host (steps 1 and 3 of [Service failure and restart](#service-failure-and-restart)). Step 7

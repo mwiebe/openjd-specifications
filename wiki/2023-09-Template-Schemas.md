@@ -2692,7 +2692,7 @@ require of it, also satisfies this requirement. With the `ENV_DAEMON` extension,
 >    is over the actions a kind of session may run, not the actions a particular template defines, except for the two
 >    `ENV_DAEMON` hooks: a wrapping environment must define `onWrapDaemonRun` and `onWrapDaemonHealthCheck` when a
 >    session that enters it may enter, after it, an environment that defines `onDaemonRun`, whichever kind of session
->    that is, and whatever its own document declares ([Environment
+>    that is (a Step's, or a Service's with a non-empty scope), and whatever its own document declares ([Environment
 >    daemons](#46-environment-daemons-extension-env_daemon)). It need not define them otherwise, so a wrapper written
 >    before `ENV_DAEMON` keeps working for every Job whose inner environments run no daemon. A hook for a kind of action
 >    that never runs inside the wrapper is permitted and wraps nothing, so a wrapper that defines all nine hooks may be
@@ -2909,12 +2909,13 @@ Job's Environment order and, with the `ENV_PARAMS` extension, by its *activation
 entries of each Step and, with `SERVICE`, of each Service. [How Jobs Are Run](How-Jobs-Are-Run#daemons) explains the
 daemon's lifecycle for template authors. The rules are:
 
-1. **Launch.** The runtime allocates the numbers of the Environment's *ports* before it resolves the Environment's
-   *variables*. It launches *onDaemonRun* once the Environment's *onEnter* has completed successfully, or, when the
-   Environment defines no *onEnter*, once its *variables* are set. The process environment of *onDaemonRun* and of
-   *onDaemonHealthCheck* is that of an action run with the Environment active at that point: the variables of the
-   Environments entered before it and of this Environment, including those set with `openjd_env` by their *onEnter*,
-   and none of an Environment entered after it.
+1. **Launch.** The runtime allocates the numbers of the Environment's *ports* before it resolves any of the
+   Environment's format strings that may read them: its *variables*, its script's `let`, and its embedded files. It
+   launches *onDaemonRun* once the Environment's *onEnter* has completed successfully, or, when the Environment defines
+   no *onEnter*, once its *variables* are set. The process environment of *onDaemonRun* and of *onDaemonHealthCheck* is
+   that of an action run with the Environment active at that point: the variables of the Environments entered before it
+   and of this Environment, including those set with `openjd_env` by their *onEnter*, and none of an Environment entered
+   after it.
 2. **Readiness and health.** The runtime probes each instance with the Environment's *healthCheck*, as
    [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck) says for a Service's instance, reading "Service" there as the
    Environment's daemon, "*onRun*" as *onDaemonRun*, "*onHealthCheck*" as *onDaemonHealthCheck*, and the Service's
@@ -2924,7 +2925,8 @@ daemon's lifecycle for template authors. The rules are:
    *variables* on, including the *onEnter* of another daemon's re-entry (item 4); a launch or relaunch of the
    *onDaemonRun* of an Environment entered after this one, which stays pending until this daemon is READY, the wait
    using no restart and the relaunch one, as any relaunch does; a Task, or with `TASK_CHUNKING` a Chunk; and, in a
-   Service Session (item 11), the Service's *onEnter* or a launch of its *onRun*. Every other action continues to run
+   Service Session (item 11), the Service's *onEnter* or a launch or relaunch of its *onRun*, the wait using no restart
+   of the Service. Every other action continues to run
    and start as it otherwise would, including this daemon's relaunch and re-entry (item 4), the relaunches of the
    daemons of Environments entered before this one, the probes of every daemon of the Session, the probes of a Service,
    and the *onExit* of the Environments the Session exits. An action already running when the daemon stops being READY
@@ -2956,10 +2958,10 @@ daemon's lifecycle for template authors. The rules are:
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
    Session's running Task (or, with `TASK_CHUNKING`, Chunk), *onEnter*, or Service action, which fails; an *onExit* or
    *onWrapEnvExit* that is running runs to completion, and its Environment counts as exited. The Session then fails,
-   exiting every Environment it entered and has not exited, this one included, as after any failure, or, in a Service
-   Session, by lifecycle constraint 7 (item 11), which stops the
-   other daemons by item 6. Restarts are counted for each time a Session enters the Environment, so a Session that exits
-   it and enters it again, other than by item 4's re-entry, begins with none used, and with newly allocated ports.
+   exiting every Environment it entered or attempted to enter and has not exited, this one included, as after any
+   failure, or, in a Service Session, by lifecycle constraint 7 (item 11), which stops the other daemons by item 6.
+   Restarts are counted for each time a Session enters the Environment, so a Session that exits it and enters it again,
+   other than by item 4's re-entry, begins with none used, and with newly allocated ports.
 6. **Stop.** A Session begins to exit the Environment when it begins the exit sequence that ends with exiting this
    Environment, for whatever reason, other than item 4's re-entry. Examples are a Session that ends because its work is
    done, fails, or is canceled; one that exits this Environment to run Tasks that need others; and, with the `SERVICE`
@@ -3328,7 +3330,8 @@ Implementation notes:
 2. A process may receive more than one SIGTERM signal with this mode of cancelation. This can occur when the
    application running the action receives a signal of its own that indicates that it must shut down (near)immediately
    while it is waiting for the grace period of a cancel to elapse. These subsequent signals will be accompanied by a
-   change to the `cancel_info.json` file in the working directory.
+   change to the `cancel_info.json` file in the working directory, except for the daemon actions that the paragraph
+   above exempts.
 
 ## 6. `<EmbeddedFile>`
 
