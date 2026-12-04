@@ -21,6 +21,8 @@ placement: ANY_HOST | WITH_CONSUMERS   # optional, default ANY_HOST, case-sensit
 
 - **Extension gating** (§1.1 item 3, §9 item 11): `placement` needs `COLOCATED_SERVICE`, which needs `SERVICE`.
 - **Values** (§9.10): `ANY_HOST` and `WITH_CONSUMERS`, case-sensitive; any other value is rejected.
+- **No fixed port numbers** (§9.10 constraint 3): a `WITH_CONSUMERS` Service gives no `port` number; an `ANY_HOST`
+  Service still may.
 - **Dependencies** (§9.10 constraint 1): an `ANY_HOST` Service may not depend on a `WITH_CONSUMERS` Service, by listing
   it or by entering a Job Environment that lists it; a `WITH_CONSUMERS` Service may depend on either.
 - **Scope** (§9.1): a `WITH_CONSUMERS` Service is scoped as any Service, including through a Job Environment that lists
@@ -38,12 +40,14 @@ lists it.
 | [`9.10--any-host-depends-on-with-consumers.invalid.yaml`](job_templates/9.10--any-host-depends-on-with-consumers.invalid.yaml) | invalid | Section 9.10 constraint 1 (RFC 0014): an ANY_HOST Service may not list a WITH_CONSUMERS Service, since the host chosen for it need run no instance. The default placement is ANY_HOST. |
 | [`9.10--any-host-enters-environment-listing-with-consumers.invalid.yaml`](job_templates/9.10--any-host-enters-environment-listing-with-consumers.invalid.yaml) | invalid | Section 9.10 constraint 1 (RFC 0014): an ANY_HOST Service whose Sessions enter a Job Environment that lists a WITH_CONSUMERS Service depends on it. Client is BY_DEFAULT with no enableIf, and Central does not decline it, so its Sessions are known to enter it at template validation. Local declines Client, since it cannot wait for itself. |
 | [`9.10--any-host-explicit.yaml`](job_templates/9.10--any-host-explicit.yaml) | valid | Section 9.10 (RFC 0014): placement: ANY_HOST is the default, RFC 0009's behavior, and may be given explicitly. |
+| [`9.10--any-host-fixed-port.yaml`](job_templates/9.10--any-host-fixed-port.yaml) | valid | Section 9.10 constraint 3 (RFC 0014): an ANY_HOST Service may still fix a port number, as under RFC 0009. |
 | [`9.10--colocated-service-without-service.invalid.yaml`](job_templates/9.10--colocated-service-without-service.invalid.yaml) | invalid | Section 1.1 item 3, Section 9.10 (RFC 0014): a document that lists COLOCATED_SERVICE must also list SERVICE. |
 | [`9.10--placement-lowercase.invalid.yaml`](job_templates/9.10--placement-lowercase.invalid.yaml) | invalid | Section 9.10 (RFC 0014): placement values are case-sensitive. |
 | [`9.10--placement-without-extension.invalid.yaml`](job_templates/9.10--placement-without-extension.invalid.yaml) | invalid | Section 9 item 11 (RFC 0014): placement requires the COLOCATED_SERVICE extension. |
 | [`9.10--unknown-placement.invalid.yaml`](job_templates/9.10--unknown-placement.invalid.yaml) | invalid | Section 9.10 (RFC 0014): an unrecognized placement is rejected. |
 | [`9.10--with-consumers-depends-on-any-host.yaml`](job_templates/9.10--with-consumers-depends-on-any-host.yaml) | valid | Section 9.10 constraint 1 (RFC 0014): a WITH_CONSUMERS Service may depend on an ANY_HOST Service; it reads that Service's cross-host endpoint. |
 | [`9.10--with-consumers-depends-on-with-consumers.yaml`](job_templates/9.10--with-consumers-depends-on-with-consumers.yaml) | valid | Section 9.10 constraint 1 (RFC 0014): a WITH_CONSUMERS Service may depend on another; its host instance on each host uses the other's host instance there. |
+| [`9.10--with-consumers-fixed-port.invalid.yaml`](job_templates/9.10--with-consumers-fixed-port.invalid.yaml) | invalid | Section 9.10 constraint 3 (RFC 0014): a WITH_CONSUMERS Service's ports have no fixed number. |
 | [`9.10--with-consumers-listed-by-job-environment.yaml`](job_templates/9.10--with-consumers-listed-by-job-environment.yaml) | valid | Section 9.10 (RFC 0014), Section 9.1 rule 3: a Job Environment that lists a WITH_CONSUMERS Service puts every Step whose Sessions enter it in the scope, and reads the host instance's endpoint on each host. Detector declines Client, since it cannot wait for itself. |
 | [`9.10--with-consumers-minimal.yaml`](job_templates/9.10--with-consumers-minimal.yaml) | valid | Section 9 item 11, Section 9.10 (RFC 0014): a Service with placement: WITH_CONSUMERS, listed by one Step. Each host that runs the Step's Tasks runs a host instance. |
 | [`9.10--with-consumers-own-environment.yaml`](job_templates/9.10--with-consumers-own-environment.yaml) | valid | Section 9.10 (RFC 0014): a WITH_CONSUMERS Service requests an ON_REQUEST Job Environment with values of its own, as a Docker Environment with its own image would be, and the Step requests it with different values. |

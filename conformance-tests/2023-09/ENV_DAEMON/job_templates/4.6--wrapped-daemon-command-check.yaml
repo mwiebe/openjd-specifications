@@ -1,0 +1,48 @@
+# Section 4.6 (RFC 0014): a wrapped daemon with a TCP port uses a COMMAND health
+# check, whose probe runs through onWrapDaemonHealthCheck.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- WRAP_ACTIONS
+- ENV_DAEMON
+- EXPR
+name: TestJob
+jobEnvironments:
+- name: Wrapper
+  script:
+    actions:
+      onWrapEnvEnter:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}"]
+      onWrapTaskRun:
+        command: python
+        args: ["-c", "print()", "{{ WrappedAction.Command }}"]
+      onWrapEnvExit:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}"]
+      onWrapDaemonRun:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}", "{{ WrappedAction.Command }}"]
+      onWrapDaemonHealthCheck:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}"]
+steps:
+- name: Step1
+  stepEnvironments:
+  - name: Daemon
+    ports:
+    - name: main
+    healthCheck:
+      type: COMMAND
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "print()"]
+        onDaemonHealthCheck:
+          command: python
+          args: ["-c", "print()", "{{ Env.Port.main }}"]
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]
