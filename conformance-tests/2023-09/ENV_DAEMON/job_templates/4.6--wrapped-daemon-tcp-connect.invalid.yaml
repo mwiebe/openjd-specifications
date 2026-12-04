@@ -1,7 +1,6 @@
-# Section 4.6 (RFC 0014): a TCP_CONNECT health check, here the default for a daemon
-# with a TCP port, is an error on a daemon that a wrapper wraps, since the probe
-# connects from the Worker Host. The wrapper defines the daemon hooks, so that is
-# the only error.
+# Section 4.6 (RFC 0014): a TCP_CONNECT health check is an error on a daemon that a
+# wrapper wraps, since the probe connects from the Worker Host. The wrapper defines
+# the daemon hooks, so that is the only error.
 specificationVersion: jobtemplate-2023-09
 extensions:
 - WRAP_ACTIONS
@@ -33,6 +32,9 @@ steps:
   - name: Daemon
     ports:
     - name: main
+    healthCheck:
+      type: TCP_CONNECT
+      ports: [main]
     script:
       actions:
         onDaemonRun:

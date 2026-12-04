@@ -2260,7 +2260,7 @@ and where the bound names are available:
 | `<StepTemplate>.let` | `Param.*`, `RawParam.*`, `Job.Name`, `Step.Name`, earlier bindings in same `let`, and with `ENV_PARAMS` `Job.EnvNames` | *stepEnvironments*, *hostRequirements*, *parameterSpace*, *script* (including nested `<StepScript>.let` or `<SimpleAction>.let`), and with `ENV_PARAMS` the *parameters* values and *enableIf* of *dependencies* entries |
 | `<StepScript>.let` | `Param.*`, `RawParam.*`, `Task.Param.*`, `Task.RawParam.*`, `Session.*`, `Task.File.*`, `Job.Name`, `Step.Name`, step-level bindings, earlier bindings in same `let`, in-scope `Service.<name>.<port>.*` (`SERVICE` extension) | *actions*, *embeddedFiles* |
 | `<SimpleAction>.let` | `Param.*`, `RawParam.*`, `Task.Param.*`, `Task.RawParam.*`, `Session.*`, `Job.Name`, `Step.Name`, step-level bindings, earlier bindings in same `let`, in-scope `Service.<name>.<port>.*` (`SERVICE` extension) | *script*, *args* |
-| `<EnvironmentScript>.let` | `Param.*`, `RawParam.*`, `Session.*`, `Env.File.*`, `Job.Name`, earlier bindings in same `let`, with `ENV_PARAMS` `Job.EnvNames` and the enclosing Environment's `Env.Param.*` and `Env.RawParam.*`, and in-scope `Service.<name>.<port>.*` for the Services the Environment lists or, for a Step Environment, that its Step lists (`SERVICE` extension) | *actions*, *embeddedFiles* |
+| `<EnvironmentScript>.let` | `Param.*`, `RawParam.*`, `Session.*`, `Env.File.*`, `Job.Name`, earlier bindings in same `let`, with `ENV_PARAMS` `Job.EnvNames` and the enclosing Environment's `Env.Param.*` and `Env.RawParam.*`, and in-scope `Service.<name>.<port>.*` for the Services the Environment lists or, for a Step Environment, that its Step lists (`SERVICE` extension), and with `ENV_DAEMON` the enclosing Environment's `Env.Port.*` | *actions*, *embeddedFiles* |
 | `<Service>.let` (`SERVICE` extension) | `Param.*`, `RawParam.*`, `Job.Name`, `Job.EnvNames`, earlier bindings in same `let` | *hostRequirements*, *variables*, *script* (including nested `<ServiceScript>.let`), the numeric `@fmtstring` fields of *ports*, *healthCheck*, and *restartPolicy*, the *parameters* values and *enableIf* of *dependencies* entries |
 | `<ServiceScript>.let` (`SERVICE` extension) | `Param.*`, `RawParam.*`, `Session.*`, `Service.File.*`, in-scope `Service.<name>.<port>.*`, `Job.Name`, `Job.EnvNames`, service-level bindings, earlier bindings in same `let` | *actions*, *embeddedFiles* |
 
@@ -2463,11 +2463,11 @@ Where:
 13. *healthCheck* — The probe by which the runtime decides that the Environment's daemon is ready and, once it is,
     that it stays healthy. It is a [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck), available with the
     `ENV_DAEMON` extension whether or not the document lists `SERVICE`, read as [Environment
-    daemons](#46-environment-daemons-extension-env_daemon) item 2 says. If not provided, it defaults to
-    `{ type: TCP_CONNECT }`, which probes every TCP port in *ports*. Permitted only on an Environment whose script
-    defines `onDaemonRun`. Constraints:
-    1. An Environment that defines `onDaemonRun` and has no TCP port in *ports* must provide a *healthCheck* of type
-       `STDOUT` or `COMMAND`, since a `TCP_CONNECT` check, given or defaulted, would have no port to probe.
+    daemons](#46-environment-daemons-extension-env_daemon) item 2 says. Required on an Environment whose script
+    defines `onDaemonRun`, and permitted only there: unlike a Service's, it has no default, so that a template states
+    how its daemon is probed (see [Environment daemons](#46-environment-daemons-extension-env_daemon), after its
+    constraints, on wrapped daemons). Constraints:
+    1. A `TCP_CONNECT` *healthCheck* needs a TCP port in *ports*; it probes every TCP port unless it names some.
     2. The constraints of [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck) items 2, 3, and 6 apply, with the
        Environment's *ports* in place of the Service's.
 14. *restartPolicy* — How many times the runtime relaunches the Environment's daemon within one Session after it
@@ -2627,12 +2627,13 @@ onWrapDaemonHealthCheck: <Action> # @optional @extension WRAP_ACTIONS ENV_DAEMON
    seconds, or five minutes. Job schedulers may provide the ability to cancel jobs/steps/tasks. A
    reasonable default expectation should be that OpenJobDescription sessions are able to end and
    cleanup within a bound amount of time.
-7. *onDaemonRun* — The long-lived action whose process is the Environment's *daemon*. The runtime launches it once
-   the Environment's *onEnter* has completed, waits for it to be READY before it runs any later action of the Session,
-   keeps it running while the Session is inside the Environment, and cancels it with its *cancelation* method before
-   the Environment's *onExit* runs. An exit before then is a failure of the daemon. See [Environment
-   daemons](#46-environment-daemons-extension-env_daemon) and [How Jobs Are Run](How-Jobs-Are-Run#daemons). Available
-   only when using the `ENV_DAEMON` extension.
+7. *onDaemonRun* — The long-lived action whose process is the Environment's *daemon*. The runtime launches it once the
+   Environment's *onEnter* has completed, holds back the later actions that [Environment
+   daemons](#46-environment-daemons-extension-env_daemon) item 2 lists until it is READY, keeps it running while the
+   Session is inside the Environment, and cancels it with its *cancelation* method before the Environment's *onExit*
+   runs. An exit before the Session begins to exit the Environment is a failure of the daemon (§4.6 items 3 and 6). See
+   [Environment daemons](#46-environment-daemons-extension-env_daemon) and [How Jobs Are Run](How-Jobs-Are-Run#daemons).
+   Available only when using the `ENV_DAEMON` extension.
 8. *onDaemonHealthCheck* — A short action the runtime runs repeatedly while *onDaemonRun* is running, as the probe of
    a *healthCheck* of type `COMMAND`; its exit status is the probe result, as for a Service's *onHealthCheck* (see
    [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck)). Must be defined if and only if the Environment's
@@ -2937,10 +2938,11 @@ template authors. The rules are:
    numbers but the Environment itself, since nothing after it has started. The runtime should re-enter when the
    Environment declares *ports* and *onDaemonRun* exited without ever becoming READY, which may be a port conflict.
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
-   Session's running Task or other action, other than a daemon or its probe, which fails, and the Session fails, exiting
-   the Environments it entered as after any failure, which stops the other daemons by item 6. Restarts are counted for
-   each time a Session enters the Environment, so a Session that exits it and enters it again, other than by item 4's
-   re-entry, begins with none used, and with newly allocated ports.
+   Session's running Task, *onEnter*, or Service action, which fails; an *onExit* or *onWrapEnvExit* that is running
+   runs to completion, and its Environment counts as exited. The Session then fails, exiting the other Environments it
+   entered as after any failure, which stops the other daemons by item 6. Restarts are counted for each time a Session
+   enters the Environment, so a Session that exits it and enters it again, other than by item 4's re-entry, begins with
+   none used, and with newly allocated ports.
 6. **Stop.** A Session begins to exit the Environment when it begins to end, because its work is done, it has failed,
    or it is canceled, and when it begins to exit the Environment to run Tasks that need others, together with the
    Environments entered after it. A Session that exits only Environments entered after this one, keeps this one, and
@@ -2962,14 +2964,15 @@ template authors. The rules are:
 8. **Concurrency.** *onDaemonRun* runs while the Session's other actions run, and *onDaemonHealthCheck* runs while
    *onDaemonRun* runs. Of the rules of [Concurrency of onHealthCheck with
    onRun](#971-concurrency-of-onhealthcheck-with-onrun), rules 1, 2, 3, and 5 apply to a daemon, reading *onRun* as
-   *onDaemonRun*, *onHealthCheck* as *onDaemonHealthCheck*, `Service.File.*` as `Env.File.*`, and the end of the Service
-   Session as the Session's exit of the Environment. So the Environment's embedded files stay in place, unchanged, until
-   the Session exits the Environment, and an *onDaemonHealthCheck* in progress when *onDaemonRun* exits is canceled and
-   its result discarded. In place of rule 4, invocations of one Environment's *onDaemonHealthCheck* never overlap one
-   another, and may run while any other action of the Session runs. In place of rule 6, item 10 applies. In place of
-   rule 3's permission to leave *onRun*'s lines untagged, an implementation that produces a single plain-text log tags
-   every line of *onDaemonRun* and *onDaemonHealthCheck*, and of their wrap hooks, with the Environment's name and the
-   action (for example, `[AssetCache onDaemonRun]`), since they interleave with the Tasks' lines.
+   *onDaemonRun*, *onHealthCheck* as *onDaemonHealthCheck*, `Service.File.*` as `Env.File.*`, "Service Session" as the
+   Session, and the end of the Service Session as the Session's exit of the Environment. So the Environment's embedded
+   files stay in place, unchanged, until the Session exits the Environment, and an *onDaemonHealthCheck* in progress
+   when *onDaemonRun* exits is canceled and its result discarded. In place of rule 4, invocations of one Environment's
+   *onDaemonHealthCheck* never overlap one another, and may run while any other action of the Session runs. In place of
+   rule 6, item 10 applies. In place of rule 3's permission to leave *onRun*'s lines untagged, an implementation that
+   produces a single plain-text log tags every line of *onDaemonRun* and *onDaemonHealthCheck*, and of their wrap hooks,
+   with the Environment's name and the action (for example, `[AssetCache onDaemonRun]`), since they interleave with the
+   Tasks' lines.
 9. **Several daemons.** An Environment has at most one daemon, and a Session that enters several Environments with
    daemons runs one for each. Item 2 makes each READY before the next Environment is entered, and item 6 stops them in
    the reverse order.
@@ -2979,7 +2982,8 @@ template authors. The rules are:
     a failure of the daemon, and an *onWrapDaemonHealthCheck* invocation's exit status is one probe result. The
     wrapping environment's own daemon, and that of an Environment entered before it, is not wrapped. A wrapper that
     defines the daemon hooks must tolerate concurrent invocation of all of its hooks, since *onWrapDaemonRun* runs
-    while *onWrapTaskRun*, *onWrapEnvEnter*, *onWrapEnvExit*, and *onWrapDaemonHealthCheck* run, as
+    while *onWrapTaskRun*, *onWrapEnvEnter*, *onWrapEnvExit*, *onWrapDaemonHealthCheck*, and, in a Service Session,
+    the *onWrapService** hooks run, as
     [Concurrency of onHealthCheck with onRun](#971-concurrency-of-onhealthcheck-with-onrun) rule 6 says of a Service
     Session.
 11. **Service Sessions.** With the `SERVICE` extension, a Service Session that enters the Environment runs its daemon by
@@ -2989,17 +2993,25 @@ template authors. The rules are:
     is launched this is a start failure, and after it an instance failure, of the Service, and in both cases a relaunch
     of the Service begins a new Service Session (see [How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart)).
 
-Constraints, each checked at template validation:
+Constraints, each checked at template validation except where it says otherwise:
 
-1. *ports*, *healthCheck*, *restartPolicy*, and *onDaemonHealthCheck* are permitted only on an Environment whose script
-   defines *onDaemonRun* ([&lt;Environment&gt;](#4-environment) items 12–14,
+1. A document that lists `ENV_DAEMON` also lists `EXPR` ([Job Template](#11-job-template) item 3).
+2. *ports*, *healthCheck*, *restartPolicy*, and *onDaemonHealthCheck* are permitted only on an Environment whose script
+   defines *onDaemonRun*, and *healthCheck* is required there ([&lt;Environment&gt;](#4-environment) items 12–14,
    [&lt;EnvironmentActions&gt;](#43-environmentactions) item 8).
-2. *onDaemonHealthCheck* is defined if and only if the *healthCheck* has type `COMMAND`.
-3. An Environment with *onDaemonRun* and no TCP port has a *healthCheck* of type `STDOUT` or `COMMAND`.
-4. Every `Env.Port.<name>` reference names a port of the same Environment's *ports* and appears only where
+3. *ports* has 1 to 10 elements with distinct names, each an [&lt;EnvironmentDaemonPort&gt;](#461-environmentdaemonport)
+   with no number ([&lt;Environment&gt;](#4-environment) item 12).
+4. *onDaemonHealthCheck* is defined if and only if the *healthCheck* has type `COMMAND`; a `TCP_CONNECT`
+   *healthCheck* needs a TCP port, and names only TCP ports of *ports*; and §9.4's rules for a `STDOUT` check hold
+   ([&lt;Environment&gt;](#4-environment) item 13).
+5. *restartPolicy* has only *maxRestarts*, 0 or greater; a format string is checked when it is resolved, at Job
+   creation ([&lt;EnvironmentDaemonRestartPolicy&gt;](#462-environmentdaemonrestartpolicy)).
+6. Every `Env.Port.<name>` reference names a port of the same Environment's *ports* and appears only where
    [&lt;Environment&gt;](#4-environment) scope item 10 permits.
-5. The hooks *onWrapDaemonRun* and *onWrapDaemonHealthCheck* are defined together or not at all, and only with both
+7. The hooks *onWrapDaemonRun* and *onWrapDaemonHealthCheck* are defined together or not at all, and only with both
    `WRAP_ACTIONS` and `ENV_DAEMON` listed.
+8. The wrapper check and the rule on a wrapped daemon's `TCP_CONNECT` check, below, at the stage the paragraphs below
+   give.
 
 The check that a wrapping environment defines the daemon hooks when a Session that enters it enters a daemon's
 Environment after it ([&lt;EnvironmentActions&gt;](#43-environmentactions) `WRAP_ACTIONS` constraint 6) applies
@@ -3013,7 +3025,7 @@ Template and the Sessions of some Step or Service are known then to enter both (
 [&lt;Environment&gt;](#4-environment) on what is known before the Job is created), and otherwise when the Job is
 created.
 
-A `TCP_CONNECT` *healthCheck*, given or defaulted, on an Environment whose daemon a wrapping environment wraps is an
+A `TCP_CONNECT` *healthCheck* on an Environment whose daemon a wrapping environment wraps is an
 error, since the probe connects from the Worker Host and the wrapper may run the daemon where the host's loopback
 interface does not reach it ([Wrap hook template variables](#431-wrap-hook-template-variables)). It is reported at the
 same stage as the check above, naming both Environments. A daemon that a wrapper may wrap gives a `STDOUT` or `COMMAND`
@@ -4114,6 +4126,10 @@ healthIntervalSeconds: <posinteger> | <posintstring> # @optional @fmtstring
 failureThreshold: <posinteger> | <posintstring> # @optional @fmtstring
 ```
 
+With the `ENV_DAEMON` extension, an Environment's daemon uses this object too, without `SERVICE`, read as [Environment
+daemons](#46-environment-daemons-extension-env_daemon) item 2 says; a change to this section applies to daemons unless
+it says otherwise.
+
 A health check is one probe mechanism applied in two phases. Before the instance is READY the probe decides readiness:
 the first probe runs as soon as `onRun` is launched, a probe runs every *readinessIntervalSeconds* after it, and the
 first success makes the instance READY. After the instance is READY the probe decides health: a probe runs every
@@ -4308,10 +4324,10 @@ when emitted by *onRun*, *onHealthCheck*, or *onExit*.
 
 #### 9.7.1. Concurrency of onHealthCheck with onRun
 
-*onHealthCheck* is the only action of a Service that runs while another action of the same Session, *onRun*, is running.
-The only other actions in this specification that do so are an Environment's *onDaemonRun* and *onDaemonHealthCheck*,
-with the `ENV_DAEMON` extension ([Environment daemons](#46-environment-daemons-extension-env_daemon) item 8). Apart
-from these long-lived actions and their probes, a Session runs one action at a time. The following rules apply:
+*onHealthCheck* is the only action of a Service that runs while another of its actions, *onRun*, is running. With the
+`ENV_DAEMON` extension, an Environment's *onDaemonRun* and *onDaemonHealthCheck* also run beside the other actions of
+their Session, a Service Session included ([Environment daemons](#46-environment-daemons-extension-env_daemon) item 8).
+Apart from these long-lived actions and their probes, a Session runs one action at a time. The following rules apply:
 
 1. Materializing embedded files for one action must not modify any file that a still-running action of the same Session
    was given. Implementations may materialize each invocation's files to a distinct location, so that
@@ -4421,7 +4437,8 @@ host requirements, and a scope that depends on which Environments a Step's or a 
 | A template that lists `SERVICE` also lists `EXPR` and `ENV_PARAMS` | [Section 9](#9-service-extension-service) |
 | An attached wrapping Environment that a Service Session enters defines the `onWrapService*` hooks *(submission)* | [Services from Environment Templates](#122-services-from-environment-templates) item 4 |
 | Each `externalServices` entry matches exactly one attached Service *(submission)* | [Services from Environment Templates](#122-services-from-environment-templates) item 2 |
-| With `COLOCATED_SERVICE`: *placement* is a recognized value | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service) |
+| With `COLOCATED_SERVICE`: a document that lists it also lists `SERVICE`, and *placement* is a recognized value | [Job Template](#11-job-template) item 3; [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service) |
+| With `COLOCATED_SERVICE`: a `WITH_CONSUMERS` Service's attribute requirements do not conflict with a scoped Step's *(Job creation)* | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service), before its constraints |
 | With `COLOCATED_SERVICE`: an `ANY_HOST` Service does not depend on a `WITH_CONSUMERS` one (at Job creation where the dependency is known only then), and a `WITH_CONSUMERS` Service fixes no *port* | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service) constraints 1 and 3 |
 | With `COLOCATED_SERVICE`: an external `ANY_HOST` Service does not depend on a `WITH_CONSUMERS` one *(submission)* | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service) constraint 2 |
 

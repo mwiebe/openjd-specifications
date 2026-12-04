@@ -1,0 +1,30 @@
+# Section 4 scope item 10 (RFC 0014) with ENV_PARAMS: Env.Port is not in scope in a
+# Job Environment's hostRequirements, which are resolved when the Job is created.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_DAEMON
+- ENV_PARAMS
+- EXPR
+name: TestJob
+jobEnvironments:
+- name: Daemon
+  hostRequirements:
+    amounts:
+    - name: amount.worker.vcpu
+      min: "{{ Env.Port.main }}"
+  ports:
+  - name: main
+  healthCheck:
+    type: TCP_CONNECT
+  script:
+    actions:
+      onDaemonRun:
+        command: python
+        args: ["-c", "print()"]
+steps:
+- name: Step1
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]

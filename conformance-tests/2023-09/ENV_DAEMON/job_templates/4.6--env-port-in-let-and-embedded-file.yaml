@@ -11,6 +11,8 @@ steps:
   - name: Daemon
     ports:
     - name: main
+    healthCheck:
+      type: TCP_CONNECT
     script:
       let:
       - url = "http://127.0.0.1:" + string(Env.Port.main)
