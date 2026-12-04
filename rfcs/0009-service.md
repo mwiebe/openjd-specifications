@@ -1477,11 +1477,11 @@ could return as future work if a per-Service *external* wrapper is ever needed.
 
 ## Future Work
 
-* **Co-located Services.** A Service that runs on the same host as the Task Session that uses it,
-  started alongside that Session rather than shared across the scope. Such a Service is not shared
-  by Tasks on other hosts, so it could reach its clients through a Unix domain socket or a shared
-  directory and might declare no port at all. It needs a different lifecycle (one instance per
-  Session, started and stopped with it) and a different endpoint model from the one in this RFC.
+* **Co-located Services.** A daemon that runs on the same host as the Tasks that use it, rather than one instance
+  shared across the scope, needs a different lifecycle and a different endpoint model from the one in this RFC. [RFC
+  0014, Service Daemons](0014-service-daemons.md) proposes it in two forms: an Environment's `onDaemonRun` action,
+  which runs in each Session that enters the Environment, and a `placement: WITH_CONSUMERS` field on
+  `<Service>`, which runs an instance on each host that runs Tasks in the Service's scope.
 * **Co-scheduled Steps, for systems like MPI and Dask.** For use case 6, Tasks already run
   concurrently when capacity allows; what is missing is a *reservation*: an MPI job with a fixed
   world of 30 ranks deadlocks in `MPI_Init` if the scheduler launches 10 Tasks and the other 20 wait
