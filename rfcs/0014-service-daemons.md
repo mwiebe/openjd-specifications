@@ -441,7 +441,7 @@ items 12 to 14 add three fields to `<Environment>`, each permitted only with `on
 
 The new [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) gives the daemon's rules
 in eleven items: when it is launched and with which environment variables, how §9.4 is read for it, what is a failure,
-the restart in place, and the one re-entry with new port numbers that a daemon that was never READY allows, what FAILED
+the restart in place, and the re-entry with new port numbers that a daemon that was never READY allows, what FAILED
 does to the Session, how an exit of the daemon's own Environment, and only that, cancels the daemon without waiting for
 it, which `openjd_*` messages count, the actions that now run at the same time, several daemons in one Session,
 wrapping, and a daemon in a Service Session. It ends with the constraints checked at template validation, the wrapper
@@ -494,10 +494,10 @@ probe](#a-wrapped-daemon-has-no-tcp_connect-probe)). §4's list of format string
 
 The [Stdout/Stderr Messages](../wiki/How-Jobs-Are-Run.md#stdoutstderr-messages) section of How Jobs Are Run says that
 `openjd_fail` from `onDaemonRun` is a failure of the daemon, that `openjd_service_ready` from `onDaemonRun` makes the
-daemon READY or is its heartbeat, without the `SERVICE` extension, and that `openjd_progress`, `openjd_status`,
-`openjd_env`, and `openjd_unset_env` are ignored from it, while an `openjd_redacted_env` value is still redacted.
-Progress and status would describe the Task that is running, and only an `onEnter` sets variables. It adds
-`onWrapDaemonRun` to the wrap scripts whose stdout is scanned.
+daemon READY or is its heartbeat when its health check has type `STDOUT`, without the `SERVICE` extension, and that
+`openjd_progress`, `openjd_status`, `openjd_env`, and `openjd_unset_env` are ignored from it, while an
+`openjd_redacted_env` value is still redacted. Progress and status would describe the Task that is running, and only an
+`onEnter` sets variables. It adds `onWrapDaemonRun` to the wrap scripts whose stdout is scanned.
 
 ### Form B: a Service placed with its consumers
 
@@ -519,7 +519,9 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
 
 1. **Placement.** A host instance starts on a host before any Task of the scope runs there, and a Task of the scope
    goes only to a host that also satisfies the Service's combined host requirements, with the Service Session's amounts
-   reserved apart from the Task Sessions', so a Service and a Step that share a GPU declare it on one side only.
+   reserved apart from the Task Sessions', so a Service and a Step that share a GPU declare it on one side only. When
+   the Job is created, each Step's attribute requirements and those of every `WITH_CONSUMERS` Service whose scope
+   includes it are checked together, so a Job whose Steps no host could run is rejected rather than never scheduled.
 2. **Readiness.** Only the host's own Tasks, and the Environments that list the Service in Sessions on that host, wait
    for its host instance.
 3. **Endpoint.** `connectAddress` need reach the service process only from the Sessions on its host, but from inside
@@ -540,16 +542,15 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
 ### Validation
 
 [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) lists the constraints that
-`ENV_DAEMON` adds and the stage at which each is checked: most at template validation, a format string `maxRestarts`
-when the Job is created, and the wrapper check and the rule on a wrapped daemon's probe at template validation where
-the template shows the Environments a Session enters, and otherwise at Job creation.
-[§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service) gives the constraints
-of `COLOCATED_SERVICE` and their stages, and [§9.9](../wiki/2023-09-Template-Schemas.md#99-validation) indexes them
-with the other Service rules. The conformance suite's [ENV_DAEMON
-README](../conformance-tests/2023-09/ENV_DAEMON/README.md) and [COLOCATED_SERVICE
-README](../conformance-tests/2023-09/COLOCATED_SERVICE/README.md) describe the rules their fixtures verify, list every
-fixture, and list the job-run fixtures to add with the prototype. The runner treats both extensions as unreleased, as
-it does `SERVICE`.
+`ENV_DAEMON` adds and the stage at which each is checked: most at template validation, a format string `maxRestarts` or
+health check number when the Job is created, and the wrapper check and the rule on a wrapped daemon's probe at template
+validation where the template shows the Environments a Session enters, and otherwise at Job creation.
+[§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service) gives the constraints of
+`COLOCATED_SERVICE` and their stages, and [§9.9](../wiki/2023-09-Template-Schemas.md#99-validation) indexes them with
+the other Service rules. The conformance suite's [ENV_DAEMON README](../conformance-tests/2023-09/ENV_DAEMON/README.md)
+and [COLOCATED_SERVICE README](../conformance-tests/2023-09/COLOCATED_SERVICE/README.md) describe the rules their
+fixtures verify, list every fixture, and list the job-run fixtures to add with the prototype. The runner treats both
+extensions as unreleased, as it does `SERVICE`.
 
 ## Design Choice Rationale
 
@@ -699,11 +700,12 @@ to lift this.
 ### A daemon's health check is required
 
 A Service's `healthCheck` defaults to a `TCP_CONNECT` probe of its TCP ports. A daemon's has no default. Because a
-wrapped daemon may not use `TCP_CONNECT`, the same default would make a template's validity depend on the queue: a Step
-Environment whose daemon declares a port and no health check would be valid on a queue without a container wrapper,
-and rejected on one with a Docker Environment that wraps it. A required field puts the choice in the template, where the
-author sees it and where the rule on wrapped daemons applies to what they wrote. The cost is two lines in a template
-that would have used the default.
+wrapped daemon may not use `TCP_CONNECT`, a daemon with a `TCP_CONNECT` check is valid on a queue without a container
+wrapper and rejected on one whose Docker Environment wraps it. A default would hide that choice: a template with a port
+and no health check would be rejected on some queues for a field it never wrote. A required field does not remove the
+dependence on the queue, but it puts the choice in the template, where the author sees it, and How Jobs Are Run
+recommends `STDOUT` or `COMMAND` for a daemon that may be wrapped. The cost is two lines in a template that would have
+used the default.
 
 ### A daemon in a Service Session
 
@@ -767,6 +769,14 @@ its instance are gone together, and the scope's Tasks go to other hosts, each wi
 loss against a restart budget would let a run of lost hosts, a common event on preemptible capacity, fail a Service
 whose instances never failed. Under `RERUN`, the Tasks that completed on the lost host are returned, as for any lost
 instance.
+
+The cost is that RFC 0009's bound on how often `RERUN` returns a Task, by `maxRestarts`, no longer holds across host
+losses: §9.10 states the per-host bound, and a run of host losses can return Tasks without limit. Counting a loss
+against the lost host's own restarts would not bound it either, since that host's count is never used again, and a
+Service-wide count of losses would fail a Service for its hosts' preemption. A Task that a lost host's `RERUN` returns
+would be lost anyway with any state of the instance it depended on, and the remedy for preemption is the same as for
+any work that cannot survive it: require `attr.worker.preemptible` to be `false`, which How Jobs Are Run advises for
+`RERUN` Services.
 
 ### Ending a host instance early only under `KEEP`
 

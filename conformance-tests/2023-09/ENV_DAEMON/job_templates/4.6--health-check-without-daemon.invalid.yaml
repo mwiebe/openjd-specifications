@@ -1,4 +1,4 @@
-# Section 4 item 13, Section 4.6 constraint 1 (RFC 0014): healthCheck is permitted
+# Section 4 item 13, Section 4.6 constraint 2 (RFC 0014): healthCheck is permitted
 # only on an Environment that defines onDaemonRun.
 specificationVersion: jobtemplate-2023-09
 extensions:

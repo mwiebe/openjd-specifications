@@ -1,4 +1,4 @@
-# Section 4.6 constraint 5 (RFC 0014): onWrapDaemonRun and onWrapDaemonHealthCheck
+# Section 4.6 constraint 7 (RFC 0014): onWrapDaemonRun and onWrapDaemonHealthCheck
 # are defined together or not at all.
 specificationVersion: jobtemplate-2023-09
 extensions:

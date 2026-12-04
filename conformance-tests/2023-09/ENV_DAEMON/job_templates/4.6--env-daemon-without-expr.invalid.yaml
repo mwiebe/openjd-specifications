@@ -1,5 +1,5 @@
-# Section 1.1 item 3 (RFC 0014): a document that lists ENV_DAEMON must also list
-# EXPR.
+# Section 1.1 item 3, Section 4.6 constraint 1 (RFC 0014): a document that lists
+# ENV_DAEMON must also list EXPR.
 specificationVersion: jobtemplate-2023-09
 extensions:
 - ENV_DAEMON
