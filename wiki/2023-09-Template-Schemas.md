@@ -2480,10 +2480,10 @@ Where:
     1. A `TCP_CONNECT` *healthCheck* needs a TCP port in *ports*; it probes every TCP port unless it names some.
     2. The constraints of [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck) items 2, 3, and 6 apply, with the
        Environment's *ports* in place of the Service's.
-14. *restartPolicy* — How many times the runtime relaunches the Environment's daemon within one Session after it
-    fails. See [&lt;EnvironmentDaemonRestartPolicy&gt;](#462-environmentdaemonrestartpolicy). If not provided, defaults
-    to `{ maxRestarts: 0 }`: the daemon is launched once, and its failure fails the Session. Permitted only on an
-    Environment whose script defines `onDaemonRun`. Available with the `ENV_DAEMON` extension.
+14. *restartPolicy* — How many times the runtime relaunches the Environment's daemon after it fails, each time a Session
+    enters the Environment. See [&lt;EnvironmentDaemonRestartPolicy&gt;](#462-environmentdaemonrestartpolicy). If not
+    provided, defaults to `{ maxRestarts: 0 }`: the daemon is launched once, and its failure fails the Session.
+    Permitted only on an Environment whose script defines `onDaemonRun`. Available with the `ENV_DAEMON` extension.
 
 *envParameterDefinitions*, *activation*, *hostRequirements*, and *exclusiveGroup* are permitted on a Job Template's
 *jobEnvironments* entries and on an Environment Template's *environment*. They are not permitted on a
@@ -2499,8 +2499,7 @@ A check that depends on which Environments a Step's Sessions enter, such as the 
   *activation*).
 * They are known to enter an Environment whose *enableIf* is absent or known to be `true` when the Step would otherwise
   enter it: by `activation: BY_DEFAULT` with no entry for it or with an entry whose *enableIf* is absent or known to be
-  `true`, or through such an entry, or, for a Step Environment, as one of its own Step's. With the `SERVICE` extension,
-  the same holds for a Service's Sessions and its *environment* entries (item 8).
+  `true`, or through such an entry, or, for a Step Environment, as one of its own Step's.
 * They are known not to enter one whose *enableIf* is known to be `false`, nor a `BY_DEFAULT` or `ON_REQUEST` one for
   which the Step's entry has an *enableIf* known to be `false`.
 * An Environment with an *exclusiveGroup* is known to be entered only when, in addition, every Environment of the Job
@@ -2509,6 +2508,9 @@ A check that depends on which Environments a Step's Sessions enter, such as the 
   never known to be entered. An Environment with an *exclusiveGroup* is known not to be
   entered when one before it in its group would, by the bullets above, be known to be entered.
 * Whether a Step's Sessions enter any other Environment is not known before the Job is created.
+
+With the `SERVICE` extension, these bullets hold for a Service's Sessions and its *environment* entries as for a Step's
+(item 8).
 
 Here an *enableIf* is known to be `true` or `false` as [§7.6](#76-expression-fields) rule 5 says, and an Environment
 taken to be entered by the first bullet counts as known to be entered only when its *enableIf* is absent or known to be
@@ -2568,10 +2570,10 @@ Implementations of this specfication must watch STDOUT when running the `onEnter
    openjd_env, and `<value>` shall be redacted with a fixed length string for this and any future occurrences from the
    emitted STDOUT message. Requires the REDACTED_ENV_VARS extension, however supporting applications must honor the
    redaction even when the extension is not specified.
-3. The regular expression `^openjd_unset_env: (.*)$`. The captured value must be of the form `<varname>` where
-   `varname` is the name of an environment variable. The given environment variable will be unset as long as this
-   environment is active. If an environment both sets and unsets a particular environment variable, then the unset takes
-   precedence.
+3. The regular expression `^openjd_unset_env: (.*)$`. The captured value must be of the form `<varname>` where `varname`
+   is the name of an environment variable. The given environment variable will be unset as long as this environment is
+   active, except, with the `ENV_DAEMON` extension, for the actions of a daemon of an Environment entered before this
+   one. If an environment both sets and unsets a particular environment variable, then the unset takes precedence.
 
 ### 4.1. `<EnvironmentName>`
 
@@ -4595,10 +4597,11 @@ Constraints:
    that Service. The error names both Services. It is reported at template validation when the dependency is known
    then, and otherwise when the Job is created, as the other checks that depend on which Environments a Service's
    Sessions enter are. A `WITH_CONSUMERS` Service may depend on a Service of either placement.
-2. Where the two Services of constraint 1 are in different documents, or the `WITH_CONSUMERS` Service is one that a
-   Job Template's `externalServices` entry names, constraint 1 is checked over the combined Job, when the Job is
-   created. Two Services of one Environment Template are checked when that template is validated, where the dependency
-   is known then.
+2. Where the two Services of constraint 1 are in different documents, or the `WITH_CONSUMERS` Service is one that a Job
+   Template's `externalServices` entry names, constraint 1 is checked over the combined Job, when the Job is created,
+   whatever the depending Service's document declares: a Service of a document that does not list `COLOCATED_SERVICE` is
+   `ANY_HOST`. Two Services of one Environment Template are checked when that template is validated, where the
+   dependency is known then.
 3. A Service whose *placement* is `WITH_CONSUMERS` must not provide *port* in any of its *ports*, as a literal or a
    format string. This is checked at template validation. Its host
    instances share each host with the Sessions and Services of other Jobs, and a host instance cannot be relocated to
