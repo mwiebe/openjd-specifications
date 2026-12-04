@@ -27,4 +27,4 @@ environment:
   dependencies:
   - service: NodeCache
   variables:
-    NODE_CACHE: "{{ Service.NodeCache.main.connectAddress }}:{{ Service.NodeCache.main.port }}"
+    NODE_CACHE: "{{ join_host_port(Service.NodeCache.main.connectAddress, Service.NodeCache.main.port) }}"
