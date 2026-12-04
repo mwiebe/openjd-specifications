@@ -666,7 +666,7 @@ OpenJD supports except older Windows releases, which is why ports are offered as
 
 ### The Session's exit does not wait for its daemon
 
-A daemon holds back what could race it until it is READY, so that nothing races it. Its exit must not wait for it,
+A daemon holds back what could race it until it is READY. Its exit must not wait for it,
 or a daemon that never becomes READY would hold a failed or canceled Session open, each readiness timeout counting as a
 new failure. Once a Session begins to exit the daemon's Environment, a daemon that is not READY is canceled at once,
 and its later events are not failures. The trade-off is that the `onExit` of an Environment entered after the daemon's
@@ -681,11 +681,11 @@ entered, so the daemon stays supervised, and the Environments entered next wait 
 is among them, its daemon is stopped as for any exit.
 
 The gate holds back only what could race the daemon: entering the next Environment and launching or relaunching its
-daemon, the next Task, and a Service's `onEnter` and the launch of its `onRun`. Everything else, such as the probes of
-every daemon, the relaunches of earlier daemons, and the Session's exits, carries on, so one daemon's outage does not
-deadlock the Session. A later daemon's relaunch waits, using no restart, because it may depend on the earlier one,
-and relaunching it in a loop against a daemon that is down would use up its restarts for one outage. The wait uses no
-restart and the relaunch uses one, so the outage costs the later daemon at most the one failure it caused.
+daemon, the next Task, and a Service's `onEnter` and the launch or relaunch of its `onRun`. Everything else, such as the
+probes of every daemon, the relaunches of earlier daemons, and the Session's exits, carries on, so one daemon's outage
+does not deadlock the Session. A later daemon's relaunch waits, using no restart, because it may depend on the earlier
+one, and relaunching it in a loop against a daemon that is down would use up its restarts for one outage. The wait uses
+no restart and the relaunch uses one, so the outage costs the later daemon at most the one failure it caused.
 
 ### A count of restarts per entry, with no rate window
 

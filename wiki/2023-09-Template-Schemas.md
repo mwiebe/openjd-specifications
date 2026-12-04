@@ -2460,7 +2460,8 @@ Where:
 10. *variables* — A set of environment variable name/value pairs, with the values being
    [Format Strings](#73-format-strings) that are resolved when entering the environment. The specified variables must be
    set prior to running either `onEnter` or `onExit` for the environment, and for all actions that are run with the
-   environment active.
+   environment active, except, with the `ENV_DAEMON` extension, the actions of a daemon of an Environment entered
+   before this one ([Environment daemons](#46-environment-daemons-extension-env_daemon) item 1).
 11. At least one of "script" or "variables" must be provided.
 12. *ports* — The named ports of the Environment's daemon, which it binds on the Worker Host's loopback interface, or,
     when a wrapper wraps it, on that of the context the wrapper runs it in, for clients in the same Session, such as a
@@ -2560,7 +2561,9 @@ Implementations of this specfication must watch STDOUT when running the `onEnter
 
 1. The regular expression `^openjd_env: (.*)$`. The captured value must be of the form `<varname>=<value>` where
    `varname` is the name of an environment variable, and `value` is the value to assign to it. The defined value of the
-   given variable will be set for all actions that are run with the environment active.
+   given variable will be set for all actions that are run with the environment active, except, with the `ENV_DAEMON`
+   extension, the actions of a daemon of an Environment entered before this one ([Environment
+   daemons](#46-environment-daemons-extension-env_daemon) item 1).
 2. The regular expression `^openjd_redacted_env: (.*)$`. The captured value must be interpreted identically to
    openjd_env, and `<value>` shall be redacted with a fixed length string for this and any future occurrences from the
    emitted STDOUT message. Requires the REDACTED_ENV_VARS extension, however supporting applications must honor the
@@ -2713,7 +2716,8 @@ require of it, also satisfies this requirement. With the `ENV_DAEMON` extension,
 >    enter a Job Environment is stated in [&lt;Environment&gt;](#4-environment) item 8. The check uses what is known at
 >    each stage: it is reported at template validation when the wrapper is in a Job Template and an entity of the
 >    offending kind is known then to enter it, and is otherwise made when the Job is created, naming the environment and
->    the kind of session. A wrapped Service `onEnter`'s `openjd_env` messages and a wrapped `onRun`'s
+>    the kind of session. For the two `ENV_DAEMON` hooks it is made at the stage [Wrapped
+>    daemons](#463-wrapped-daemons) gives. A wrapped Service `onEnter`'s `openjd_env` messages and a wrapped `onRun`'s
 >    `openjd_service_ready` line are recognized on the wrap script's stdout, as for every `openjd_*` message under
 >    `WRAP_ACTIONS`, and so are a wrapped `onDaemonRun`'s `openjd_fail` and `openjd_service_ready` lines.
 >    A wrapped `onRun`'s process is the `onWrapServiceRun` script's process,
@@ -2971,8 +2975,9 @@ daemon's lifecycle for template authors. The rules are:
    Environment's *variables* and its script's `let` are resolved again with the new numbers, its embedded files are
    materialized again, and the lifetime of the files of item 8 ends at the re-entry's *onExit*. A failure of the
    *onExit* or the *onEnter* it runs is a failure of the Environment, as when entering it. Nothing has read the old
-   numbers but the Environment itself, since nothing after it has started. The runtime should re-enter when the
-   Environment declares *ports* and *onDaemonRun* exited without ever becoming READY, which may be a port conflict.
+   numbers but the Environment itself, since nothing after it has started. The runtime should, when restarts remain,
+   re-enter when the Environment declares *ports* and *onDaemonRun* exited without ever becoming READY, which may be a
+   port conflict.
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
    Session's running Task (or, with `TASK_CHUNKING`, Chunk), *onEnter*, or Service action, which fails; an *onExit* or
    *onWrapEnvExit* that is running runs to completion, and its Environment counts as exited. The Session then fails,
