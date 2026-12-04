@@ -1,0 +1,43 @@
+# Section 4.3 items 5 and 9 (RFC 0014): a wrapping Environment Template that defines
+# all nine hooks, so it may be attached to any queue.
+specificationVersion: environment-2023-09
+extensions:
+- WRAP_ACTIONS
+- SERVICE
+- ENV_DAEMON
+- ENV_PARAMS
+- EXPR
+environment:
+  name: Wrapper
+  script:
+    actions:
+      onEnter:
+        command: python
+        args: ["-c", "print()"]
+      onWrapEnvEnter:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}"]
+      onWrapTaskRun:
+        command: python
+        args: ["-c", "print()", "{{ WrappedAction.Command }}"]
+      onWrapEnvExit:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}"]
+      onWrapServiceEnter:
+        command: python
+        args: ["-c", "print()"]
+      onWrapServiceRun:
+        command: python
+        args: ["-c", "print()"]
+      onWrapServiceHealthCheck:
+        command: python
+        args: ["-c", "print()"]
+      onWrapServiceExit:
+        command: python
+        args: ["-c", "print()"]
+      onWrapDaemonRun:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}", "{{ WrappedAction.Command }}"]
+      onWrapDaemonHealthCheck:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}"]

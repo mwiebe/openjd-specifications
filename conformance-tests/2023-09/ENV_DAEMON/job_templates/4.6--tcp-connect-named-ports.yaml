@@ -1,0 +1,29 @@
+# Section 4 item 13 constraint 2 (RFC 0014): a TCP_CONNECT check that names one of
+# two TCP ports, beside a UDP port it does not probe.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_DAEMON
+- EXPR
+name: TestJob
+steps:
+- name: Step1
+  stepEnvironments:
+  - name: Daemon
+    ports:
+    - name: main
+    - name: metrics
+    - name: stats
+      protocol: UDP
+    healthCheck:
+      type: TCP_CONNECT
+      ports: [main]
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "print()", "{{ Env.Port.main }}", "{{ Env.Port.metrics }}", "{{ Env.Port.stats }}"]
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]

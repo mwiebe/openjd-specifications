@@ -1,0 +1,24 @@
+# Section 4.3 item 7 / Section 4.6 (RFC 0014): a Step Environment that runs a daemon,
+# with a STDOUT health check, so it needs no port. An Environment that defines
+# onDaemonRun meets the rule that it defines onEnter or onExit.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_DAEMON
+- EXPR
+name: TestJob
+steps:
+- name: Step1
+  stepEnvironments:
+  - name: Daemon
+    healthCheck:
+      type: STDOUT
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "print('openjd_service_ready: up')"]
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]

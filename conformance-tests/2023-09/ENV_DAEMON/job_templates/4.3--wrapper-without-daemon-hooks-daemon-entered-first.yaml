@@ -1,0 +1,37 @@
+# Section 4.3 WRAP_ACTIONS constraints 4 and 6 (RFC 0014): the daemon's Environment
+# is entered before the wrapper, so its daemon is not wrapped, and the wrapper needs
+# only RFC 0008's three hooks.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- WRAP_ACTIONS
+- ENV_DAEMON
+- EXPR
+name: TestJob
+jobEnvironments:
+- name: Daemon
+  healthCheck:
+    type: STDOUT
+  script:
+    actions:
+      onDaemonRun:
+        command: python
+        args: ["-c", "print('openjd_service_ready: up')"]
+- name: Wrapper
+  script:
+    actions:
+      onWrapEnvEnter:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}"]
+      onWrapTaskRun:
+        command: python
+        args: ["-c", "print()", "{{ WrappedAction.Command }}"]
+      onWrapEnvExit:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}"]
+steps:
+- name: Step1
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]

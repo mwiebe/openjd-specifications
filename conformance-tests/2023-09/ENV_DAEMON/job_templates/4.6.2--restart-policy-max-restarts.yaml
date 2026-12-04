@@ -1,0 +1,25 @@
+# Section 4 item 14, Section 4.6.2 (RFC 0014): maxRestarts alone; a daemon's
+# restart policy has no completedTasks.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_DAEMON
+- EXPR
+name: TestJob
+steps:
+- name: Step1
+  stepEnvironments:
+  - name: Daemon
+    healthCheck:
+      type: STDOUT
+    restartPolicy:
+      maxRestarts: 3
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "print('openjd_service_ready: up')"]
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]

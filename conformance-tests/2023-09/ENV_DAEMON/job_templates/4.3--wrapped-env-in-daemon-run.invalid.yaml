@@ -1,0 +1,25 @@
+# Section 4 scope item 7 (RFC 0014): WrappedEnv.* may be referenced only in
+# onWrapEnvEnter, onWrapEnvExit, and the onWrapDaemon* hooks, not in a daemon's own
+# onDaemonRun.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- WRAP_ACTIONS
+- ENV_DAEMON
+- EXPR
+name: TestJob
+steps:
+- name: Step1
+  stepEnvironments:
+  - name: Daemon
+    healthCheck:
+      type: STDOUT
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "print('openjd_service_ready: up')", "{{ WrappedEnv.Name }}"]
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]

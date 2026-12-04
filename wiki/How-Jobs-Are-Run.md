@@ -37,6 +37,9 @@ runs Chunks for that Step instead of individual Tasks. A Chunk is a set of Tasks
 values identical except for the chunked Task parameter. It takes values from an integer range expression
 like "1-3" or 1-3,5,7" depending on whether the chunks are constrained to be contiguous or not.
 
+With the ENV_DAEMON extension, an **Environment** can also run a daemon, a long-lived process that serves the
+**Session**'s Tasks from after the **Environment** is entered until before it is exited (see [Daemons](#daemons)).
+
 If exactly one Environment in the session stack defines the wrap hooks (`onWrapEnvEnter`, `onWrapTaskRun`,
 `onWrapEnvExit`, part of the WRAP_ACTIONS extension introduced in [RFC
 0008](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0008-environment-wrap-actions.md)),
@@ -194,6 +197,112 @@ install or pull only the software that Step needs.
 Path mapping rules are applied on the Worker Host to PATH and LIST[PATH] parameter values, as they are to PATH Job
 Parameters. A Step's own script cannot read `Env.Param.*`. A Step that needs a value in both places can bind it with
 `let` and use the binding in its `environment:` entry and its script.
+
+## Daemons
+
+With the ENV_DAEMON extension, introduced in [RFC
+0014](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0014-service-daemons.md), an
+**Environment** can run a **daemon**: a long-lived process that serves the Tasks of each **Session** that enters the
+**Environment**, such as a local asset cache, a license proxy, or a model that is loaded once and queried by every Task.
+The daemon is the **Environment**'s `onDaemonRun` **Action**. It runs on the Worker Host of the Tasks, in their
+**Session**, with the software of the **Environments** entered before it, so it can share files with the Tasks in the
+**Session**'s **Working Directory** and talk to them over a Unix domain socket there or over a loopback port.
+
+```yaml
+stepEnvironments:
+  - name: AssetCache
+    variables:
+      ASSET_CACHE_SOCKET: "{{ Session.WorkingDirectory }}/asset-cache.sock"
+    healthCheck:
+      type: STDOUT  # The cache prints "openjd_service_ready: ..." once it serves.
+    script:
+      actions:
+        onDaemonRun:
+          command: asset-cache
+          args: ["serve", "--socket", "{{ Session.WorkingDirectory }}/asset-cache.sock"]
+```
+
+A **Session** enters an **Environment** with a daemon as it enters any other: in the Job's order, and, with the
+ENV_PARAMS extension, when the **Environment**'s `activation` and `enableIf` and the Step's `environment:` entries say
+it does (see [Environment Parameters](#environment-parameters)). As a Step **Environment**, as above, a daemon runs in
+every **Session** of its Step. The **Session** runs the **Environment**'s `onEnter`, launches `onDaemonRun`, and probes
+it with the **Environment**'s `healthCheck`. Nothing else runs in the **Session** until a probe succeeds and the daemon
+is **READY**: not the `onEnter` of a later **Environment**, and not a Task. The daemon keeps running, and is probed for
+its health, while the **Session** runs its Tasks. When the **Session** exits the **Environment**, it first exits every
+**Environment** entered after it, then cancels `onDaemonRun` with its `cancelation` method, and then runs the
+**Environment**'s `onExit`, which can clean up or collect the daemon's logs. For a **Session** with a Job Environment
+`E`, a Step **Environment** `D` with a daemon, and Tasks `T1` and `T2`:
+
+```
+E.onEnter
+  D.onEnter
+  D.onDaemonRun (starts)
+  D health probe -> READY
+    T1.onRun                  (D.onDaemonRun runs alongside, and is probed)
+    T2.onRun
+  D.onDaemonRun (canceled)
+  D.onExit
+E.onExit
+```
+
+The health check is the one that the SERVICE extension defines for a **Service**, and a template uses it without
+listing SERVICE ([Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon)): a
+`TCP_CONNECT` probe of the daemon's ports, a `COMMAND` probe that runs the **Environment**'s `onDaemonHealthCheck`, or
+a `STDOUT` probe that waits for the daemon to print `openjd_service_ready`. A daemon that declares no TCP port gives a
+`COMMAND` or `STDOUT` health check, since there is nothing to connect to.
+
+A daemon that speaks only TCP or UDP declares named `ports`. The runtime chooses a free number on the Worker Host's
+loopback interface `127.0.0.1` for each, before the **Environment** is entered, and the **Environment** reads it as
+`{{ Env.Port.<name> }}`. Only the **Environment** that declares a port can read it. As with everything else an
+**Environment** provides, it passes the number to the **Environments** entered after it and to the Tasks through its
+`variables`:
+
+```yaml
+stepEnvironments:
+  - name: LicenseProxy
+    ports:
+      - name: main
+    variables:
+      # Tasks read this variable; the number is chosen when the Session enters the Environment.
+      FOO_LICENSE_SERVER: "127.0.0.1:{{ Env.Port.main }}"
+    script:
+      actions:
+        onDaemonRun:
+          command: license-proxy
+          args: ["--listen", "127.0.0.1:{{ Env.Port.main }}", "--upstream", "{{ Param.LicenseServer }}"]
+```
+
+The `healthCheck` here defaults to a `TCP_CONNECT` probe of `main`. A port keeps its number for as long as the
+**Session** is inside the **Environment**, so a daemon that is relaunched binds the same number.
+
+When a daemon fails, the **Session** relaunches it in place, as many times as the **Environment**'s `restartPolicy`
+allows. A daemon fails when `onDaemonRun` exits before the **Session** stops it, prints `openjd_fail`, is not
+**READY** within `readinessTimeoutSeconds`, runs past its `timeout`, or fails its health check `failureThreshold`
+times in a row after **READY**. The relaunch keeps the ports and the environment variables, and does not run `onEnter`
+again. A Task that is running when the daemon fails keeps running; if it needed the daemon it fails on its own, and is
+retried like any failed Task. No further Task starts until the relaunched daemon is **READY**. When no restarts
+remain, the **Environment** has failed: the running Task, if any, is canceled and fails, and the **Session** fails as
+it does when an `onEnter` fails, exiting every **Environment** it entered, so the **Environment**'s `onExit` still runs.
+The render management system then handles the **Session**'s Tasks as for any failed **Session**. A Task that completed
+keeps its result: a daemon serves only the Tasks of its own **Session**, and its relaunch changes nothing that a
+completed Task produced. Each time a **Session** enters the **Environment**, it starts with all of its restarts and with
+newly chosen ports. Once the **Session** has begun to exit the **Environments** entered after the daemon's, an exit of
+the daemon is no longer a failure, and it is not relaunched.
+
+An **Environment** has at most one daemon. A **Session** that enters several **Environments** with daemons runs each,
+makes each **READY** before it enters the next **Environment**, and stops them in the reverse order. A daemon's
+environment variables are those of the **Environments** entered before it and of its own **Environment**, including
+those its `onEnter` sets with `openjd_env`. The daemon's output is interleaved with the Tasks' in the **Session**'s
+log, and each line is tagged with the **Action** that wrote it.
+
+Under the WRAP_ACTIONS extension, a wrapping **Environment** wraps the daemon of an **Environment** entered after it
+with its `onWrapDaemonRun` and `onWrapDaemonHealthCheck` hooks, so the daemon runs in the same container as the Tasks.
+A wrapper that is entered by a **Session** that runs such a daemon must define both hooks, or the Job is rejected. A
+wrapper without them still works for every Job whose daemons, if any, are entered before it. With the SERVICE
+extension, a **Service Session** that enters an **Environment** with a daemon runs it too, and a daemon that fails for
+good is a failure of the **Service**'s **Session**.
+
+[Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) gives the exact rules.
 
 ## Services
 
@@ -576,6 +685,63 @@ A Job Template that reads the endpoint itself declares the **Service** and the p
 declaring those ports with the same protocols, and rejects the submission otherwise. An attached **Service** whose scope
 is empty, including one that nothing in the combined Job lists, is never started, and this is not an error.
 
+### Services placed with their consumers
+
+With the COLOCATED_SERVICE extension, also introduced in [RFC
+0014](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0014-service-daemons.md), a
+**Service** with `placement: WITH_CONSUMERS` runs on each Worker Host that runs Tasks in its scope, instead of on one
+host for the whole Job. Use it for a daemon that must be on the same host as the Tasks that use it, to reach them over
+the host's loopback interface or to share a GPU or a local disk with them, and that needs software of its own: for
+example a detector in its own container image beside a render in another. A daemon that can use the Tasks' own
+**Environments** is simpler as an **Environment**'s daemon (see [Daemons](#daemons)).
+
+The instances of such a **Service** on one Worker Host are its **host instance** on that host, with its own **Service
+Sessions**, its own state (**UNREADY**, **READY**, **UNHEALTHY**, or **FAILED**), and its own count of restarts. The
+rules of [Service lifecycle](#service-lifecycle) and [Service failure and restart](#service-failure-and-restart) apply
+to each host instance as if it were the **Service**, with the Tasks of the scope that run on that host in place of the
+scope's Tasks, and with these differences:
+
+1. **Placement.** The scheduler starts a host instance on a Worker Host before it runs there any Task of a Step in the
+   **Service**'s scope, and runs its **Service Session** on that host only. It places such a Task only on a Worker Host
+   that satisfies the **Service**'s combined host requirements as well as the Task's own **Session**'s, and it reserves
+   the **Service Session**'s amounts on that host apart from those of the **Sessions** that run Tasks.
+2. **Readiness.** A Task of a Step in the scope runs on a host only once the host instance there is **READY**, and an
+   **Environment** that lists the **Service** is entered on a host only then. A **Session** on another host does not
+   wait for it.
+3. **Endpoint.** In a **Session** on a host, `Service.<name>.<port>.*` are the values of the host instance on that host.
+   `connectAddress` and `port` need reach the service process only from the **Sessions** on that host, but from inside
+   the wrapping **Environments** they run in, such as a container. A loopback `connectAddress` does that only when
+   neither the **Service** nor its consumers run in a network namespace of their own; otherwise the scheduler gives an
+   address of the host that both reach, and should keep the port from being reachable from other hosts where it can.
+4. **Ending early.** A host instance's **Service Session** ends when the scope completes, or earlier, when the scheduler
+   will run no further Task of the scope on that host, on the conditions that lifecycle constraint 9 sets for a
+   suspension: the **Service**'s `completedTasks` is `KEEP`, and no **Service** that depends on it has a **Service
+   Session** on that host. A later Task of the scope on that host starts the host instance again in a new **Service
+   Session**. A `RERUN` host instance is not ended early: it stays until the scope completes, it fails, or the host is
+   lost.
+5. **Relaunch.** A relaunch is always on the same host. Relocation does not exist. Under `RERUN`, a failure of a host
+   instance cancels and returns to the queue only the Tasks that are running on that host, and returns only the Tasks
+   that completed on that host (steps 1 and 3 of [Service failure and restart](#service-failure-and-restart)). Step 7
+   then handles the Steps those Tasks belong to. Tasks that completed on other hosts keep their results.
+6. **Failed.** When a host instance has no restarts left, the **Service** is **FAILED**, and its scope fails on every
+   host, as step 4 of [Service failure and restart](#service-failure-and-restart) says. The scheduler does not exclude
+   the host and carry on elsewhere, since it cannot tell a faulty host from a faulty template.
+7. **Host loss.** When the scheduler loses a host, the host instance there ends with it, and the Tasks that were running
+   on that host are handled as for any lost host. Under `RERUN`, the Tasks that completed on that host are also returned
+   to the queue, and no others. Host loss uses none of the host instance's restarts and does not make the **Service**
+   **FAILED**. A host's count of restarts is kept for the life of the Job.
+8. **Dependents.** A **Service** with `placement: WITH_CONSUMERS` may depend on a **Service** of either placement, and
+   its host instance on a host uses the host instance there of a `WITH_CONSUMERS` **Service** it depends on. A
+   **Service** with the default placement, `ANY_HOST`, may not depend on a `WITH_CONSUMERS` **Service**, since its own
+   host need run no instance of it ([Template Schemas
+   §9.10](2023-09-Template-Schemas#910-serviceplacement-extension-colocated_service)). When a host instance begins a new
+   **Service Session**, step 8 of [Service failure and restart](#service-failure-and-restart) applies to the host
+   instances of its dependents on that host and to the **Sessions** on that host.
+
+Each host instance costs a **Service Session** on its host, so a `WITH_CONSUMERS` **Service** whose scope runs on a
+hundred hosts runs a hundred instances. A host's instance serves every **Session** of the Job on that host, so several
+**Sessions** of one Job on a host share one loaded model or cache. It serves no other Job.
+
 ## Session Environment Variables
 
 The following environment variables are automatically set for all **Actions** running within a **Session**:
@@ -642,7 +808,8 @@ messages to convey information about the **Action** to the render management sys
   `"dohickying the whatsits."`
 * `openjd_fail: <message>` where `<message>` is any string. This provides a human-readable message that indicates why
   an **Action** has failed. With the SERVICE extension, in a **Service Session** it has the effects the paragraph after
-  this list gives.
+  this list gives. With the ENV_DAEMON extension, from an **Environment**'s `onDaemonRun` it is a failure of the daemon
+  (see [Daemons](#daemons)).
 * `openjd_env: <var>=<value>` where `<var>` is the string name of an environment variable, and `<value>` is a string. This
   can only be emitted by the **Action** for entering an **Environment**. It defines the value of an environment variable for
   all subsequent **Action**s in the **Session** until the defining **Environment** is exited. With the SERVICE extension,
@@ -659,9 +826,16 @@ messages to convey information about the **Action** to the render management sys
   only when emitted by the `onRun` **Action** of a **Service** whose health check type is `STDOUT`. Before the instance
   is **READY** it indicates that the service is accepting traffic on all of its declared ports, and makes the instance
   **READY**. After **READY** it is a heartbeat when the health check gives `healthIntervalSeconds`, as [Template Schemas
-  §9.4](2023-09-Template-Schemas#94-servicehealthcheck) says, and otherwise has no additional effect. Emitting it from
-  any other **Action** is ignored. When `onRun` is wrapped by `onWrapServiceRun`, the line is recognized on the wrap
+  §9.4](2023-09-Template-Schemas#94-servicehealthcheck) says, and otherwise has no additional effect. With the
+  ENV_DAEMON extension, it has the same meaning when emitted by the `onDaemonRun` **Action** of an **Environment** whose
+  health check type is `STDOUT` (see [Daemons](#daemons)), and does not require the SERVICE extension there. Emitting it
+  from any other **Action** is ignored. When `onRun` is wrapped by `onWrapServiceRun`, the line is recognized on the wrap
   script's stdout, as for every `openjd_*` message under WRAP_ACTIONS.
+
+From an **Environment**'s `onDaemonRun`, only `openjd_fail` and, for a `STDOUT` health check, `openjd_service_ready`
+are honored. `openjd_progress` and `openjd_status` are ignored there, since they would describe the Task that is
+running, and so are `openjd_env` and `openjd_unset_env`, which only `onEnter` may emit. No message is honored from
+`onDaemonHealthCheck`.
 
 In a **Service Session**, `openjd_status`, `openjd_progress`, and `openjd_fail` are honored from the **Service**'s
 `onEnter`, `onRun`, and `onExit`, and not from `onHealthCheck`. [Template Schemas
@@ -673,7 +847,8 @@ Variables](#session-environment-variables), currently `OPENJD_SESSION_WORKING_DI
 **Service Session** with their usual meanings.
 
 When the WRAP_ACTIONS extension is in use, schedulers must scan the stdout of the wrap script (`onWrapEnvEnter`,
-`onWrapTaskRun`, `onWrapEnvExit`, and, with the `SERVICE` extension, the `onWrapService*` hooks) for these macros,
+`onWrapTaskRun`, `onWrapEnvExit`, with the `SERVICE` extension the `onWrapService*` hooks, and with the `ENV_DAEMON`
+extension `onWrapDaemonRun`) for these macros,
 not the stdout of the wrapped process. Wrap scripts must forward the wrapped process's stdout and stderr verbatim —
 without buffering, filtering, or transformation — which causes macros emitted by the wrapped process to be
 recognized identically to macros emitted by the wrap script itself. A wrap script may also emit these macros

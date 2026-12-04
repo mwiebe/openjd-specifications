@@ -1,0 +1,32 @@
+# Section 4.3 item 8, Section 4.6 constraint 2 (RFC 0014): a COMMAND health check
+# with onDaemonHealthCheck, which may read Env.Port.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_DAEMON
+- EXPR
+name: TestJob
+steps:
+- name: Step1
+  stepEnvironments:
+  - name: ModelServer
+    ports:
+    - name: http
+    healthCheck:
+      type: COMMAND
+      readinessIntervalSeconds: 2
+      readinessTimeoutSeconds: 300
+      healthIntervalSeconds: 15
+      failureThreshold: 2
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-m", "http.server", "--bind", "127.0.0.1", "{{ Env.Port.http }}"]
+        onDaemonHealthCheck:
+          command: python
+          args: ["-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:{{ Env.Port.http }}/', timeout=5)"]
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]

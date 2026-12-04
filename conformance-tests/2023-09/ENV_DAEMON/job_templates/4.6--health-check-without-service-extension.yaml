@@ -1,0 +1,27 @@
+# Section 4.6 (RFC 0014): ENV_DAEMON does not require SERVICE. A Job Template that
+# lists only ENV_DAEMON and EXPR uses the full ServiceHealthCheck object, here a
+# STDOUT heartbeat.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_DAEMON
+- EXPR
+name: TestJob
+steps:
+- name: Step1
+  stepEnvironments:
+  - name: Daemon
+    healthCheck:
+      type: STDOUT
+      readinessTimeoutSeconds: 30
+      healthIntervalSeconds: 10
+      failureThreshold: 3
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "print('openjd_service_ready: up')"]
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]

@@ -1,0 +1,809 @@
+* Feature Name: Service Daemons
+* Author(s): Mark Wiebe <[mwiebe](https://github.com/mwiebe)>
+* RFC Tracking Issue: (not yet filed)
+* Start Date: 2026-12-04
+* Specification Version: 2023-09 extensions ENV_DAEMON and COLOCATED_SERVICE
+* Accepted On: (pending)
+* Depends On:
+  * RFC 0002, Model Extensions (https://github.com/OpenJobDescription/openjd-specifications/issues/57)
+  * RFC 0005, Expression Language (`EXPR`) (https://github.com/OpenJobDescription/openjd-specifications/issues/112),
+    which both extensions require, `COLOCATED_SERVICE` through `SERVICE`
+  * RFC 0009, Service (`SERVICE`) (https://github.com/OpenJobDescription/openjd-specifications/pull/194), which
+    `COLOCATED_SERVICE` extends and requires, and whose health check `ENV_DAEMON` uses without requiring it
+* Related:
+  * RFC 0008, Environment Wrap Actions (`WRAP_ACTIONS`)
+    (https://github.com/OpenJobDescription/openjd-specifications/issues/132), whose wrap hooks this RFC extends to a
+    daemon's actions
+  * RFC 0010, Environment Parameters (`ENV_PARAMS`)
+    (https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0010-environment-parameters.md),
+    which decides which Sessions enter an Environment, and so which Sessions run its daemon
+
+## Summary
+
+Many Jobs need a long-lived helper process on the host where their Tasks run: a local asset cache, a license proxy, a
+model loaded into GPU memory once and queried by every Task. Today a template starts one by hand in an Environment's
+`onEnter`, and nothing waits for it to be ready, notices when it dies, or reliably stops it. This RFC gives such a
+*daemon* two forms. With the `ENV_DAEMON` extension, an Environment's new `onDaemonRun` action runs a daemon in each
+Session that enters the Environment, from after its `onEnter` until before its `onExit`, with the Tasks' own software
+and Session working directory, and with the health check and restart policy that RFC 0009 defined for a Service. With
+the `COLOCATED_SERVICE` extension, an RFC 0009 Service with `placement: WITH_CONSUMERS` runs in a Session of its own on
+each host that runs Tasks in its scope, so it can enter Environments of its own, such as a container with its own image,
+and still serve its consumers on the same host.
+
+## Basic Examples
+
+### An asset cache in a Step Environment
+
+A render Step reads thousands of textures from shared storage. A cache daemon, started once per Session, fetches each
+texture once and serves it to every Task in the Session from local disk. It listens on a Unix domain socket in the
+Session's working directory, which the Tasks find through a variable the Environment sets. The cache prints
+`openjd_service_ready` once it has loaded its index.
+
+```yaml
+specificationVersion: "jobtemplate-2023-09"
+extensions: [ENV_DAEMON, EXPR]
+name: "Render With Asset Cache"
+parameterDefinitions:
+  - name: AssetRoot
+    type: PATH
+    objectType: DIRECTORY
+    dataFlow: IN
+  - name: FrameEnd
+    type: INT
+    default: 240
+
+steps:
+  - name: Render
+    parameterSpace:
+      taskParameterDefinitions:
+        - name: Frame
+          type: INT
+          range: "1-{{ Param.FrameEnd }}"
+    stepEnvironments:
+      - name: AssetCache
+        variables:
+          # Every Task in the Session reads textures through this socket.
+          ASSET_CACHE_SOCKET: "{{ Session.WorkingDirectory }}/asset-cache.sock"
+        healthCheck:
+          type: STDOUT  # READY once the cache prints "openjd_service_ready: ..."
+          readinessTimeoutSeconds: 120
+        restartPolicy:
+          maxRestarts: 2  # Relaunched in place; running Tasks keep running.
+        script:
+          actions:
+            onEnter:
+              command: asset-cache
+              args: ["prepare", "--dir", "{{ Session.WorkingDirectory }}/cache"]
+            onDaemonRun:
+              command: asset-cache
+              args:
+                - "serve"
+                - "--config"
+                - "{{ Env.File.Config }}"
+                - "--socket"
+                - "{{ Session.WorkingDirectory }}/asset-cache.sock"
+              cancelation:
+                mode: NOTIFY_THEN_TERMINATE
+                notifyPeriodInSeconds: 10
+            onExit:
+              # Runs after the daemon has stopped, so its statistics are complete.
+              command: asset-cache
+              args: ["report", "--dir", "{{ Session.WorkingDirectory }}/cache"]
+          embeddedFiles:
+            - name: Config
+              type: TEXT
+              data: |
+                origin: {{ Param.AssetRoot }}
+                cache_dir: {{ Session.WorkingDirectory }}/cache
+    script:
+      actions:
+        onRun:
+          command: render
+          args:
+            - "--frame"
+            - "{{ Task.Param.Frame }}"
+            - "--asset-socket"
+            - "{{ Session.WorkingDirectory }}/asset-cache.sock"
+```
+
+The Step Environment gives every Session of `Render` its own cache, and a Session that runs a hundred frames loads the
+index once. The cache runs inside every Environment entered before it, such as a queue's Conda Environment, so it can
+use the same software as the Tasks.
+
+### A model server on a loopback port
+
+An inference Step classifies a million images. Loading the model into GPU memory takes a minute, so a daemon loads it
+once per Session and every Task sends its batch to it over HTTP. The server speaks only TCP, so the Environment declares
+a port. The runtime chooses its number when the Session enters the Environment, and the Environment hands it to the
+Tasks through its `variables`, as it hands on anything else it provides. A `COMMAND` health check asks the server
+whether the model is loaded.
+
+```yaml
+specificationVersion: "jobtemplate-2023-09"
+extensions: [ENV_DAEMON, EXPR]
+name: "Batch Image Classification"
+parameterDefinitions:
+  - name: BatchCount
+    type: INT
+    default: 1000
+
+steps:
+  - name: Classify
+    hostRequirements:
+      amounts:
+        - name: amount.worker.gpu
+          min: 1
+    parameterSpace:
+      taskParameterDefinitions:
+        - name: Batch
+          type: INT
+          range: "1-{{ Param.BatchCount }}"
+    stepEnvironments:
+      - name: ModelServer
+        ports:
+          - name: http  # No number: the runtime allocates one on 127.0.0.1.
+        variables:
+          # The hand-off: only this Environment can read Env.Port.http, and the Tasks read the variable.
+          MODEL_SERVER_URL: "http://127.0.0.1:{{ Env.Port.http }}"
+        healthCheck:
+          type: COMMAND
+          readinessTimeoutSeconds: 300
+        restartPolicy:
+          maxRestarts: 1
+        script:
+          actions:
+            onDaemonRun:
+              command: model-server
+              args: ["--model", "resnet-152", "--host", "127.0.0.1", "--port", "{{ Env.Port.http }}"]
+            onDaemonHealthCheck:
+              command: python
+              args:
+                - "-c"
+                - |
+                  import urllib.request
+                  urllib.request.urlopen("http://127.0.0.1:{{ Env.Port.http }}/ready", timeout=5)
+    script:
+      actions:
+        onRun:
+          command: bash
+          args: ["-c", "classify-batch --batch {{ Task.Param.Batch }} --server \"$MODEL_SERVER_URL\""]
+```
+
+### A license proxy for every Job of a queue
+
+A queue administrator attaches an Environment Template whose daemon proxies a floating license server, so every Session
+of every Job submitted to the queue has a local proxy, and no Job Template needs to know about it. The template lists
+`ENV_DAEMON` and `EXPR`, but not `ENV_PARAMS`, so every Session enters it, and the Job Templates need list nothing.
+
+```yaml
+specificationVersion: "environment-2023-09"
+extensions: [ENV_DAEMON, EXPR]
+parameterDefinitions:
+  - name: LicenseServer
+    type: STRING
+    default: "licenses.example.com:27000"
+environment:
+  name: LicenseProxy
+  ports:
+    - name: main
+  variables:
+    FOO_LICENSE_SERVER: "127.0.0.1:{{ Env.Port.main }}"
+  # healthCheck defaults to a TCP_CONNECT probe of `main`.
+  restartPolicy:
+    maxRestarts: 3
+  script:
+    actions:
+      onDaemonRun:
+        command: license-proxy
+        args: ["--listen", "127.0.0.1:{{ Env.Port.main }}", "--upstream", "{{ Param.LicenseServer }}"]
+```
+
+### A detector in its own container beside a render
+
+A render Step and a per-frame detector run on the same GPU host. They need different container images, which the
+queue's Docker Environment provides through RFC 0010's `Image` parameter (see [Environment Name
+Conventions](../wiki/Environment-Name-Conventions.md)). An `onDaemonRun` in one of the Step's Environments would run in
+the render's container, so the detector is a `<Service>` instead, with `placement: WITH_CONSUMERS`: each host that runs
+render Tasks gets its own detector instance, in a Service Session that enters the Docker Environment with the detector's
+image. Only that host's Tasks wait for it to be READY.
+
+```yaml
+specificationVersion: "jobtemplate-2023-09"
+extensions: [SERVICE, COLOCATED_SERVICE, ENV_PARAMS, EXPR]
+name: "Render With Per-Host Detector"
+parameterDefinitions:
+  - name: FrameEnd
+    type: INT
+    default: 240
+
+services:
+  - name: Detector
+    placement: WITH_CONSUMERS  # One instance on each host that runs Render Tasks.
+    dependencies:
+      # The queue's Docker Environment, configured for this Service's Sessions only.
+      - environment: Docker
+        parameters:
+          Image: "example.com/detector:2.1"
+          Gpus: "all"
+    ports:
+      - name: api
+    healthCheck:
+      type: TCP_CONNECT
+      readinessTimeoutSeconds: 180
+    restartPolicy:
+      maxRestarts: 2
+      completedTasks: KEEP  # A frame scored against an earlier instance is still valid.
+    script:
+      actions:
+        onRun:
+          command: detector
+          args:
+            - "serve"
+            - "--listen"
+            - "{{ join_host_port(Service.Detector.api.bindAddress, Service.Detector.api.port) }}"
+
+steps:
+  - name: Render
+    dependencies:
+      - service: Detector
+      - environment: Docker
+        parameters:
+          Image: "example.com/render:5"
+          Gpus: "all"
+    parameterSpace:
+      taskParameterDefinitions:
+        - name: Frame
+          type: INT
+          range: "1-{{ Param.FrameEnd }}"
+    script:
+      actions:
+        onRun:
+          command: render-and-score
+          args:
+            - "--frame"
+            - "{{ Task.Param.Frame }}"
+            - "--detector"
+            - "http://{{ join_host_port(Service.Detector.api.connectAddress, Service.Detector.api.port) }}"
+```
+
+The queue's Docker Environment wraps the detector's actions with RFC 0009's `onWrapServiceRun` hooks and the render's
+with `onWrapTaskRun`. Each host runs two containers, and the scheduler gives each host's detector a `connectAddress`
+that the render's container reaches on that host.
+
+### Execution order
+
+For a Session of the asset cache example, with a queue's Conda Environment `C`, the Step Environment `AssetCache`, and
+Tasks `T1` and `T2`:
+
+```
+C.onEnter
+  AssetCache.onEnter
+  AssetCache.onDaemonRun (starts)
+  health probe: "openjd_service_ready" -> READY
+    T1.onRun                  (onDaemonRun runs alongside)
+    T2.onRun
+  AssetCache.onDaemonRun (canceled, NOTIFY_THEN_TERMINATE)
+  AssetCache.onExit
+C.onExit
+```
+
+For the detector example on two hosts, each with one Session of `Render`:
+
+```
+Host A                                Host B
+------                                ------
+[Service Session: Detector]           [Service Session: Detector]
+  Docker.onEnter (detector image)       Docker.onEnter (detector image)
+  Detector.onRun -> READY               Detector.onRun -> READY
+[Session: Render]                     [Session: Render]
+  Docker.onEnter (render image)         Docker.onEnter (render image)
+    T1.onRun -> Detector on A             T3.onRun -> Detector on B
+    T2.onRun -> Detector on A             T4.onRun -> Detector on B
+  Docker.onExit                         Docker.onExit
+  Detector.onRun (canceled)             Detector.onRun (canceled)
+  Docker.onExit                         Docker.onExit
+```
+
+Host B's Render Session may enter its Docker Environment before host B's Detector is READY, but runs no Task until
+then, and host A's Tasks never wait for host B's Detector.
+
+## Motivation
+
+A Task often needs a process that outlives it but lives no longer than the work on its host. Examples from production
+pipelines:
+
+1. **Local caches.** An asset or texture cache that fetches each file from shared storage once and serves it to the
+   Tasks of a Session, or a package cache that a Conda or pip install reads from.
+2. **Loaded models and scenes.** An inference server that loads a model into GPU memory once, or a DCC or renderer in
+   server mode that loads a scene once, queried by every Task that runs on the host. Loading takes tens of seconds to
+   minutes, and a Task that does its work in seconds would spend most of its time loading.
+3. **License proxies.** A local proxy for a floating license server, which keeps a license checked out across Tasks or
+   gives the license server one client per host.
+4. **Telemetry.** A metrics or log shipper, or a GPU monitor, that records what the Tasks do.
+5. **Language servers and coordinators for one host.** A process that several Tasks of a Session talk to over a local
+   socket, such as a database of results built up across the Session's Tasks.
+
+All of these exist today, and template authors write them by hand. The usual pattern starts the process in an
+Environment's `onEnter` with `nohup` or `&`, writes its process ID to a file, and kills it in `onExit`. That pattern has
+four problems. Nothing waits for the process to be ready, so the first Task races it. Nothing notices when it dies, so
+later Tasks fail one after another without a cause in the log. Cancellation can leave it running, because a cancelled
+`onEnter` is gone and an `onExit` may not run, or not find the process. And its output is lost or mixed into
+`onEnter`'s, with no way to tell it apart.
+
+RFC 0009's `<Service>` solves these problems for a process that a Job's Tasks reach over the network: it is started
+before the Tasks, probed for readiness and health, relaunched by a restart policy, and stopped with its scope. It is
+the wrong shape for these examples, though. A Service has one instance for its scope, on a host the scheduler chooses,
+so a cache or a loaded model on a different host from the Tasks does not save them the time or the transfer that it
+exists to save. RFC 0009's Future Work names this gap as "Co-located Services", with "a different lifecycle (one
+instance per Session, started and stopped with it) and a different endpoint model".
+
+Two forms cover the examples. The first is the common one: the daemon uses the same software as the Tasks, and runs in
+their Session. It can then share the Session's working directory with them, reach them over a Unix domain socket, and
+amortize its start-up over every Task the Session runs, which is the reason `stepEnvironments` exist. An Environment
+is already the place for "set up once per Session, tear down after", and RFC 0010 already decides which Sessions enter
+an Environment. The daemon is one more action of the Environment.
+
+The second form is for a daemon that needs software of its own. A render and a detector that run in different container
+images cannot share a Session: a Docker Environment runs every action of a Session in one container. A Service Session
+already enters Environments of its own, with its own Environment parameters, as RFC 0009 lets a Service ask for its own
+software. What it lacks is a placement on the consumers' host. `placement: WITH_CONSUMERS` adds it.
+
+### How common these needs are
+
+Each example above is a pattern in common tools rather than one company's way of working: per-node caches such as
+CernVM-FS, or the cache daemons of DCC asset systems; inference servers such as Triton or vLLM run beside batch
+clients; FlexLM-style license proxies; node-local log shippers. Kubernetes added native sidecar containers in 1.28, and
+Nomad added sidecar tasks, because the same need arose for every kind of workload (see [Prior Art](#prior-art)). In
+OpenJD the need shows as Environments with `nohup` in their `onEnter`.
+
+## Specification
+
+The normative text of these extensions is the wiki edits in this pull request: [Template
+Schemas](../wiki/2023-09-Template-Schemas.md), [Expression Language](../wiki/2026-02-Expression-Language.md), and [How
+Jobs Are Run](../wiki/How-Jobs-Are-Run.md). This section summarizes each change and links to the wiki section that holds
+the formal text; where the two differ, the wiki governs. A section number (§) in this RFC refers to Template Schemas
+unless another page is named.
+
+### Terminology
+
+| Term | Definition |
+|------|------------|
+| **Daemon** | The long-lived process of an Environment's `onDaemonRun` action, run in each Session that enters the Environment ([§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon)). |
+| **Instance** | One launch of `onDaemonRun`, as one launch of a Service's `onRun` is an instance of the Service. A relaunch creates a new instance. |
+| **UNREADY / READY / UNHEALTHY / FAILED** | The states RFC 0009 defines for a Service ([Service lifecycle](../wiki/How-Jobs-Are-Run.md#service-lifecycle)), used for a daemon with the same meanings. |
+| **Placement** | Where the scheduler runs a Service: `ANY_HOST`, RFC 0009's one instance on a host it chooses, or `WITH_CONSUMERS`, an instance on each host that runs Tasks in the Service's scope ([§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service)). |
+| **Host instance** | For a `WITH_CONSUMERS` Service, its instances on one Worker Host, with their Service Sessions, state, and count of restarts. |
+| **Form A, form B** | Used in this RFC only: the daemon of an Environment (`ENV_DAEMON`), and the Service placed with its consumers (`COLOCATED_SERVICE`). |
+
+### Extension names and the documents that list them
+
+[§1.1](../wiki/2023-09-Template-Schemas.md#11-job-template) item 3 adds two extension names. `ENV_DAEMON` gives an
+Environment a daemon, and requires `EXPR`. `COLOCATED_SERVICE` adds `placement` to a Service, and requires `SERVICE`,
+and so `EXPR` and `ENV_PARAMS`. `ENV_DAEMON` does not require `SERVICE` or `ENV_PARAMS`: the health check object it
+uses is defined in RFC 0009's §9.4, and is available with `ENV_DAEMON` alone (see [Two extensions, and form A without
+`SERVICE`](#two-extensions-and-form-a-without-service)). As for every extension, a name applies to the document that
+lists it: an Environment Template that defines a daemon lists `ENV_DAEMON`, and the Job Templates whose Sessions enter
+it need not.
+
+### Backward compatibility
+
+Both extensions are additive and gated by their names under RFC 0002. No existing field changes meaning. One
+combination is newly rejected: a wrapping Environment (RFC 0008) without the `onWrapDaemonRun` and
+`onWrapDaemonHealthCheck` hooks, entered by a Session that enters, after it, an Environment with a daemon. The daemon
+would otherwise run outside the container that runs the Tasks, so the Job is rejected rather than run that way (see
+[Wrap hooks](#wrap-hooks)). A wrapper written before `ENV_DAEMON` keeps working for every Job whose inner Environments
+have no daemon, which is every Job written before it.
+
+### Form A: an Environment's daemon
+
+[§4.3](../wiki/2023-09-Template-Schemas.md#43-environmentactions) items 7 and 8 add two actions to
+`<EnvironmentActions>`: `onDaemonRun`, the long-lived action whose process is the daemon, and `onDaemonHealthCheck`,
+the probe of a `COMMAND` health check. An Environment that defines `onDaemonRun` meets §4.3's rule that it defines
+`onEnter` or `onExit`, so a daemon needs no other action. [§4](../wiki/2023-09-Template-Schemas.md#4-environment)
+items 12 to 14 add three fields to `<Environment>`, each permitted only with `onDaemonRun`:
+
+* *ports*, the daemon's named loopback ports, [§4.6.1](../wiki/2023-09-Template-Schemas.md#461-environmentdaemonport)
+  `<EnvironmentDaemonPort>`: a name and a protocol, and no number, since the runtime allocates every number (see
+  [Ports are allocated, on loopback, and read only by their
+  Environment](#ports-are-allocated-on-loopback-and-read-only-by-their-environment)).
+* *healthCheck*, RFC 0009's [§9.4](../wiki/2023-09-Template-Schemas.md#94-servicehealthcheck)
+  `<ServiceHealthCheck>`, with its three probe types, defaults, and constraints, read for a daemon (see [The health
+  check and restart policy are RFC 0009's](#the-health-check-and-restart-policy-are-rfc-0009s)). It defaults to a
+  `TCP_CONNECT` probe of every TCP port, and a daemon without one must give a `STDOUT` or `COMMAND` check.
+* *restartPolicy*, [§4.6.2](../wiki/2023-09-Template-Schemas.md#462-environmentdaemonrestartpolicy)
+  `<EnvironmentDaemonRestartPolicy>`: `maxRestarts` alone, with no `completedTasks` (see [A daemon's failure does not
+  fail the running Task](#a-daemons-failure-does-not-fail-the-running-task)).
+
+The new [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) gives the daemon's
+rules in eleven items: when it is launched and with which environment variables, how §9.4 is read for it, what is a
+failure, the restart in place, what FAILED does to the Session, the stop before `onExit`, which `openjd_*` messages
+count, the actions that now run at the same time, several daemons in one Session, wrapping, and a daemon in a Service
+Session. It ends with the constraints checked at template validation and says when the wrapper check is made. The new
+[Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section of How Jobs Are Run explains the same for template authors, with
+the order of actions in a Session, and the [Sessions](../wiki/How-Jobs-Are-Run.md#sessions) section points to it.
+
+The [§5](../wiki/2023-09-Template-Schemas.md#5-action) table of default timeouts gains `onDaemonRun`, with no timeout,
+and `onDaemonHealthCheck`, with 30 seconds, as for a Service's `onRun` and `onHealthCheck`, and a note that a timeout on
+`onDaemonRun` is measured from its launch and its expiry is a failure of the daemon.
+
+### Reading a daemon's ports
+
+A port's number is `Env.Port.<name>`, an `int`, readable only in the Environment that declares the port: its
+*variables*, its script's `let`, its actions' *command* and *args*, and its embedded files. The Environment passes the
+number to the Environments entered after it and to the Tasks through its *variables*, as the model server example
+shows. [§4](../wiki/2023-09-Template-Schemas.md#4-environment) adds `Env.Port.*` to the format string scopes of an
+Environment as item 10, [§7.3.1](../wiki/2023-09-Template-Schemas.md#731-value-references) adds its row, and
+[§7.4](../wiki/2023-09-Template-Schemas.md#74-template-processing-stages) adds it to the values unknown at Job
+creation and known at task execution. The Expression Language adds an [Environment Daemon
+Symbols](../wiki/2026-02-Expression-Language.md#environment-daemon-symbols) table.
+
+### Wrap hooks
+
+Under `WRAP_ACTIONS`, a Docker or remote-launcher Environment wraps the actions of the Environments entered after it.
+[§4.3](../wiki/2023-09-Template-Schemas.md#43-environmentactions) item 9 adds `onWrapDaemonRun` and
+`onWrapDaemonHealthCheck`, which run instead of an inner Environment's `onDaemonRun` and `onDaemonHealthCheck`, so a
+daemon runs in the same container as the Tasks. §4.3's `WRAP_ACTIONS` constraint 4 says that a wrapper's own daemon,
+and that of an Environment entered before it, is not wrapped. Constraint 6, which RFC 0009 wrote for `SERVICE`, now
+also replaces RFC 0008's all-or-nothing rule when `ENV_DAEMON` is declared, gains two rows in its table of actions and
+hooks, and requires the two hooks of a wrapper only when a Session that enters it enters a daemon's Environment after
+it. That is a check of which Environments are entered, not of which kinds of Session are, since any Session can enter a
+daemon's Environment (see [The wrapper check is over the Environments
+entered](#the-wrapper-check-is-over-the-environments-entered)). A wrapped `onDaemonRun`'s `openjd_fail` and
+`openjd_service_ready` lines are read from the wrap script's stdout.
+[§4.3.1](../wiki/2023-09-Template-Schemas.md#431-wrap-hook-template-variables) makes `WrappedEnv.Name` and
+`WrappedAction.*` available in the two hooks, and says that a wrapper that runs actions in a network namespace of
+their own should run all of a Session's wrapped actions in one, and that a daemon wrapped that way should not use a
+`TCP_CONNECT` probe, which connects from the Worker Host. §4's list of format string scopes extends the scope rule for
+`WrappedEnv.*` to the new hooks.
+
+### Messages
+
+The [Stdout/Stderr Messages](../wiki/How-Jobs-Are-Run.md#stdoutstderr-messages) section of How Jobs Are Run says that
+`openjd_fail` from `onDaemonRun` is a failure of the daemon, that `openjd_service_ready` from `onDaemonRun` makes the
+daemon READY or is its heartbeat, without the `SERVICE` extension, and that `openjd_progress`, `openjd_status`,
+`openjd_env`, and `openjd_unset_env` are ignored from it. Progress and status would describe the Task that is running,
+and only an `onEnter` sets variables. It adds `onWrapDaemonRun` to the wrap scripts whose stdout is scanned.
+
+### Form B: a Service placed with its consumers
+
+[§9](../wiki/2023-09-Template-Schemas.md#9-service-extension-service) item 11 adds `placement` to `<Service>`, and the
+new [§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service) defines
+`<ServicePlacement>`: `ANY_HOST`, the default and RFC 0009's behavior, or `WITH_CONSUMERS`. It defines a host instance,
+says that every rule about a Service's instance, Service Session, state, and restarts applies to each host instance
+separately, with the Tasks that run on its host in place of the scope's Tasks, and says that `Service.*` in a Session
+are the values of the host instance on the Session's host. Its one constraint rejects an `ANY_HOST` Service that
+depends on a `WITH_CONSUMERS` one, since the host chosen for it need run no instance (see [An `ANY_HOST` Service does
+not depend on a `WITH_CONSUMERS` one](#an-any_host-service-does-not-depend-on-a-with_consumers-one)).
+
+The new [Services placed with their
+consumers](../wiki/How-Jobs-Are-Run.md#services-placed-with-their-consumers) section of How Jobs Are Run gives the
+runtime rules as eight differences from RFC 0009's [Service lifecycle](../wiki/How-Jobs-Are-Run.md#service-lifecycle)
+and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-and-restart):
+
+1. **Placement.** A host instance starts on a host before any Task of the scope runs there, and a Task of the scope
+   goes only to a host that also satisfies the Service's combined host requirements, with the Service Session's amounts
+   reserved apart from the Task Sessions'.
+2. **Readiness.** Only the host's own Tasks, and the Environments that list the Service in Sessions on that host, wait
+   for its host instance.
+3. **Endpoint.** `connectAddress` need reach the service process only from the Sessions on its host, but from inside
+   their wrapping Environments, so a loopback address does only where neither side has a network namespace of its own.
+4. **Ending early.** A host instance may end when its host gets no more Tasks of the scope, on RFC 0009's conditions
+   for a suspension: `completedTasks: KEEP`, and no dependent with a Service Session there. A `RERUN` host instance
+   stays until the scope completes, it fails, or the host is lost.
+5. **Relaunch.** A relaunch is on the same host, and under `RERUN` returns only the Tasks that ran or completed on that
+   host.
+6. **Failed.** Each host has its own count of restarts, and when one host's instance has none left the Service is
+   FAILED and its scope fails on every host, as in RFC 0009 (see [Each host has its own restarts, and one host's
+   failure fails the Service](#each-host-has-its-own-restarts-and-one-hosts-failure-fails-the-service)).
+7. **Host loss.** It ends that host's instance, uses no restart, and under `RERUN` returns the Tasks that completed on
+   that host and no others.
+8. **Dependents.** A `WITH_CONSUMERS` Service uses the host instance on its own host of a `WITH_CONSUMERS` Service it
+   depends on, and RFC 0009's handling of the dependents of a new Service Session applies per host.
+
+### Validation
+
+[§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) lists the constraints that
+`ENV_DAEMON` adds, all checked at template validation, and the stage at which the wrapper check is made.
+[§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service) gives the one constraint
+of `COLOCATED_SERVICE` and its stage. The conformance suite's [ENV_DAEMON
+README](../conformance-tests/2023-09/ENV_DAEMON/README.md) and [COLOCATED_SERVICE
+README](../conformance-tests/2023-09/COLOCATED_SERVICE/README.md) describe the rules their fixtures verify, list every
+fixture, and list the job-run fixtures to add with the prototype. The runner treats both extensions as unreleased, as
+it does `SERVICE`.
+
+## Design Choice Rationale
+
+### One RFC with two forms
+
+The two forms differ in where they live, form A in `<Environment>` and form B in `<Service>`, but an author's first
+question is which one to use: does the daemon run the Tasks' own software, or a stack of its own? One RFC answers that
+side by side, and lets both forms share RFC 0009's readiness and restart vocabulary. Putting them into RFC 0009 instead
+was rejected because RFC 0009 is close to final review, and a second lifecycle would touch most of its sections.
+
+### Two extensions, and form A without `SERVICE`
+
+Form A needs no change to a scheduler: the worker runtime that runs a Session runs its daemon. Form B needs RFC 0009's
+cross-host scheduler and changes where it places Service Sessions. A worker runtime should be able to support form A
+without implementing Services, so the two forms have separate names, and `ENV_DAEMON` does not require `SERVICE`.
+
+Form A still uses RFC 0009's `<ServiceHealthCheck>` and its `openjd_service_ready` message. RFC 0008, RFC 0009, and RFC
+0010 each require the extension whose syntax they build on: `WRAP_ACTIONS` and `ENV_PARAMS` require `EXPR`, and
+`SERVICE` requires `ENV_PARAMS`. Here the reuse is of a shape, not of the extension's semantics: a daemon has no scope,
+no endpoint, and no Service Session, and nothing of `SERVICE`'s scheduling applies to it. Requiring `SERVICE` would also
+require `ENV_PARAMS` and make every form A implementation accept, and so validate, Services. §4.6 therefore makes the
+§9.4 object, its states, and the message available with `ENV_DAEMON` alone, and says how to read §9.4 for a daemon.
+The cost is that §9.4 now serves two extensions, so a later change to it must say whether it applies to daemons.
+`ENV_DAEMON` requires `EXPR`, as `WRAP_ACTIONS`, `ENV_PARAMS`, and `SERVICE` do: the health check's numeric fields
+follow §9.5.1's expression rules, and a daemon's command line is the kind that needs `repr_sh`.
+
+### A daemon is an action of the Environment
+
+The daemon's command is the action `onDaemonRun` in `script.actions`, and its policy fields, `ports`, `healthCheck`,
+and `restartPolicy`, sit on the Environment, as a Service's long-lived command is `onRun` in its `script.actions` and
+its policy is on the `<Service>`. Being an Environment's action gives the daemon, without new rules:
+
+* **Its place in the Session.** It starts after its Environment's `onEnter` and sees the variables of that Environment
+  and of the ones entered before it, such as a Conda Environment, so it runs the Tasks' software. The Environments
+  entered after it, and the Tasks, start only once it is READY.
+* **Its lifetime.** It is stopped, by `<Action>`'s `cancelation`, before its Environment's `onExit`, so `onExit` can
+  clean up after it and collect its logs.
+* **Which Sessions run it.** RFC 0010 already decides which Sessions enter an Environment. A Step Environment gives
+  every Session of its Step a daemon, a `BY_DEFAULT` Job Environment every Session, and an `ON_REQUEST` one only the
+  Steps that ask for it.
+* **Amortization.** A Session that runs many Tasks keeps one daemon, which is the reason `stepEnvironments` exist.
+* **Files and wrapping.** It gets its script's `let` and embedded files, and a wrapper can wrap it with one new pair of
+  hooks, as RFC 0009 added the `onWrapService*` hooks.
+
+### The names
+
+`onDaemonRun` names the action by the lifetime of its process. Plain `onRun` was rejected because in a Step it is a
+Task's work, and a reader of an Environment with `onRun` would expect it to run once per Task. `onBackgroundRun` says
+less about what the process is, and `onSessionRun` suggests one per Session even for a Job Environment that a Service
+Session also enters. The `COMMAND` probe is `onDaemonHealthCheck`, after a Service's `onHealthCheck`, and the wrap
+hooks are `onWrapDaemonRun` and `onWrapDaemonHealthCheck`, after RFC 0008's pattern of `onWrap` and the wrapped action.
+
+`placement` names where a Service runs, and `WITH_CONSUMERS` names it by whom it is with rather than by how many
+instances there are, so the value keeps its meaning if a later revision adds one instance per Session (see [Future
+Work](#future-work)). `ANY_HOST` names RFC 0009's behavior. `ENV_DAEMON` follows `ENV_PARAMS` for an extension of
+`<Environment>`, and `COLOCATED_SERVICE` takes RFC 0009's name for the gap it fills.
+
+### The health check and restart policy are RFC 0009's
+
+A daemon has the same three questions as a Service: when is it ready, is it still healthy, and what happens when it
+dies. RFC 0009's answers carry over: the three probe types cover the three places readiness can be observed, the
+network, an external check, and the process's own output, and one probe serves both readiness and health. A second
+vocabulary for the same questions would give authors two sets of field names and defaults to learn. The parts that do
+not fit a daemon are read out in §4.6 item 2: a `TCP_CONNECT` probe connects to `127.0.0.1`, since a daemon's ports
+are on loopback, and there is no `bindAddress`.
+
+### A daemon's failure does not fail the running Task
+
+When a daemon fails while a Task runs, the Session relaunches it in place, and the Task keeps running. If the Task
+needed the daemon during the outage it fails on its own, and the ordinary Task retries take over. When the restarts are
+used up, the Environment has failed, the running Task is canceled and fails, and the Session ends as when an `onEnter`
+fails. This is what RFC 0009's `KEEP` does for a Service.
+
+Failing the running Task at once was rejected. Many daemons are caches or proxies whose loss slows a Task without
+breaking it, and a Task that does break fails by itself. A field choosing between the two was rejected too, because the
+other choice is already available: `maxRestarts: 0`, the default, fails the Session at the daemon's first failure.
+
+There is no `completedTasks`. RFC 0009 needs it because a Service's state can be shared by every Task of a scope across
+hosts, and a lost coordinator invalidates results that later Steps consume. A daemon serves only the Tasks of one
+Session, and a Task that completed against it produced its outputs then. A daemon whose state the Tasks' results depend
+on beyond their own outputs, such as a coordinator that hands out work, should be a Service.
+
+### Ports are allocated, on loopback, and read only by their Environment
+
+Several Sessions, of one Job or of several, share a Worker Host's loopback interface, so the runtime chooses every
+number, and a port has no fixed number. A daemon whose program insists on its own number can use it without declaring a
+port, at the risk of a collision. Ports are on `127.0.0.1` because the daemon serves only its own Session, which is on
+the same host, and binding loopback keeps it off the network (see [Security
+Considerations](#security-considerations)).
+
+The number is readable only in its own Environment, as `Env.Port.<name>`. A scope that a Step could read, such as
+`Daemon.<EnvironmentName>.<port>`, would need Environment names that are identifiers and unique in a Job, and they are
+neither: an Environment name may be any string of up to 64 characters, and two attached Environments may share one.
+The Environment's *variables* already carry everything an Environment provides to the Tasks, such as a Conda
+Environment's `PATH`, and they are written in the template, so a tool that reads it sees where the number goes. A Unix
+domain socket or a file in `Session.WorkingDirectory` needs no port at all, and works on every operating system that
+OpenJD supports except older Windows releases, which is why ports are offered as well.
+
+### A daemon in a Service Session
+
+A Service Session chooses its Environments by RFC 0010's rules, so it may enter one with a daemon, and the daemon then
+runs there by the same rules. The alternative, a rule that keeps Service Sessions out of such Environments, would make
+a Service's Sessions differ from a Step's for a reason the template does not state, as RFC 0009 found for its client
+Environments. A FAILED daemon fails the Service's Session: a start failure before `onRun`, an instance failure after.
+The relaunch must begin a new Service Session, since the Session's Environment has failed.
+
+### The wrapper check is over the Environments entered
+
+RFC 0009 requires a wrapper's `onWrapService*` hooks whenever a Service Session may enter it, because a Service Session
+is a kind of Session that can be known from the template. A daemon is not a kind of Session: any Session may enter an
+Environment with one. Requiring the daemon hooks of every wrapper would reject every Job on a queue whose Docker
+Environment was written before `ENV_DAEMON`. The check is therefore over what a Session enters: a wrapper needs the
+daemon hooks only when a Session that enters it enters a daemon's Environment after it. The two hooks go together, so a
+wrapper either supports daemons or does not.
+
+### Form B: one instance per host
+
+A `WITH_CONSUMERS` Service runs one instance per host, which every Session of the Job on that host shares. This is the
+natural reading of "on the same host", and it is what lets several Sessions share a loaded model or a cache. One
+instance per Task Session was rejected for this RFC: it would cost an instance per Session, and its need, software of
+its own for one Session's daemon, is met by form A in a Session that enters the software it needs. It can be added
+later as another `placement` value. A field choosing between the two was rejected for the same reason.
+
+### Each host has its own restarts, and one host's failure fails the Service
+
+Each host instance has its own count of restarts, because a fault on one host, such as a GPU in a bad state, should not
+use up the restarts of the instances on other hosts. When one host's instance has none left, the Service is FAILED and
+its scope fails, as in RFC 0009. The alternative, to stop sending Tasks to that host and carry on elsewhere, was
+rejected for this RFC because a scheduler cannot tell a bad host from a bad template: a detector image that crashes on
+every host would then retry on each host in turn, and cost each host's instance its restarts, before the Job failed.
+Failing at once bounds that cost. Excluding a host is [Future Work](#future-work).
+
+### An `ANY_HOST` Service does not depend on a `WITH_CONSUMERS` one
+
+A Service that lists another reads its endpoint, and for a `WITH_CONSUMERS` Service that endpoint exists only on the
+hosts that run its scope. The host the scheduler chooses for an `ANY_HOST` Service need not be one of them, so the
+dependency is rejected. A `WITH_CONSUMERS` Service may depend on one of either placement: RFC 0009's scope rules put
+every Step in its scope into the scope of a Service it depends on, so each of its hosts runs an instance of a
+`WITH_CONSUMERS` Service it lists.
+
+### Ending a host instance early only under `KEEP`
+
+A host may stop receiving Tasks of a scope long before the scope completes, and holding a Service Session there costs
+its amounts. RFC 0009 already has a rule for ending a Service Session while its scope still has work, suspension, and it
+allows it only under `KEEP`, since under `RERUN` a new instance discards what completed Tasks depend on. A host instance
+follows the same rule, so this RFC adds no new condition.
+
+### No shared directory for form B in this RFC
+
+The design seed for this RFC proposed a per-instance directory, `Service.<name>.Directory`, that a form B daemon and
+its consumers could both read and write, with each side's container Environment mounting it. This draft departs from
+that and leaves it to [Future Work](#future-work), for two reasons. First, the path of such a directory is known only
+when the host instance is placed, while the way a Step or a Service tells its Docker Environment what to mount is an
+Environment parameter, which RFC 0010 fixes when the Job is created, where `Service.*` is not in scope. Making it work
+needs a new wrap-hook variable on both sides, for the wrapper of the Service Session and for the wrapper of the Task
+Session. Second, every name of the form `Service.<name>.<x>` other than `File` can be a port name, so a new value there
+needs a reserved name, and RFC 0009 keeps `Service.<name>.File.*` for values a Service publishes. A form B daemon and
+its consumers talk over ports, or through shared storage that a `PATH` Job Parameter names; a daemon that shares files
+with the Tasks through the Session's working directory is form A's case.
+
+### Syntaxes rejected
+
+* **A `process` key on an Environment**, holding the daemon's command with its health and restart fields. It has no
+  precedent: `<Service>` already puts the long-lived command in `script.actions`, with its policy on the entity, and
+  an Environment's other commands are actions too.
+* **A `placement: SESSION` mode on `<Service>` for form A.** Most of RFC 0009's rules do not fit a process inside the
+  Task Session: scope, `completedTasks: RERUN`, cross-host endpoints, relocation, and Service Sessions with Environments
+  of their own. Every one of them would need an "unless placement is SESSION" clause, and the daemon would still need
+  rules for its place among the Environments, which an Environment's action gets for free.
+* **A Step-level `sessionServices:` list.** It would need its own rules for where it sits among the Environments and
+  for which Sessions run it. Attaching the daemon to an Environment gets both from the existing Environment order and
+  from RFC 0010.
+
+## Prior Art
+
+* **Kubernetes native sidecar containers** (introduced in 1.28, on by default since 1.29): an init container with
+  `restartPolicy: Always` starts before the pod's main containers, which wait for its `startupProbe` or readiness, keeps
+  running beside them, is restarted in place without restarting them, and is stopped after they exit. It shares the
+  pod's network namespace, so `localhost` reaches it, and its volumes, such as an `emptyDir`. This is form A's design:
+  the pod is the Session, readiness gates the main containers, a restart does not fail them, and the stop comes after
+  them. Kubernetes has no equivalent of the Environment order, since sidecars of one pod start in the order listed.
+* **Kubernetes DaemonSets** run one pod on each node that matches a selector, such as a node-local cache or log shipper,
+  with probes and restarts like any pod. Form B is a DaemonSet restricted to the nodes that run one Job's scope, started
+  when the first Task there needs it, rather than on every node of the cluster.
+* **Nomad** tasks with a `lifecycle` block of `hook = "prestart"` and `sidecar = true` run beside a task group's main
+  tasks, restarted under the group's restart policy, and Nomad's `system` jobs run on every node. They are the same two
+  forms.
+* **systemd** units with `BindsTo=` or `PartOf=` a session or another unit are started and stopped with it. A
+  `Type=notify` service tells systemd it is ready with `sd_notify("READY=1")`, which is what the `STDOUT` probe and
+  `openjd_service_ready` do, and `Restart=on-failure` with `StartLimitBurst=` bounds restarts as `maxRestarts` does.
+* **Slurm** runs a per-node `Prolog` and `Epilog` around each job's steps on a node, which sites use to start node-local
+  daemons. A prolog has no readiness check and no supervision: a daemon it starts is the `nohup` pattern this RFC
+  replaces, and its failure is noticed only when a job step fails.
+* **Dask and Ray** start a worker or raylet per node beside a client, and Dask's nanny process restarts a dead worker.
+  Their workers are shared by every task on the node, as a form B host instance is shared by every Session of the Job on
+  its host.
+* **Docker Compose** has no per-host placement, but `network_mode: "service:<name>"` makes one container share
+  another's network namespace, so they reach each other on `localhost`, which is the arrangement a form A daemon has
+  inside a Docker Environment.
+
+None of these ties a daemon's failure to the results of completed work, which is why form A has no `completedTasks`,
+and form B uses RFC 0009's.
+
+## Prototype
+
+The prototype has not been started. It is planned on a branch of
+[mwiebe/openjd-rs](https://github.com/mwiebe/openjd-rs) built on the
+[`service-extension`](https://github.com/mwiebe/openjd-rs/tree/service-extension) branch, which implements RFC 0009,
+and will implement `ENV_DAEMON` in `openjd-model` and `openjd-sessions` and `COLOCATED_SERVICE` in `openjd-cli`'s
+single-host scheduler. This section will say what it taught and which parts of the proposal changed because of it.
+
+## Implementation Impact
+
+- **Rust (openjd-rs)**: For `ENV_DAEMON`, `openjd-model` gains the new fields, actions, and scope, and the validation of
+  §4.6. Most of the work is in `openjd-sessions`. Its Session runs one action at a time today; a daemon runs beside the
+  Session's other actions, and its health check runs beside both, so the Session needs a slot per daemon with its own
+  cancelation and log attribution, a probe loop that outlives readiness, and the restart logic. RFC 0009's prototype
+  added a second action slot for a Service's `onHealthCheck`, which this can build on. For `COLOCATED_SERVICE`, a
+  single-host runner such as `openjd run` has one host, so a `WITH_CONSUMERS` Service behaves as an `ANY_HOST` one
+  that binds loopback; the model needs the new field and the constraint of §9.10.
+- **Python (openjd-model-for-python, openjd-sessions-for-python)**: As for RFC 0009 and RFC 0010, the Python packages
+  would get both extensions through their Rust-backed bindings to openjd-rs, extended to the new model fields and the
+  daemon's Session behavior. The pure-Python pydantic model would need the same model changes as `openjd-model`.
+- **Worker runtimes**: Form A is a change to the program that runs a Session, such as a worker agent. It must allocate
+  loopback ports, run the daemon and its probes concurrently with the Tasks, relaunch it, and stop it in order. No
+  scheduler change is needed, except to report a Session's failure for its daemon.
+- **Schedulers**: Form B changes placement. A scheduler must start a host instance on a host before the scope's first
+  Task there, place the scope's Tasks only on hosts that can also hold the Service Session, keep a state and a count of
+  restarts per host, and apply `RERUN` per host.
+
+Neither extension is harder in one language than another. There are no evaluation performance implications:
+`Env.Port.*` is a handful of values resolved when a Session enters an Environment.
+
+## Security Considerations
+
+### Who can reach a daemon
+
+A daemon's ports are bound on `127.0.0.1`, which any process on the Worker Host can connect to, including the Tasks of
+other Jobs and processes of other users. The loopback interface keeps the ports off the network, not away from other
+local users. A Unix domain socket in the Session's working directory is reachable only by users who can reach that
+directory, which on a worker that runs each Session as its own user is a stronger boundary. A template author should
+prefer a socket where the daemon supports one, and enable the daemon's own authentication where it has one.
+
+### A form B daemon's endpoint
+
+A `WITH_CONSUMERS` Service's endpoint needs reaching only from its own host, so a scheduler should keep its ports from
+being reachable from other hosts where the wrapping allows it, for example by binding `127.0.0.1` when neither side runs
+in a network namespace of its own. RFC 0009's [Security Considerations](0009-service.md#security-considerations) apply
+otherwise: there is no authentication of clients and no isolation between Jobs, and `Service.*` values are not secrets.
+
+### Logs
+
+A daemon's output goes to the Session's log with the Tasks' output. A daemon that prints credentials or the data it
+serves puts them there. `openjd_redacted_env` from a daemon sets nothing but its value is still redacted.
+
+## Rejected Ideas
+
+### Starting the daemon from `onEnter`
+
+The status quo, a background process started in `onEnter`, was rejected for the four reasons in
+[Motivation](#motivation): no readiness, no failure detection, no reliable stop, and no attribution of output. A rule
+that the runtime tracks the processes an `onEnter` leaves behind would need a portable way to find them, and still
+would not say when the process is ready.
+
+### A Service with `placement: WITH_CONSUMERS` for form A
+
+A `WITH_CONSUMERS` Service could cover form A's examples, at the cost of a Service Session for each daemon. It would not
+share the Session's working directory or its software without entering the same Environments again, would not
+amortize the start-up over a Session's Tasks any better, and needs a scheduler that implements Services. Form A is the
+simpler tool for the common case, and form B exists for the daemon that needs software of its own.
+
+### `Service.<name>.Directory` for form B
+
+See [No shared directory for form B in this RFC](#no-shared-directory-for-form-b-in-this-rfc).
+
+## Future Work
+
+* **A shared directory for form B.** A per-host-instance directory that a `WITH_CONSUMERS` Service and its consumers can
+  both reach, with the wrap-hook variables that both sides' container Environments need to mount it, and a reserved
+  name for it under `Service.<name>`.
+* **Excluding a host.** For a `WITH_CONSUMERS` Service, an option to stop sending Tasks to a host whose instance has no
+  restarts left and carry on on other hosts, with a bound on how many hosts may fail before the Service is FAILED.
+* **One instance per Task Session.** Another `placement` value, for a daemon that needs software of its own and state
+  that no other Session may share.
+* **Probing a wrapped daemon's ports.** A `TCP_CONNECT` probe connects from the Worker Host, and does not reach a daemon
+  that a wrapper runs in a network namespace of its own. A runtime could run the probe through the wrapper, or a wrapper
+  could be given the daemon's ports, as `WrappedService.Ports` gives a Service's, to forward them.
+* **IPv6-only hosts.** Ports are on `127.0.0.1`. A host without IPv4 loopback would need an address value, such as
+  `Env.LoopbackAddress`.
+* **Monitoring for every Environment action.** [Issue
+  #133](https://github.com/OpenJobDescription/openjd-specifications/issues/133) asks for monitoring of Environment
+  actions in general. The daemon's health check is one form of it, and should share its vocabulary with whatever that
+  issue becomes.
+
+## Copyright
+
+This document is placed in the public domain or under the CC0-1.0-Universal license, whichever is more permissive.

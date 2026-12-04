@@ -1,0 +1,37 @@
+# Section 9.10 (RFC 0014), Section 9.1 rule 3: a Job Environment that lists a
+# WITH_CONSUMERS Service puts every Step whose Sessions enter it in the scope, and
+# reads the host instance's endpoint on each host. Detector declines Client, since
+# it cannot wait for itself.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- SERVICE
+- COLOCATED_SERVICE
+- ENV_PARAMS
+- EXPR
+name: TestJob
+jobEnvironments:
+- name: Client
+  dependencies:
+  - service: Detector
+  variables:
+    DETECTOR_PORT: "{{ Service.Detector.main.port }}"
+services:
+- name: Detector
+  placement: WITH_CONSUMERS
+  dependencies:
+  - environment: Client
+    enableIf: false
+  ports:
+  - name: main
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()", "{{ Service.Detector.main.port }}"]
+steps:
+- name: Step1
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]
