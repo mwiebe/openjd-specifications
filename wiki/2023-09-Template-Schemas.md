@@ -2487,7 +2487,8 @@ A check that depends on which Environments a Step's Sessions enter, such as the 
   *activation*).
 * They are known to enter an Environment whose *enableIf* is absent or known to be `true` when the Step would otherwise
   enter it: by `activation: BY_DEFAULT` with no entry for it or with an entry whose *enableIf* is absent or known to be
-  `true`, or through such an entry.
+  `true`, or through such an entry, or, for a Step Environment, as one of its own Step's. With the `SERVICE` extension,
+  the same holds for a Service's Sessions and its *environment* entries (item 8).
 * They are known not to enter one whose *enableIf* is known to be `false`, nor a `BY_DEFAULT` or `ON_REQUEST` one for
   which the Step's entry has an *enableIf* known to be `false`.
 * An Environment with an *exclusiveGroup* is known to be entered only when, in addition, every Environment of the Job
@@ -2629,9 +2630,10 @@ onWrapDaemonHealthCheck: <Action> # @optional @extension WRAP_ACTIONS ENV_DAEMON
    Environment is entered ([Environment daemons](#46-environment-daemons-extension-env_daemon) item 1), holds back the
    later actions that [Environment daemons](#46-environment-daemons-extension-env_daemon) item 2 lists until it is
    READY, keeps it running while the Session is inside the Environment, and cancels it with its *cancelation* method
-   before the Environment's *onExit* runs. An exit before the Session begins to exit the Environment is a failure of the
-   daemon (§4.6 items 3 and 6). See [Environment daemons](#46-environment-daemons-extension-env_daemon) and [How Jobs
-   Are Run](How-Jobs-Are-Run#daemons). Available only when using the `ENV_DAEMON` extension.
+   before the Environment's *onExit* runs. An exit before the Session begins to exit the Environment, other than because
+   the runtime canceled it, is a failure of the daemon (§4.6 items 3 and 6). See [Environment
+   daemons](#46-environment-daemons-extension-env_daemon) and [How Jobs Are Run](How-Jobs-Are-Run#daemons). Available
+   only when using the `ENV_DAEMON` extension.
 8. *onDaemonHealthCheck* — A short action the runtime runs repeatedly while *onDaemonRun* is running, as the probe of
    a *healthCheck* of type `COMMAND`; its exit status is the probe result, as for a Service's *onHealthCheck* (see
    [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck)). Must be defined if and only if the Environment's
@@ -2770,6 +2772,12 @@ the whole list as `repr_sh(WrappedService.Ports)`.
 Every `Wrapped*` group is in scope throughout the hook's `<Action>` — its *command* and *args*, and its *timeout* and
 *cancelation* fields, which resolve at run time — so an `onWrapService*` hook forwards the wrapped action's timeout
 with `timeout: "{{WrappedAction.Timeout}}"` exactly as RFC 0008's hooks do.
+
+For `onWrapDaemonRun` and `onWrapDaemonHealthCheck` (`ENV_DAEMON` extension), `WrappedAction.Environment`, and the
+session-defined part of the hook's own process environment, are those that [Environment
+daemons](#46-environment-daemons-extension-env_daemon) item 1 gives the daemon: the variables of the Environments
+entered up to and including the daemon's, fixed when the daemon is first launched and the same for every relaunch and
+probe, and none of an Environment entered after it.
 
 `WrappedAction.Environment` carries only session-defined variables: variables exported with `openjd_env` — including by
 earlier actions that themselves ran via a wrap hook — and entries of entered environments' declarative `variables:`
@@ -2946,7 +2954,8 @@ daemon's lifecycle for template authors. The rules are:
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
    Session's running Task (or, with `TASK_CHUNKING`, Chunk), *onEnter*, or Service action, which fails; an *onExit* or
    *onWrapEnvExit* that is running runs to completion, and its Environment counts as exited. The Session then fails,
-   exiting every Environment it entered and has not exited, this one included, as after any failure, which stops the
+   exiting every Environment it entered and has not exited, this one included, as after any failure, or, in a Service
+   Session, by lifecycle constraint 7 (item 11), which stops the
    other daemons by item 6. Restarts are counted for each time a Session enters the Environment, so a Session that exits
    it and enters it again, other than by item 4's re-entry, begins with none used, and with newly allocated ports.
 6. **Stop.** A Session begins to exit the Environment when it begins the exit sequence that ends with exiting this
@@ -2984,9 +2993,11 @@ daemon's lifecycle for template authors. The rules are:
    when *onDaemonRun* exits is canceled and its result discarded. In place of rule 4, invocations of one Environment's
    *onDaemonHealthCheck* never overlap one another, and may run while any other action of the Session runs. In place of
    rule 6, item 10 applies. In place of rule 3's permission to leave *onRun*'s lines untagged, an implementation that
-   produces a single plain-text log tags every line of *onDaemonRun* and *onDaemonHealthCheck*, and of their wrap hooks,
-   with the Environment's name and the action (for example, `[AssetCache onDaemonRun]`), since they interleave with the
-   Tasks' lines.
+   produces a single plain-text log must tag every line of *onDaemonRun* and *onDaemonHealthCheck*, and of their wrap
+   hooks, with the Environment's name and the action (for example, `[AssetCache onDaemonRun]`), since they interleave
+   with the Tasks' lines. When the runtime cancels a daemon's action with `NOTIFY_THEN_TERMINATE`, it does not write
+   `cancel_info.json` ([&lt;CancelationMethodNotifyThenTerminate&gt;](#532-cancelationmethodnotifythenterminate)), which
+   the Session's Tasks may be reading for their own cancelation; the daemon is told only by the signal.
 9. **Several daemons.** An Environment has at most one daemon, and a Session that enters several Environments with
    daemons runs one for each. Item 2 makes each READY before the next Environment is entered, and item 6 stops them in
    the reverse order.
@@ -3065,8 +3076,8 @@ Where:
 1. *maxRestarts* — The maximum number of times the runtime relaunches the daemon after a failure, each time a Session
    enters the Environment. The initial launch is not a restart, so the default of 0 means the daemon is launched once.
    Must be 0 or greater. When given as a format string, it is resolved when the Job is created and may reference
-   `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], and `Job.Name`, and, in a Step Environment,
-   `Step.Name` and the names bound by its Step's `let`, as the Step's *stepEnvironments* may
+   `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], `Job.Name`, with `ENV_PARAMS` `Job.EnvNames`,
+   and, in a Step Environment, `Step.Name` and the names bound by its Step's `let`, as the Step's *stepEnvironments* may
    ([§3.6.2](#362-let-binding-scope-summary)). Each of these is fixed when the Job is created, for the Job or for the
    Step. When it is a single whole-field expression its target type is `int?`, a
    `null` result being treated as if the field were not provided.
@@ -3294,7 +3305,10 @@ The signals sent to the command are:
    the entire process tree if the command is still running.
 2. On Windows systems — THIS IS WORK IN PROGRESS. This document will be updated once the Windows implementation has been determined.
 
-Prior to sending the first signal, a file called `cancel_info.json` is written to the Session working directory. The
+Prior to sending the first signal, a file called `cancel_info.json` is written to the Session working directory, except
+when the action being canceled is an Environment's *onDaemonRun* or *onDaemonHealthCheck*, or a wrap hook in place of
+one (`ENV_DAEMON` extension), which run beside the Session's Tasks and share their working directory: such an action is
+told only by the signal ([Environment daemons](#46-environment-daemons-extension-env_daemon) item 8). The
 contents of this file provide an ISO 8601 time in UTC, in the form `<year>-<month>-<day>T<hour>:<minute>:<second>Z`, at
 which the notify period will end. This file is in the
 [ECMA-404 JavaScript Object Notation (JSON)](https://www.json.org/json-en.html) interchange format with contents:
@@ -3478,7 +3492,7 @@ in the top-level *parameterDefinitions* of the document that contains the field,
 | `<Environment>` *hostRequirements*, and the *enableIf* of a *jobEnvironments* entry or of an Environment Template's *environment* | `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], `Job.Name`, `Job.EnvNames`, and this Environment's own `Env.RawParam.*` of any type and `Env.Param.*` other than PATH and LIST[PATH] |
 | `<Environment>` *enableIf* of a *stepEnvironments* entry | `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], `Job.Name`, `Job.EnvNames`, `Step.Name`, and the names bound by the Step's `let` |
 | `<EnvironmentParameterDefinition>` *default* | `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], and `Job.Name` |
-| `<EnvironmentDaemonRestartPolicy>` *maxRestarts*, and the numeric fields of an Environment's *healthCheck* (`ENV_DAEMON` extension, [§4.6.2](#462-environmentdaemonrestartpolicy)) | `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], and `Job.Name`, and, in a *stepEnvironments* entry, `Step.Name` and the names bound by the Step's `let` |
+| `<EnvironmentDaemonRestartPolicy>` *maxRestarts*, and the numeric fields of an Environment's *healthCheck* (`ENV_DAEMON` extension, [§4.6.2](#462-environmentdaemonrestartpolicy)) | `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], `Job.Name`, `Job.EnvNames` (`ENV_PARAMS`), and, in a *stepEnvironments* entry, `Step.Name` and the names bound by the Step's `let` |
 
 No other scope is available to these fields. In particular, `Task.*`, `Session.*`, `Env.File.*`, `Env.Port.*`
 (`ENV_DAEMON`), and another Environment's parameters are not available, and an Environment's *hostRequirements* and
