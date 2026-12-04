@@ -261,12 +261,6 @@ steps:
         parameters:
           Image: "example.com/render:5"
           Gpus: "all"
-    hostRequirements:
-      amounts:
-        # The Step's Sessions reserve the GPU; the detector declares no GPU amount of its own. A real Docker
-        # Environment would pass both containers the GPU the Session reserved, rather than "all".
-        - name: amount.worker.gpu
-          min: 1
     parameterSpace:
       taskParameterDefinitions:
         - name: Frame
@@ -284,8 +278,12 @@ steps:
 ```
 
 The queue's Docker Environment wraps the detector's actions with RFC 0009's `onWrapServiceRun` hooks and the render's
-with `onWrapTaskRun`. Each host runs two containers, and the scheduler gives each host's detector a `connectAddress`
-that the render's container reaches on that host.
+with `onWrapTaskRun`. A Docker Environment that derives a GPU amount from its `Gpus` parameter, as the sample in this
+repository does, adds one GPU to the combined host requirements of each side that sets it, and a host instance's amounts
+are reserved apart from the render Session's, so each host needs two GPUs. To share one GPU, the template gives `Gpus`
+to one side only and has the other reach the GPU some other way, which this specification does not provide. Each host
+runs two containers, and the scheduler gives each host's detector a `connectAddress` that the render's container reaches
+on that host.
 
 ### Execution order
 
@@ -526,7 +524,7 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
 
 1. **Placement.** A host instance starts on a host before any Task of the scope runs there, and a Task of the scope
    goes only to a host that also satisfies the Service's combined host requirements, with the Service Session's amounts
-   reserved apart from the Task Sessions', so a Service and a Step that share a GPU declare it on one side only. When
+   reserved apart from the Task Sessions', counting the amounts their Environments add on each side. When
    the Job is created, each Step's attribute requirements and those of every `WITH_CONSUMERS` Service whose scope
    includes it are checked together, so a Job whose combined attribute requirements contradict each other is rejected;
    amounts are not checked (§9.10).
@@ -598,8 +596,8 @@ its policy is on the `<Service>`. Being an Environment's action gives the daemon
 * **Its lifetime.** It is stopped, by `<Action>`'s `cancelation`, before its Environment's `onExit`, so `onExit` can
   clean up after it and collect its logs.
 * **Which Sessions run it.** RFC 0010 already decides which Sessions enter an Environment. A Step Environment gives
-  every Session of its Step a daemon, a `BY_DEFAULT` Job Environment every Session, and an `ON_REQUEST` one only the
-  Steps that ask for it.
+  every Session of its Step a daemon, unless its `enableIf` is false for the Step, a `BY_DEFAULT` Job Environment every
+  Session, and an `ON_REQUEST` one only the Steps that ask for it.
 * **Amortization.** A Session that runs many Tasks keeps one daemon, which is the reason `stepEnvironments` exist.
 * **Files and wrapping.** It gets its script's `let` and embedded files, and a wrapper can wrap it with one new pair of
   hooks, as RFC 0009 added the `onWrapService*` hooks.
@@ -681,8 +679,8 @@ The gate holds back only what could race the daemon: entering the next Environme
 daemon, the next Task, and a Service's `onEnter` and the launch of its `onRun`. Everything else, such as the probes of
 every daemon, the relaunches of earlier daemons, and the Session's exits, carries on, so one daemon's outage does not
 deadlock the Session. A later daemon's relaunch waits, using no restart, because it may depend on the earlier one,
-and relaunching it against a daemon that is down would use up its restarts for an outage that the earlier daemon's own
-restart policy may absorb.
+and relaunching it in a loop against a daemon that is down would use up its restarts for one outage. The wait uses no
+restart and the relaunch uses one, so the outage costs the later daemon at most the one failure it caused.
 
 ### A count of restarts per entry, with no rate window
 
@@ -734,7 +732,9 @@ wrapper and rejected on one whose Docker Environment wraps it. A default would h
 and no health check would be rejected on some queues for a field it never wrote. A required field does not remove the
 dependence on the queue, but it puts the choice in the template, where the author sees it, and How Jobs Are Run
 recommends `STDOUT` or `COMMAND` for a daemon that may be wrapped. The cost is two lines in a template that would have
-used the default.
+used the default, and more for a daemon with no port that prints nothing, such as a log shipper: it needs a `COMMAND`
+probe that checks its work, or, at the least, one that succeeds while the daemon runs. A probe type that checks nothing
+was not added, because a daemon that is never checked is the problem this RFC sets out to solve.
 
 ### A daemon in a Service Session
 
@@ -853,8 +853,10 @@ prefer a socket where the daemon supports one, and enable the daemon's own authe
 ### A form B daemon's endpoint
 
 A `WITH_CONSUMERS` Service's endpoint needs reaching only from its own host, so a scheduler should keep its ports from
-being reachable from other hosts where the wrapping allows it, for example by binding `127.0.0.1` when neither side runs
-in a network namespace of its own. RFC 0009's [Security Considerations](0009-service.md#security-considerations) apply
+being reachable from other hosts where the wrapping allows it, for example by binding `127.0.0.1` when it knows that
+neither side runs in a network namespace of its own. A scheduler that cannot tell gives a non-loopback address of the
+host, which the containers on it reach, at the cost of a port that other hosts may reach too unless a firewall stops
+them. RFC 0009's [Security Considerations](0009-service.md#security-considerations) apply
 otherwise: there is no authentication of clients and no isolation between Jobs, and `Service.*` values are not secrets.
 
 ### Logs
