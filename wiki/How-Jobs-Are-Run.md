@@ -303,13 +303,14 @@ newly chosen ports.
 
 A **Session** never waits for a daemon in order to exit. Once it begins to exit the daemon's **Environment**, for
 whatever reason, such as ending, failing, being canceled, moving to Tasks that need other **Environments** in its place,
-or, with the SERVICE extension, a **Service**'s scope completing when the daemon's **Environment** reads that
-**Service**, a
-daemon that is not **READY** is canceled at once, a pending relaunch is dropped, and an exit of the daemon is no longer
-a failure. A **Session** that exits only **Environments** entered after the daemon's, to enter others in their place,
-keeps the daemon running and supervised, and enters the others only once it is **READY**. In a **Service Session**, the
-**Service**'s own `onEnter` and `onRun` also wait for the daemon to be **READY**, but a relaunch of the daemon does not
-stop the **Service**'s health check, so the **Service** stays **READY** as long as its own probes pass.
+or, with the SERVICE extension, a **Service**'s scope completing when the daemon's **Environment** lists that
+**Service**, is a Step **Environment** of a Step that lists it, or was entered after such an **Environment**, a daemon
+that is not **READY** is canceled at once, a pending relaunch is dropped, and an exit of the daemon is no longer a
+failure. The `onExit` of an **Environment** entered after the daemon's may then run without the daemon, and should
+tolerate that. A **Session** that exits only **Environments** entered after the daemon's, to enter others in their
+place, keeps the daemon running and supervised, and enters the others only once it is **READY**. In a **Service
+Session**, the **Service**'s own `onEnter` and `onRun` also wait for the daemon to be **READY**, but a relaunch of the
+daemon does not stop the **Service**'s health check, so the **Service** stays **READY** as long as its own probes pass.
 
 An **Environment** has at most one daemon. A **Session** that enters several **Environments** with daemons runs each,
 makes each **READY** before it enters the next **Environment**, and stops them in the reverse order. A daemon's
@@ -453,8 +454,12 @@ A scheduler must satisfy the following constraints; how it satisfies them is its
    reaching it. Step 8 ends such a **Session** once the scheduler has decided that the **Service** will begin a new
    **Service Session**, and a **Session** inside an **Environment** that lists a **FAILED** **Service** ends as any
    **Session** does once step 4 has failed and canceled its Tasks.
-7. Before a **Service Session** ends: any running **Action** is canceled with its own cancelation method; `onExit` runs
-   if it is defined and any **Action** of the **Service** has run; then every **Environment** entered is exited in
+7. Before a **Service Session** ends: with ENV_DAEMON, when these steps begin, a **READY** daemon of an
+   **Environment** the **Service Session** entered keeps running, no longer probed or relaunched, until that
+   **Environment** is exited, and one that is not **READY** is canceled at once ([Daemons](#daemons)); every other
+   running **Action**, such as an **Environment**'s `onEnter`, the **Service**'s `onEnter` or `onRun`, or a probe of the
+   **Service**, is canceled with its own cancelation method; `onExit` runs if it is defined and any **Action** of the
+   **Service** has run; then every **Environment** entered is exited in
    reverse order, as at the end of any **Session**. Then the working directory is deleted and the host's allocated
    amounts and ports are released. A scheduler should not give a released port to a different **Service** of the same
    Job on the same host while a Task may still hold the old endpoint, since that Task would then reach the wrong

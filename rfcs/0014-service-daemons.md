@@ -444,9 +444,9 @@ in eleven items: when it is launched and with which environment variables, how �
 back until READY, what is a failure, the restart in place, and the re-entry with new port numbers that a daemon that was
 never READY allows, what FAILED does to the Session, how an exit of the daemon's own Environment, and only that, cancels
 the daemon without waiting for it, which `openjd_*` messages count, the actions that now run at the same time, several
-daemons in one Session, wrapping, and a daemon in a Service Session. It ends with the constraints checked at template
-validation, the wrapper check, which applies whatever the wrapper's document declares, and the rule that a wrapped
-daemon has no `TCP_CONNECT` probe.
+daemons in one Session, wrapping, and a daemon in a Service Session. It ends with its constraints, and
+[§4.6.3](../wiki/2023-09-Template-Schemas.md#463-wrapped-daemons) gives the wrapper check, which applies whatever the
+wrapper's document declares, and the rule that a wrapped daemon has no `TCP_CONNECT` probe.
 [§9.7.1](../wiki/2023-09-Template-Schemas.md#971-concurrency-of-onhealthcheck-with-onrun) now says that a daemon's
 actions also run beside others. The new [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section of How Jobs Are Run
 explains the same for template authors, with the order of actions in a Session, and the
@@ -522,7 +522,8 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
    goes only to a host that also satisfies the Service's combined host requirements, with the Service Session's amounts
    reserved apart from the Task Sessions', so a Service and a Step that share a GPU declare it on one side only. When
    the Job is created, each Step's attribute requirements and those of every `WITH_CONSUMERS` Service whose scope
-   includes it are checked together, so a Job whose Steps no host could run is rejected rather than never scheduled.
+   includes it are checked together, so a Job whose attribute requirements no host could satisfy is rejected; amounts
+   are not checked (§9.10).
 2. **Readiness.** Only the host's own Tasks, and the Environments that list the Service, or are Step Environments of a
    Step that lists it, in Sessions on that host, wait for its host instance.
 3. **Endpoint.** `connectAddress` need reach the service process only from the Sessions on its host, but from inside
@@ -656,17 +657,21 @@ OpenJD supports except older Windows releases, which is why ports are offered as
 
 A daemon holds back the rest of its Session until it is READY, so that nothing races it. Its exit must not wait for it,
 or a daemon that never becomes READY would hold a failed or canceled Session open, each readiness timeout counting as a
-new failure. Once a Session begins to exit the daemon's Environment, nothing in it will start that needs the daemon, so
-a daemon that is not READY is canceled at once, and its later events are not failures. The rule is about the daemon's
+new failure. Once a Session begins to exit the daemon's Environment, a daemon that is not READY is canceled at once,
+and its later events are not failures. The trade-off is that the `onExit` of an Environment entered after the daemon's
+may run without the daemon, if it was relaunching when the exit began, and must tolerate that. RFC 0009 makes the
+opposite choice for a Service, whose client Environments exit while it is still READY, because a Service is shared
+and its scope completing is a planned event; a daemon that is not READY when its Session ends may never become READY,
+and waiting for it would hold every such Session open. The rule is about the daemon's
 own Environment, not the Session as a whole: under RFC 0010, a Session can exit only the Environments entered after
 the daemon's and enter others in their place, and RFC 0009 has a Session exit the Environments that list a Service
 whose scope has completed, with those entered after them. Where the daemon's Environment is not among them, it stays
 entered, so the daemon stays supervised, and the Environments entered next wait for it as the first ones did. Where it
 is among them, its daemon is stopped as for any exit.
 
-The gate holds back only what could race the daemon: entering the next Environment, the next Task, and a Service's own
-actions. Everything else, such as the probes and relaunches of other daemons and the Session's exits, carries on, so one
-daemon's outage does not use up another's readiness timeout.
+The gate holds back only what could race the daemon: entering the next Environment and launching its daemon, the next
+Task, and a Service's `onEnter` and the launch of its `onRun`. Everything else, such as the probes and relaunches of
+other daemons and the Session's exits, carries on, so one daemon's outage does not use up another's readiness timeout.
 
 ### A daemon's policy is fixed for the Job
 

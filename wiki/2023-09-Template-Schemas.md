@@ -2464,8 +2464,7 @@ Where:
     `ENV_DAEMON` extension whether or not the document lists `SERVICE`, read as [Environment
     daemons](#46-environment-daemons-extension-env_daemon) item 2 says. Required on an Environment whose script
     defines `onDaemonRun`, and permitted only there: unlike a Service's, it has no default, so that a template states
-    how its daemon is probed (see [Environment daemons](#46-environment-daemons-extension-env_daemon), after its
-    constraints, on wrapped daemons). Constraints:
+    how its daemon is probed (see [Wrapped daemons](#463-wrapped-daemons)). Constraints:
     1. A `TCP_CONNECT` *healthCheck* needs a TCP port in *ports*; it probes every TCP port unless it names some.
     2. The constraints of [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck) items 2, 3, and 6 apply, with the
        Environment's *ports* in place of the Service's.
@@ -2792,7 +2791,7 @@ A wrapped daemon (`ENV_DAEMON` extension) binds its *ports* on the loopback inte
 runs it in. A wrap script that gives wrapped actions a network namespace of their own, such as a container without host
 networking, should run every wrapped action of a Session in the same one, as a wrapper that executes into one container
 does, so that the daemon's loopback ports reach the Tasks. A wrapped daemon must not have a `TCP_CONNECT` health check,
-whatever the wrapper does ([Environment daemons](#46-environment-daemons-extension-env_daemon), after its constraints),
+whatever the wrapper does ([Wrapped daemons](#463-wrapped-daemons)),
 since a probe from the Worker Host's own loopback interface does not reach a daemon in such a namespace, and the
 specification cannot tell which wrappers create one.
 
@@ -2913,11 +2912,13 @@ daemon's lifecycle for template authors. The rules are:
    *ports* as the Environment's. A daemon has no `bindAddress`: a `TCP_CONNECT` probe connects to `127.0.0.1` and the
    port's number from the Worker Host. The first successful probe makes the daemon READY. While the daemon is not READY,
    the runtime starts none of these: entering an Environment after this one, from allocating its *ports* and setting its
-   *variables* on, including the *onEnter* of another daemon's re-entry (item 4); a Task, or with `TASK_CHUNKING` a
-   Chunk; and, in a Service Session (item 11), the Service's *onEnter* or a launch of its *onRun*. Every other action
-   continues to run and start as it otherwise would, including this daemon's relaunch and re-entry (item 4), the probes
-   and relaunches of every other daemon of the Session, the probes of a Service, and the *onExit* of the Environments
-   the Session exits. An action already running when the daemon stops being READY continues (item 4).
+   *variables* on, including the *onEnter* of another daemon's re-entry (item 4); the first launch of the *onDaemonRun*
+   of an Environment entered after this one; a Task, or with `TASK_CHUNKING` a Chunk; and, in a Service Session (item
+   11), the Service's *onEnter* or a launch of its *onRun*. Every other action continues to run and start as it
+   otherwise would, including this daemon's relaunch and re-entry (item 4), the probes and relaunches of every other
+   daemon of the Session, the probes of a Service, and the *onExit* of the Environments the Session exits. An action
+   already running when the daemon stops being READY continues (item 4): a later Environment's *onEnter* that is
+   running completes, but its daemon is not launched until this one is READY again.
 3. **Failure.** A failure of the daemon is any of: *onDaemonRun* exits, with any exit status, other than because the
    runtime canceled it; it emits `openjd_fail`, which makes the runtime cancel it at once with its cancelation method;
    *readinessTimeoutSeconds* elapses before the instance is READY; the *timeout* of *onDaemonRun*, if it has one,
@@ -2941,11 +2942,11 @@ daemon's lifecycle for template authors. The rules are:
    numbers but the Environment itself, since nothing after it has started. The runtime should re-enter when the
    Environment declares *ports* and *onDaemonRun* exited without ever becoming READY, which may be a port conflict.
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
-   Session's running Task, *onEnter*, or Service action, which fails; an *onExit* or *onWrapEnvExit* that is running
-   runs to completion, and its Environment counts as exited. The Session then fails, exiting every Environment it
-   entered and has not exited, this one included, as after any failure, which stops the other daemons by item 6.
-   Restarts are counted for each time a Session enters the Environment, so a Session that exits it and enters it again,
-   other than by item 4's re-entry, begins with none used, and with newly allocated ports.
+   Session's running Task (or, with `TASK_CHUNKING`, Chunk), *onEnter*, or Service action, which fails; an *onExit* or
+   *onWrapEnvExit* that is running runs to completion, and its Environment counts as exited. The Session then fails,
+   exiting every Environment it entered and has not exited, this one included, as after any failure, which stops the
+   other daemons by item 6. Restarts are counted for each time a Session enters the Environment, so a Session that exits
+   it and enters it again, other than by item 4's re-entry, begins with none used, and with newly allocated ports.
 6. **Stop.** A Session begins to exit the Environment when it begins the exit sequence that ends with exiting this
    Environment, for whatever reason, other than item 4's re-entry. Examples are a Session that ends because its work is
    done, fails, or is canceled; one that exits this Environment to run Tasks that need others; and, with the `SERVICE`
@@ -2960,7 +2961,9 @@ daemon's lifecycle for template authors. The rules are:
    does not wait for it to become READY. The Session exits every Environment entered after this one, in reverse order,
    and then this one: it cancels *onDaemonRun* if it is still running, with its cancelation method, cancels an
    *onDaemonHealthCheck* in progress, waits for both to exit, and then runs the Environment's *onExit*. A daemon that is
-   not running, because it failed or was never launched, is not canceled.
+   not running, because it failed or was never launched, is not canceled. So the *onExit* of an Environment entered
+   after this one may run while the daemon is not running, because it was not READY when the exit began or failed
+   during it, and should tolerate that.
 7. **Messages.** The runtime watches the stdout of *onDaemonRun* for `openjd_fail` (item 3) and, when the
    *healthCheck* has type `STDOUT`, for `openjd_service_ready`, with the meaning [How Jobs Are
    Run](How-Jobs-Are-Run#stdoutstderr-messages) gives it for a Service's *onRun*. It ignores `openjd_progress`,
@@ -2989,7 +2992,7 @@ daemon's lifecycle for template authors. The rules are:
     wrapping environment's own daemon, and that of an Environment entered before it, is not wrapped. A wrapper that
     defines the daemon hooks must tolerate concurrent invocation of all of its hooks, since *onWrapDaemonRun* runs
     while *onWrapTaskRun*, *onWrapEnvEnter*, *onWrapEnvExit*, *onWrapDaemonHealthCheck*, and, in a Service Session,
-    the *onWrapService** hooks run, as
+    the `onWrapService*` hooks run, as
     [Concurrency of onHealthCheck with onRun](#971-concurrency-of-onhealthcheck-with-onrun) rule 6 says of a Service
     Session.
 11. **Service Sessions.** With the `SERVICE` extension, a Service Session that enters the Environment runs its daemon by
@@ -3016,26 +3019,8 @@ Constraints, each checked at template validation except where it says otherwise:
    [&lt;Environment&gt;](#4-environment) scope item 10 permits.
 7. The hooks *onWrapDaemonRun* and *onWrapDaemonHealthCheck* are defined together or not at all, and only with both
    `WRAP_ACTIONS` and `ENV_DAEMON` listed.
-8. The wrapper check and the rule on a wrapped daemon's `TCP_CONNECT` check hold, each checked at the stage the
-   paragraphs below give.
-
-The check that a wrapping environment defines the daemon hooks when a Session that enters it enters a daemon's
-Environment after it ([&lt;EnvironmentActions&gt;](#43-environmentactions) `WRAP_ACTIONS` constraint 6) applies whatever
-the wrapping environment's document declares, over the combined Job. A document that does not list `ENV_DAEMON` cannot
-define the hooks, so such a wrapper is rejected wherever a Session would enter a daemon's Environment after it, rather
-than leaving the daemon unwrapped. The error names the wrapping environment, its document, and the daemon's Environment.
-The wrapper's author fixes it by listing `ENV_DAEMON` and defining the hooks, and the author of the daemon's
-Environment, by having it entered before the wrapper, or, with `ENV_PARAMS`, by letting the Steps that enter the wrapper
-leave out the daemon's Environment. The check is made at template validation when both Environments are in the Job
-Template and the Sessions of some Step or Service are known then to enter both (see the bullets of
-[&lt;Environment&gt;](#4-environment) on what is known before the Job is created), and otherwise when the Job is
-created.
-
-A `TCP_CONNECT` *healthCheck* on an Environment whose daemon a wrapping environment wraps is an
-error, since the probe connects from the Worker Host and the wrapper may run the daemon where the host's loopback
-interface does not reach it ([Wrap hook template variables](#431-wrap-hook-template-variables)). It is reported at the
-same stage as the check above, naming both Environments. A daemon that a wrapper may wrap gives a `STDOUT` or `COMMAND`
-*healthCheck*; the `COMMAND` probe runs through *onWrapDaemonHealthCheck*, in the wrapper's context.
+8. The wrapper check and the rule on a wrapped daemon's `TCP_CONNECT` check of [Wrapped
+   daemons](#463-wrapped-daemons) hold, each checked at the stage that section gives.
 
 #### 4.6.1. `<EnvironmentDaemonPort>`
 
@@ -3085,6 +3070,26 @@ lets a Service give as format strings may be format strings on an Environment to
 
 A daemon's restart policy has no *completedTasks*: a daemon serves the Tasks of one Session, a relaunch keeps
 running Tasks running, and a Task that completed keeps its result whatever happens to the daemon after it.
+
+#### 4.6.3. Wrapped daemons
+
+The check that a wrapping environment defines the daemon hooks when a Session that enters it enters a daemon's
+Environment after it ([&lt;EnvironmentActions&gt;](#43-environmentactions) `WRAP_ACTIONS` constraint 6) applies whatever
+the wrapping environment's document declares, over the combined Job. A document that does not list `ENV_DAEMON` cannot
+define the hooks, so such a wrapper is rejected wherever a Session would enter a daemon's Environment after it, rather
+than leaving the daemon unwrapped. The error names the wrapping environment, its document, and the daemon's Environment.
+The wrapper's author fixes it by listing `ENV_DAEMON` and defining the hooks, and the author of the daemon's
+Environment, by having it entered before the wrapper, or, with `ENV_PARAMS`, by letting the Steps that enter the wrapper
+leave out the daemon's Environment. The check is made at template validation when both Environments are in the Job
+Template and the Sessions of some Step or Service are known then to enter both (see the bullets of
+[&lt;Environment&gt;](#4-environment) on what is known before the Job is created), and otherwise when the Job is
+created.
+
+A `TCP_CONNECT` *healthCheck* on an Environment whose daemon a wrapping environment wraps is an
+error, since the probe connects from the Worker Host and the wrapper may run the daemon where the host's loopback
+interface does not reach it ([Wrap hook template variables](#431-wrap-hook-template-variables)). It is reported at the
+same stage as the check above, naming both Environments. A daemon that a wrapper may wrap gives a `STDOUT` or `COMMAND`
+*healthCheck*; the `COMMAND` probe runs through *onWrapDaemonHealthCheck*, in the wrapper's context.
 
 ## 5. `<Action>`
 
@@ -4498,9 +4503,10 @@ Constraints:
    that Service. The error names both Services. It is reported at template validation when the dependency is known
    then, and otherwise when the Job is created, as the other checks that depend on which Environments a Service's
    Sessions enter are. A `WITH_CONSUMERS` Service may depend on a Service of either placement.
-2. Where either Service of constraint 1 is an attached Service of an Environment Template, or the `WITH_CONSUMERS`
-   Service is one that a Job Template's `externalServices` entry names, constraint 1 is checked over the combined Job,
-   when the Job is created.
+2. Where the two Services of constraint 1 are in different documents, or the `WITH_CONSUMERS` Service is one that a
+   Job Template's `externalServices` entry names, constraint 1 is checked over the combined Job, when the Job is
+   created. Two Services of one Environment Template are checked when that template is validated, where the dependency
+   is known then.
 3. A Service whose *placement* is `WITH_CONSUMERS` must not provide *port* in any of its *ports*, as a literal or a
    format string. This is checked at template validation. Its host
    instances share each host with the Sessions and Services of other Jobs, and a host instance cannot be relocated to
