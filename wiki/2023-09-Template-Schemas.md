@@ -2943,12 +2943,13 @@ daemon's lifecycle for template authors. The rules are:
    expires; or the instance becomes UNHEALTHY. None of these is a failure once the Session has begun to exit the
    Environment (item 6). A failure of the daemon that is relaunched in place (item 4) does not end the Session, as
    RFC 0009's relaunch of a Service's *onRun* within its Service Session does not.
-4. **Restart.** On a failure, the runtime cancels *onDaemonRun* if it is still running and waits for it to exit. If
-   the Environment's *restartPolicy* has restarts remaining, the runtime relaunches *onDaemonRun* in the same Session,
-   with the same `Env.Port.*` values and process environment, without running *onEnter* again, and probes the new
-   instance as in item 2. A Task or other action that is running continues, and item 2's gate holds again until the
-   daemon is READY. A relaunch never changes the result of a Task. After the daemon has been READY, a relaunch keeps
-   the port numbers, and a daemon that cannot bind one has failed again.
+4. **Restart.** On a failure, the runtime cancels *onDaemonRun* if it is still running and waits for it to exit. If the
+   Environment's *restartPolicy* has restarts remaining, the runtime relaunches *onDaemonRun* in the same Session, with
+   the same `Env.Port.*` values and process environment, without running *onEnter* again, and probes the new instance as
+   in item 2. A runtime may wait a short time before a relaunch; *readinessTimeoutSeconds* is measured from the launch,
+   so the wait does not count against it. A Task or other action that is running continues, and item 2's gate holds
+   again until the daemon is READY. A relaunch never changes the result of a Task. After the daemon has been READY, a
+   relaunch keeps the port numbers, and a daemon that cannot bind one has failed again.
 
    Before the daemon has first become READY after the Session entered the Environment, the runtime may instead exit the
    Environment and enter it again, running its *onExit* and then its *onEnter* and allocating new numbers for its
@@ -2971,17 +2972,20 @@ daemon's lifecycle for template authors. The rules are:
    extension, one that exits this Environment because a Service's scope has completed, or, with `COLOCATED_SERVICE`, its
    host instance ends early, and this Environment lists that Service, is a Step Environment of a Step that lists it, or
    was entered after such an Environment ([How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint
-   6). A Session that exits only Environments entered after this one, keeps this one, and enters others after it has not
-   begun to exit this one: its daemon stays supervised, and item 2's gate holds for the Environments the Session enters
-   next. From the moment a Session begins to exit the Environment, the daemon is not relaunched, a relaunch that is
-   pending is dropped, its readiness timeout and health probes no longer count, and none of item 3's events is a
-   failure. A daemon that is not READY at that moment is canceled at once, with its cancelation method, and the exit
-   does not wait for it to become READY. The Session exits every Environment entered after this one, in reverse order,
-   and then this one: it cancels *onDaemonRun* if it is still running, with its cancelation method, cancels an
-   *onDaemonHealthCheck* in progress, waits for both to exit, and then runs the Environment's *onExit*. A daemon that is
-   not running, because it failed or was never launched, is not canceled. So the *onExit* of an Environment entered
-   after this one may run while the daemon is not running, because it was not READY when the exit began or failed
-   during it, and should tolerate that.
+   6). A Service Session begins to exit every Environment it entered when it begins the steps of lifecycle constraint 7,
+   before the Service's own actions are canceled; a READY daemon then keeps running, without being probed or relaunched,
+   until its Environment is exited, and the Service's *onExit* runs to completion whatever the daemon does. A Session
+   that exits only Environments entered after this one, keeps this one, and enters others after it has not begun to exit
+   this one: its daemon stays supervised, and item 2's gate holds for the Environments the Session enters next. From the
+   moment a Session begins to exit the Environment, the daemon is not relaunched, a relaunch that is pending is dropped,
+   its readiness timeout and health probes no longer count, and none of item 3's events is a failure. A daemon that is
+   not READY at that moment is canceled at once, with its cancelation method, and the exit does not wait for it to
+   become READY. The Session exits every Environment entered after this one, in reverse order, and then this one: it
+   cancels *onDaemonRun* if it is still running, with its cancelation method, cancels an *onDaemonHealthCheck* in
+   progress, waits for both to exit, and then runs the Environment's *onExit*. A daemon that is not running, because it
+   failed or was never launched, is not canceled. So the *onExit* of an Environment entered after this one may run while
+   the daemon is not running, because it was not READY when the exit began or failed during it, and should tolerate
+   that.
 7. **Messages.** The runtime watches the stdout of *onDaemonRun* for `openjd_fail` (item 3) and, when the
    *healthCheck* has type `STDOUT`, for `openjd_service_ready`, with the meaning [How Jobs Are
    Run](How-Jobs-Are-Run#stdoutstderr-messages) gives it for a Service's *onRun*. It ignores `openjd_progress`,
@@ -3490,8 +3494,9 @@ may share a Session.
 #### 7.3.2. `ENV_PARAMS` Scope Summary
 
 With the `ENV_PARAMS` extension, these fields are resolved when the Job is created, and may reference only the values
-listed. The Job Parameters they reference are those defined in the top-level *parameterDefinitions* of the document that
-contains the field, with their merged values (see [§1.2.1](#121-merging-environment-template-parameter-definitions)).
+listed. The `ENV_DAEMON` row applies with or without `ENV_PARAMS`. The Job Parameters they reference are those defined
+in the top-level *parameterDefinitions* of the document that contains the field, with their merged values (see
+[§1.2.1](#121-merging-environment-template-parameter-definitions)).
 
 | Location | Can Reference |
 |----------|---------------|

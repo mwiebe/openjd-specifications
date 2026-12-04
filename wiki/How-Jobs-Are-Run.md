@@ -231,12 +231,12 @@ ENV_PARAMS extension, when the **Environment**'s `activation` and `enableIf` and
 it does (see [Environment Parameters](#environment-parameters)). As a Step **Environment**, as above, a daemon runs in
 every **Session** of its Step. The **Session** runs the **Environment**'s `onEnter`, launches `onDaemonRun`, and probes
 it with the **Environment**'s `healthCheck`. Nothing that could race the daemon starts until a probe succeeds and the
-daemon is **READY**: not the entry of a later **Environment** (its `onEnter`, or its `variables` and daemon when it has
-none), and not a Task. The daemon keeps running, and is probed for its health, while the **Session** runs its Tasks.
-When the **Session** exits the **Environment**, it first exits every **Environment** entered after it, then cancels
-`onDaemonRun` with its `cancelation` method, and then runs the **Environment**'s `onExit`, which can clean up or collect
-the daemon's logs. For a **Session** with a Job Environment `E`, a Step **Environment** `D` with a daemon, and Tasks
-`T1` and `T2`:
+daemon is **READY**: not the entry of a later **Environment**, from setting its `variables` on, nor the first launch of
+its daemon, and not a Task. The daemon keeps running, and is probed for its health, while the **Session** runs its
+Tasks. When the **Session** exits the **Environment**, it first exits every **Environment** entered after it, then
+cancels `onDaemonRun` with its `cancelation` method, and then runs the **Environment**'s `onExit`, which can clean up or
+collect the daemon's logs. For a **Session** with a Job Environment `E`, a Step **Environment** `D` with a daemon, and
+Tasks `T1` and `T2`:
 
 ```
 E.onEnter
@@ -280,13 +280,13 @@ stepEnvironments:
           args: ["--listen", "127.0.0.1:{{ Env.Port.main }}", "--upstream", "{{ Param.LicenseServer }}"]
 ```
 
-The `healthCheck` is required. A `TCP_CONNECT` probe of `main` would also work, but only where no container wrapper
-wraps the daemon: a Step **Environment** is entered after every attached **Environment**, so on a queue whose Docker
-**Environment** wraps the Step's **Sessions**, a `TCP_CONNECT` check is rejected, and `STDOUT` or `COMMAND` works on any
-queue. A port keeps its number for as long as the **Session** is inside the **Environment**, so a daemon that is
-relaunched binds the same number. The one exception is a daemon that fails before it has ever been **READY**, perhaps
-because another process took its port: the **Session** may then exit the **Environment** and enter it again with new
-numbers, which counts as one restart.
+The `healthCheck` is required. A `TCP_CONNECT` probe of `main` would also work, but only where no wrapping
+**Environment**, such as a Docker **Environment**, wraps the daemon: a Step **Environment** is entered after every
+attached **Environment**, so on a queue whose Docker **Environment** wraps the Step's **Sessions**, a `TCP_CONNECT`
+check is rejected, and `STDOUT` or `COMMAND` works on any queue. A port keeps its number for as long as the **Session**
+is inside the **Environment**, so a daemon that is relaunched binds the same number. The one exception is a daemon that
+fails before it has ever been **READY**, perhaps because another process took its port: the **Session** may then exit
+the **Environment** and enter it again with new numbers, which counts as one restart.
 
 When a daemon fails, the **Session** relaunches it in place, as many times as the **Environment**'s `restartPolicy`
 allows. A daemon fails when `onDaemonRun` exits before the **Session** stops it, prints `openjd_fail`, is not
