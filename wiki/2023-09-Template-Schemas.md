@@ -2536,10 +2536,10 @@ The format string scopes available to format strings within an Environment are:
 10. `Env.Port.<name>` — The number of the port `<name>` of this Environment's *ports*, an `int`. Available within this
     Environment's *variables*, its script's `let`, the *command* and *args* of its Actions, and its embedded files. Not
     available in an Action's *timeout* or *cancelation*, which with `FEATURE_BUNDLE_1` are resolved when the Job is
-    created, nor in the Environment's *hostRequirements* or *enableIf*. No other Environment, and no Step or Service,
-    can reference it.
-    An Environment passes a port to the Environments entered after it and to the Tasks through its *variables* (see
-    [Environment daemons](#46-environment-daemons-extension-env_daemon)). Available with the `ENV_DAEMON` extension.
+    created, nor in the Environment's *hostRequirements* or *enableIf*, nor in its *healthCheck* or *restartPolicy*. No
+    other Environment, and no Step or Service, can reference it. An Environment passes a port to the Environments
+    entered after it and to the Tasks through its *variables* (see [Environment
+    daemons](#46-environment-daemons-extension-env_daemon)). Available with the `ENV_DAEMON` extension.
 
 Templates must not reference `WrappedAction.*` outside the wrap hooks, `WrappedEnv.*` outside `onWrapEnvEnter`,
 `onWrapEnvExit`, and the `onWrapDaemon*` hooks, `WrappedStep.*` outside `onWrapTaskRun`, or `WrappedService.*` outside
@@ -2776,7 +2776,8 @@ with `timeout: "{{WrappedAction.Timeout}}"` exactly as RFC 0008's hooks do.
 For `onWrapDaemonRun` and `onWrapDaemonHealthCheck` (`ENV_DAEMON` extension), `WrappedAction.Environment`, and the
 session-defined part of the hook's own process environment, are those that [Environment
 daemons](#46-environment-daemons-extension-env_daemon) item 1 gives the daemon: the variables of the Environments
-entered up to and including the daemon's, fixed when the daemon is first launched and the same for every relaunch and
+entered up to and including the daemon's, fixed when the daemon is first launched after the Session enters the
+Environment, or re-enters it by item 4, and the same for every relaunch and
 probe, and none of an Environment entered after it.
 
 `WrappedAction.Environment` carries only session-defined variables: variables exported with `openjd_env` — including by
@@ -2921,13 +2922,14 @@ daemon's lifecycle for template authors. The rules are:
    port's number from the Worker Host. The first successful probe makes the daemon READY. While the daemon is not READY,
    the runtime starts none of these: entering an Environment after this one, from allocating its *ports* and setting its
    *variables* on, including the *onEnter* of another daemon's re-entry (item 4); a launch or relaunch of the
-   *onDaemonRun* of an Environment entered after this one, which stays pending, using no restart, until this daemon is
-   READY; a Task, or with `TASK_CHUNKING` a Chunk; and, in a Service Session (item 11), the Service's *onEnter* or a
-   launch of its *onRun*. Every other action continues to run and start as it otherwise would, including this daemon's
-   relaunch and re-entry (item 4), the relaunches of the daemons of Environments entered before this one, the probes of
-   every daemon of the Session, the probes of a Service, and the *onExit* of the Environments the Session exits. An
-   action already running when the daemon stops being READY continues (item 4): a later Environment's *onEnter* that is
-   running completes, but its daemon is not launched until this one is READY again.
+   *onDaemonRun* of an Environment entered after this one, which stays pending until this daemon is READY, the wait
+   using no restart and the relaunch one, as any relaunch does; a Task, or with `TASK_CHUNKING` a Chunk; and, in a
+   Service Session (item 11), the Service's *onEnter* or a launch of its *onRun*. Every other action continues to run
+   and start as it otherwise would, including this daemon's relaunch and re-entry (item 4), the relaunches of the
+   daemons of Environments entered before this one, the probes of every daemon of the Session, the probes of a Service,
+   and the *onExit* of the Environments the Session exits. An action already running when the daemon stops being READY
+   continues (item 4): a later Environment's *onEnter* that is running completes, but its daemon is not launched until
+   this one is READY again.
 3. **Failure.** A failure of the daemon is any of: *onDaemonRun* exits, with any exit status, other than because the
    runtime canceled it; it emits `openjd_fail`, which makes the runtime cancel it at once with its cancelation method;
    *readinessTimeoutSeconds* elapses before the instance is READY; the *timeout* of *onDaemonRun*, if it has one,
@@ -3094,14 +3096,14 @@ running Tasks running, and a Task that completed keeps its result whatever happe
 The check that a wrapping environment defines the daemon hooks when a Session that enters it enters a daemon's
 Environment after it ([&lt;EnvironmentActions&gt;](#43-environmentactions) `WRAP_ACTIONS` constraint 6) applies whatever
 the wrapping environment's document declares, over the combined Job. A document that does not list `ENV_DAEMON` cannot
-define the hooks, so such a wrapper is rejected wherever a Session would enter a daemon's Environment after it, rather
-than leaving the daemon unwrapped. The error names the wrapping environment, its document, and the daemon's Environment.
-The wrapper's author fixes it by listing `ENV_DAEMON` and defining the hooks, and the author of the daemon's
-Environment, by having it entered before the wrapper, or, with `ENV_PARAMS`, by letting the Steps that enter the wrapper
-leave out the daemon's Environment. The check is made at template validation when both Environments are in the Job
-Template and the Sessions of some Step or Service are known then to enter both (see the bullets of
-[&lt;Environment&gt;](#4-environment) on what is known before the Job is created), and otherwise when the Job is
-created.
+define the hooks, so such a wrapper is rejected wherever a Session of a Step, or of a Service with a non-empty scope,
+would enter a daemon's Environment after it, rather than leaving the daemon unwrapped. The error names the wrapping
+environment, its document, and the daemon's Environment. The wrapper's author fixes it by listing `ENV_DAEMON` and
+defining the hooks, and the author of the daemon's Environment, by having it entered before the wrapper, or, with
+`ENV_PARAMS`, by letting the Steps that enter the wrapper leave out the daemon's Environment. The check is made at
+template validation when both Environments are in the Job Template and the Sessions of some Step or Service are known
+then to enter both (see the bullets of [&lt;Environment&gt;](#4-environment) on what is known before the Job is
+created), and otherwise when the Job is created.
 
 A `TCP_CONNECT` *healthCheck* on an Environment whose daemon a wrapping environment wraps is an
 error, since the probe connects from the Worker Host and the wrapper may run the daemon where the host's loopback
@@ -3452,7 +3454,7 @@ specification for the extended grammar, type system, and evaluation semantics.
 |`Env.File.<name>`|The filesystem location to which the Environment Attachment with key `<name>` has been written.|Available within the Environment Script Actions and Embedded Files.|
 |`Env.Param.<ParamName>`|The value of the Environment parameter `<ParamName>` with which the Session entered the Environment, which is the effective value for every Step whose Tasks the Session runs or, in a Service Session (`SERVICE` extension), the Service's effective value (see [§3.2.2](#322-effective-environment-parameter-values)). Read as `Param.<ParamName>` reads a Job Parameter of its type, with the same types and path mapping. Requires the `ENV_PARAMS` extension.|Available within the Environment that declares the parameter: its `variables`, its `hostRequirements` and `enableIf` (types other than PATH and LIST[PATH]), and its Script's `let`, the `command` and `args` of its Actions, and its Embedded Files. Not available in an Action's `timeout` or `cancelation`, which with `FEATURE_BUNDLE_1` are resolved when the Job is created, in any other Environment, in a Step, or in a Service.|
 |`Env.RawParam.<ParamName>`|The same value, read as `RawParam.<ParamName>` reads a Job Parameter of its type. Requires the `ENV_PARAMS` extension.|As for `Env.Param.<ParamName>`.|
-|`Env.Port.<name>`|The number that the runtime allocated on the Worker Host's loopback interface for port `<name>` of the Environment's daemon, in the space of that port's `protocol` (see [Environment daemons](#46-environment-daemons-extension-env_daemon)). This is an `int` type. Requires the `ENV_DAEMON` extension.|Available within the Environment that declares the port: its `variables`, its Script's `let`, the `command` and `args` of its Actions, and its Embedded Files. Not available in an Action's `timeout` or `cancelation`, in the Environment's `hostRequirements` or `enableIf`, in any other Environment, in a Step, or in a Service.|
+|`Env.Port.<name>`|The number that the runtime allocated on the Worker Host's loopback interface for port `<name>` of the Environment's daemon, in the space of that port's `protocol` (see [Environment daemons](#46-environment-daemons-extension-env_daemon)). This is an `int` type. Requires the `ENV_DAEMON` extension.|Available within the Environment that declares the port: its `variables`, its Script's `let`, the `command` and `args` of its Actions, and its Embedded Files. Not available in an Action's `timeout` or `cancelation`, in the Environment's `hostRequirements`, `enableIf`, `healthCheck`, or `restartPolicy`, in any other Environment, in a Step, or in a Service.|
 |`Service.File.<name>`|The filesystem location to which the Service Embedded File with key `<name>` has been written. Requires the `SERVICE` extension.|Available within the Service Script Actions and Embedded Files of the declaring Service.|
 |`Service.<name>.<port>.port`|The port number allocated (or requested) for port `<port>` of Service `<name>`, in the space of that port's `protocol`. The same number is used for binding and for connecting. This is an `int` type. Requires the `SERVICE` extension.|Available within the declaring Service, and within every Service, Step (its Script and its Step Environments), and Job Environment whose `dependencies` list `service: <name>`, and within an Environment Template's `environment` that lists it. A Service a Job Template requires follows the same rule, minus the declaring Service. See [&lt;Service&gt;](#9-service-extension-service) for the scoping rules.|
 |`Service.<name>.<port>.bindAddress`|The interface address that the service process must bind to so that every host that must reach the Service (see [How Jobs Are Run](How-Jobs-Are-Run#services)) can reach it: a hostname, an IPv4 literal, or an unbracketed IPv6 literal. This is a `string` type. Requires the `SERVICE` extension.|Available within the declaring Service only; never for a required external Service.|

@@ -229,14 +229,14 @@ stepEnvironments:
 A **Session** enters an **Environment** with a daemon as it enters any other: in the Job's order, and, with the
 ENV_PARAMS extension, when the **Environment**'s `activation` and `enableIf` and the Step's `environment:` entries say
 it does (see [Environment Parameters](#environment-parameters)). As a Step **Environment**, as above, a daemon runs in
-every **Session** of its Step. The **Session** runs the **Environment**'s `onEnter`, launches `onDaemonRun`, and probes
-it with the **Environment**'s `healthCheck`. Nothing that could race the daemon starts until a probe succeeds and the
-daemon is **READY**: not the entry of a later **Environment**, from allocating its ports and setting its `variables` on,
-nor a launch or relaunch of its daemon, and not a Task. The daemon keeps running, and is probed for its health, while
-the **Session** runs its Tasks. When the **Session** exits the **Environment**, it first exits every **Environment**
-entered after it, then cancels `onDaemonRun` with its `cancelation` method, and then runs the **Environment**'s
-`onExit`, which can clean up or collect the daemon's logs. For a **Session** with a Job Environment `E`, a Step
-**Environment** `D` with a daemon, and Tasks `T1` and `T2`:
+every **Session** of its Step, unless its `enableIf` is false for the Step. The **Session** runs the **Environment**'s
+`onEnter`, launches `onDaemonRun`, and probes it with the **Environment**'s `healthCheck`. Nothing that could race the
+daemon starts until a probe succeeds and the daemon is **READY**: not the entry of a later **Environment**, from
+allocating its ports and setting its `variables` on, nor a launch or relaunch of its daemon, and not a Task. The daemon
+keeps running, and is probed for its health, while the **Session** runs its Tasks. When the **Session** exits the
+**Environment**, it first exits every **Environment** entered after it, then cancels `onDaemonRun` with its
+`cancelation` method, and then runs the **Environment**'s `onExit`, which can clean up or collect the daemon's logs. For
+a **Session** with a Job Environment `E`, a Step **Environment** `D` with a daemon, and Tasks `T1` and `T2`:
 
 ```
 E.onEnter
@@ -255,10 +255,13 @@ extension defines for a **Service** (see [Service lifecycle](#service-lifecycle)
 listing SERVICE ([Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon)): a
 `TCP_CONNECT` probe of the daemon's ports, a `COMMAND` probe that runs the **Environment**'s `onDaemonHealthCheck`, or
 a `STDOUT` probe that waits for the daemon to print `openjd_service_ready`. Every daemon gives a health check;
-one that declares no TCP port gives a `COMMAND` or `STDOUT` check, since there is nothing to connect to.
+one that declares no TCP port gives a `COMMAND` or `STDOUT` check, since there is nothing to connect to. A daemon that
+has neither a port nor anything to print, such as a log shipper, gives a `COMMAND` check whose `onDaemonHealthCheck`
+checks that it is doing its work, for example that its output file has grown.
 
 A daemon that speaks only TCP or UDP declares named `ports`. The runtime chooses a free number on the Worker Host's
-loopback interface `127.0.0.1` for each, before the **Environment** is entered, and the **Environment** reads it as
+loopback interface `127.0.0.1` for each when the **Session** enters the **Environment**, before its `variables` are
+set, and the **Environment** reads it as
 `{{ Env.Port.<name> }}`. Only the **Environment** that declares a port can read it. As with everything else an
 **Environment** provides, it passes the number to the **Environments** entered after it and to the Tasks through its
 `variables`:
@@ -664,8 +667,10 @@ scope's Tasks, and with these differences:
 1. **Placement.** The scheduler starts a host instance on a Worker Host before it runs there any Task of a Step in the
    **Service**'s scope, and runs its **Service Session** on that host only. It places such a Task only on a Worker Host
    that satisfies the **Service**'s combined host requirements as well as the Task's own **Session**'s, and it reserves
-   the **Service Session**'s amounts on that host apart from those of the **Sessions** that run Tasks. A **Service**
-   and a Step that are to share one GPU declare the GPU amount on one side only.
+   the **Service Session**'s amounts on that host apart from those of the **Sessions** that run Tasks, including the
+   amounts that the **Environments** of each side add. A **Service** and a Step that are to share one GPU declare its
+   amount on one side only, which they cannot do through an **Environment** that adds the amount for both, such as a
+   Docker **Environment** that derives it from its `Gpus` parameter.
    A `WITH_CONSUMERS` **Service**'s ports have no fixed number ([Template
    Schemas §9.10](2023-09-Template-Schemas#910-serviceplacement-extension-colocated_service) constraint 3).
 2. **Readiness.** A Task of a Step in the scope runs on a host only once the host instance there is **READY**, and an
@@ -674,8 +679,9 @@ scope's Tasks, and with these differences:
 3. **Endpoint.** In a **Session** on a host, `Service.<name>.<port>.*` are the values of the host instance on that host.
    `connectAddress` and `port` need reach the service process only from the **Sessions** on that host, but from inside
    the wrapping **Environments** they run in, such as a container. A loopback `connectAddress` does that only when
-   neither the **Service** nor its consumers run in a network namespace of their own; otherwise the scheduler gives an
-   address of the host that both reach, and should keep the port from being reachable from other hosts where it can.
+   neither the **Service** nor its consumers run in a network namespace of their own; otherwise, or where the scheduler
+   cannot tell, it gives an address of the host that both reach, and should keep the port from being reachable from
+   other hosts where it can.
 4. **Ending early.** A host instance's **Service Session** ends when the scope completes, or earlier, when the scheduler
    will run no further Task of the scope on that host, on the conditions that lifecycle constraint 9 sets for a
    suspension: the **Service**'s `completedTasks` is `KEEP`, and no **Service** that depends on it has a **Service
