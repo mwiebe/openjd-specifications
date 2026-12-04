@@ -2912,12 +2912,13 @@ daemon's lifecycle for template authors. The rules are:
    *ports* as the Environment's. A daemon has no `bindAddress`: a `TCP_CONNECT` probe connects to `127.0.0.1` and the
    port's number from the Worker Host. The first successful probe makes the daemon READY. While the daemon is not READY,
    the runtime starts none of these: entering an Environment after this one, from allocating its *ports* and setting its
-   *variables* on, including the *onEnter* of another daemon's re-entry (item 4); the first launch of the *onDaemonRun*
-   of an Environment entered after this one; a Task, or with `TASK_CHUNKING` a Chunk; and, in a Service Session (item
-   11), the Service's *onEnter* or a launch of its *onRun*. Every other action continues to run and start as it
-   otherwise would, including this daemon's relaunch and re-entry (item 4), the probes and relaunches of every other
-   daemon of the Session, the probes of a Service, and the *onExit* of the Environments the Session exits. An action
-   already running when the daemon stops being READY continues (item 4): a later Environment's *onEnter* that is
+   *variables* on, including the *onEnter* of another daemon's re-entry (item 4); a launch or relaunch of the
+   *onDaemonRun* of an Environment entered after this one, which stays pending, using no restart, until this daemon is
+   READY; a Task, or with `TASK_CHUNKING` a Chunk; and, in a Service Session (item 11), the Service's *onEnter* or a
+   launch of its *onRun*. Every other action continues to run and start as it otherwise would, including this daemon's
+   relaunch and re-entry (item 4), the relaunches of the daemons of Environments entered before this one, the probes of
+   every daemon of the Session, the probes of a Service, and the *onExit* of the Environments the Session exits. An
+   action already running when the daemon stops being READY continues (item 4): a later Environment's *onEnter* that is
    running completes, but its daemon is not launched until this one is READY again.
 3. **Failure.** A failure of the daemon is any of: *onDaemonRun* exits, with any exit status, other than because the
    runtime canceled it; it emits `openjd_fail`, which makes the runtime cancel it at once with its cancelation method;
@@ -2955,14 +2956,14 @@ daemon's lifecycle for template authors. The rules are:
    host instance ends early, and this Environment lists that Service, is a Step Environment of a Step that lists it, or
    was entered after such an Environment ([How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint
    6). A Service Session begins to exit every Environment it entered when it begins the steps of lifecycle constraint 7,
-   before the Service's own actions are canceled; a READY daemon then keeps running, without being probed or relaunched,
+   before the Service's own actions are canceled; a READY daemon then keeps running, no longer probed or relaunched,
    until its Environment is exited, and the Service's *onExit* runs to completion whatever the daemon does. A Session
    that exits only Environments entered after this one, keeps this one, and enters others after it has not begun to exit
    this one: its daemon stays supervised, and item 2's gate holds for the Environments the Session enters next. From the
    moment a Session begins to exit the Environment, the daemon is not relaunched, a relaunch that is pending is dropped,
-   its readiness timeout and health probes no longer count, and none of item 3's events is a failure. A daemon that is
-   not READY at that moment is canceled at once, with its cancelation method, and the exit does not wait for it to
-   become READY. The Session exits every Environment entered after this one, in reverse order, and then this one: it
+   it is no longer probed, its readiness timeout no longer counts, and none of item 3's events is a failure. A daemon
+   that is not READY at that moment is canceled at once, with its cancelation method, and the exit does not wait for it
+   to become READY. The Session exits every Environment entered after this one, in reverse order, and then this one: it
    cancels *onDaemonRun* if it is still running, with its cancelation method, cancels an *onDaemonHealthCheck* in
    progress, waits for both to exit, and then runs the Environment's *onExit*. A daemon that is not running, because it
    failed or was never launched, is not canceled. So the *onExit* of an Environment entered after this one may run while
@@ -3064,8 +3065,10 @@ Where:
 1. *maxRestarts* — The maximum number of times the runtime relaunches the daemon after a failure, each time a Session
    enters the Environment. The initial launch is not a restart, so the default of 0 means the daemon is launched once.
    Must be 0 or greater. When given as a format string, it is resolved when the Job is created and may reference
-   `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], and `Job.Name`, which are the same for every
-   Session that enters the Environment. When it is a single whole-field expression its target type is `int?`, a
+   `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], and `Job.Name`, and, in a Step Environment,
+   `Step.Name` and the names bound by its Step's `let`, as the Step's *stepEnvironments* may
+   ([§3.6.2](#362-let-binding-scope-summary)). Each of these is fixed when the Job is created, for the Job or for the
+   Step. When it is a single whole-field expression its target type is `int?`, a
    `null` result being treated as if the field were not provided.
 
 The numeric fields of an Environment's *healthCheck* that [Numeric `@fmtstring` fields](#951-numeric-fmtstring-fields)
@@ -3475,7 +3478,7 @@ in the top-level *parameterDefinitions* of the document that contains the field,
 | `<Environment>` *hostRequirements*, and the *enableIf* of a *jobEnvironments* entry or of an Environment Template's *environment* | `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], `Job.Name`, `Job.EnvNames`, and this Environment's own `Env.RawParam.*` of any type and `Env.Param.*` other than PATH and LIST[PATH] |
 | `<Environment>` *enableIf* of a *stepEnvironments* entry | `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], `Job.Name`, `Job.EnvNames`, `Step.Name`, and the names bound by the Step's `let` |
 | `<EnvironmentParameterDefinition>` *default* | `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], and `Job.Name` |
-| `<EnvironmentDaemonRestartPolicy>` *maxRestarts*, and the numeric fields of an Environment's *healthCheck* (`ENV_DAEMON` extension, [§4.6.2](#462-environmentdaemonrestartpolicy)) | `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], and `Job.Name` |
+| `<EnvironmentDaemonRestartPolicy>` *maxRestarts*, and the numeric fields of an Environment's *healthCheck* (`ENV_DAEMON` extension, [§4.6.2](#462-environmentdaemonrestartpolicy)) | `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], and `Job.Name`, and, in a *stepEnvironments* entry, `Step.Name` and the names bound by the Step's `let` |
 
 No other scope is available to these fields. In particular, `Task.*`, `Session.*`, `Env.File.*`, `Env.Port.*`
 (`ENV_DAEMON`), and another Environment's parameters are not available, and an Environment's *hostRequirements* and
@@ -4494,7 +4497,8 @@ Step's Sessions and each Service's host instance, and are not combined.
 
 [&lt;ServiceRestartPolicy&gt;](#95-servicerestartpolicy) bounds how often `RERUN` returns a Task by the Service's
 *maxRestarts*. In that bound, a restart of a `WITH_CONSUMERS` Service counts for a Task only when it is a restart of
-the host instance on a host where the Task completed, and each loss of such a host, which uses no restart ([How Jobs
+the host instance on a host where the Task completed or was running, so a Task can be returned up to *maxRestarts*
+times for each host it ran on, and each loss of such a host, which uses no restart ([How Jobs
 Are Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 7), adds one return. Repeated host losses can
 therefore return a Task without limit, as repeated losses of the hosts that run Tasks already can. Amounts are not
 checked against any host when the Job is created: a Job whose Step's amounts and a `WITH_CONSUMERS` Service's together

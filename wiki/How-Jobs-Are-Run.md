@@ -231,12 +231,12 @@ ENV_PARAMS extension, when the **Environment**'s `activation` and `enableIf` and
 it does (see [Environment Parameters](#environment-parameters)). As a Step **Environment**, as above, a daemon runs in
 every **Session** of its Step. The **Session** runs the **Environment**'s `onEnter`, launches `onDaemonRun`, and probes
 it with the **Environment**'s `healthCheck`. Nothing that could race the daemon starts until a probe succeeds and the
-daemon is **READY**: not the entry of a later **Environment**, from setting its `variables` on, nor the first launch of
-its daemon, and not a Task. The daemon keeps running, and is probed for its health, while the **Session** runs its
-Tasks. When the **Session** exits the **Environment**, it first exits every **Environment** entered after it, then
-cancels `onDaemonRun` with its `cancelation` method, and then runs the **Environment**'s `onExit`, which can clean up or
-collect the daemon's logs. For a **Session** with a Job Environment `E`, a Step **Environment** `D` with a daemon, and
-Tasks `T1` and `T2`:
+daemon is **READY**: not the entry of a later **Environment**, from allocating its ports and setting its `variables` on,
+nor a launch or relaunch of its daemon, and not a Task. The daemon keeps running, and is probed for its health, while
+the **Session** runs its Tasks. When the **Session** exits the **Environment**, it first exits every **Environment**
+entered after it, then cancels `onDaemonRun` with its `cancelation` method, and then runs the **Environment**'s
+`onExit`, which can clean up or collect the daemon's logs. For a **Session** with a Job Environment `E`, a Step
+**Environment** `D` with a daemon, and Tasks `T1` and `T2`:
 
 ```
 E.onEnter
@@ -289,28 +289,30 @@ fails before it has ever been **READY**, perhaps because another process took it
 the **Environment** and enter it again with new numbers, which counts as one restart.
 
 When a daemon fails, the **Session** relaunches it in place, as many times as the **Environment**'s `restartPolicy`
-allows. A daemon fails when `onDaemonRun` exits before the **Session** stops it, prints `openjd_fail`, is not
-**READY** within `readinessTimeoutSeconds`, runs past its `timeout`, or fails its health check `failureThreshold`
-times in a row after **READY**. The relaunch keeps the ports and the environment variables, and does not run `onEnter`
-again. A Task that is running when the daemon fails keeps running; if it needed the daemon it fails on its own, and is
-retried like any failed Task. No further Task starts until the relaunched daemon is **READY**. When no restarts
-remain, the **Environment** has failed: the running Task, if any, is canceled and fails, and the **Session** fails as
-it does when an `onEnter` fails, exiting every **Environment** it entered, so the **Environment**'s `onExit` still runs.
-The render management system then handles the **Session**'s Tasks as for any failed **Session**. A Task that completed
-keeps its result: a daemon serves only the Tasks of its own **Session**, and its relaunch changes nothing that a
-completed Task produced. Each time a **Session** enters the **Environment**, it starts with all of its restarts and with
-newly chosen ports.
+allows. A daemon fails when `onDaemonRun` exits before the **Session** stops it, prints `openjd_fail`, is not **READY**
+within `readinessTimeoutSeconds`, runs past its `timeout`, or fails its health check `failureThreshold` times in a row
+after **READY**. The relaunch keeps the ports and the environment variables, and does not run `onEnter` again. A Task
+that is running when the daemon fails keeps running; if it needed the daemon it fails on its own, and is retried like
+any failed Task, and its failure ends the **Session**, and the daemon with it, as any Task failure does. So the relaunch
+helps the Tasks that do not touch the daemon during the outage, and the ones that start after it. No further Task starts
+until the relaunched daemon is **READY**. When no restarts remain, the **Environment** has failed: the running Task, if
+any, is canceled and fails, and the **Session** fails as it does when an `onEnter` fails, exiting every **Environment**
+it entered, so the **Environment**'s `onExit` still runs. The render management system then handles the **Session**'s
+Tasks as for any failed **Session**. A Task that completed keeps its result: a daemon serves only the Tasks of its own
+**Session**, and its relaunch changes nothing that a completed Task produced. Each time a **Session** enters the
+**Environment**, it starts with all of its restarts and with newly chosen ports.
 
-A **Session** never waits for a daemon in order to exit. Once it begins to exit the daemon's **Environment**, for
-whatever reason, such as ending, failing, being canceled, moving to Tasks that need other **Environments** in its place,
-or, with the SERVICE extension, a **Service**'s scope completing when the daemon's **Environment** lists that
-**Service**, is a Step **Environment** of a Step that lists it, or was entered after such an **Environment**, a daemon
-that is not **READY** is canceled at once, a pending relaunch is dropped, and an exit of the daemon is no longer a
-failure. The `onExit` of an **Environment** entered after the daemon's may then run without the daemon, and should
-tolerate that. A **Session** that exits only **Environments** entered after the daemon's, to enter others in their
-place, keeps the daemon running and supervised, and enters the others only once it is **READY**. In a **Service
-Session**, the **Service**'s own `onEnter` and `onRun` also wait for the daemon to be **READY**, but a relaunch of the
-daemon does not stop the **Service**'s health check, so the **Service** stays **READY** as long as its own probes pass.
+A **Session** never waits for a daemon to become **READY** in order to exit. Once it begins to exit the daemon's
+**Environment**, for whatever reason, such as ending, failing, being canceled, moving to Tasks that need other
+**Environments** in its place, or, with the SERVICE extension, a **Service**'s scope completing when the daemon's
+**Environment** lists that **Service**, is a Step **Environment** of a Step that lists it, or was entered after such an
+**Environment**, a daemon that is not **READY** is canceled at once, a pending relaunch is dropped, and an exit of the
+daemon is no longer a failure. The `onExit` of an **Environment** entered after the daemon's may then run without the
+daemon, and should tolerate that. A **Session** that exits only **Environments** entered after the daemon's, to enter
+others in their place, keeps the daemon running and supervised, and enters the others only once it is **READY**. In a
+**Service Session**, the **Service**'s own `onEnter` and `onRun` also wait for the daemon to be **READY**, but a
+relaunch of the daemon does not stop the **Service**'s health check, so the **Service** stays **READY** as long as its
+own probes pass.
 
 An **Environment** has at most one daemon. A **Session** that enters several **Environments** with daemons runs each,
 makes each **READY** before it enters the next **Environment**, and stops them in the reverse order. A daemon's
@@ -345,7 +347,8 @@ scheduler allocates a concrete address and port on the **Service**'s host and ma
 lists it in its `dependencies` through the `Service.*` format-string scope, so that a Task on any Worker Host knows
 where to connect.
 
-Unlike an **Environment**, a **Service** is not tied to the host that runs Tasks. It runs in a **Session** of its own,
+Unlike an **Environment**, a **Service** is not tied to the host that runs Tasks, unless COLOCATED_SERVICE's
+`placement: WITH_CONSUMERS` ties it there. It runs in a **Session** of its own,
 the **Service Session**, on a **Service host** chosen by the scheduler subject to the **Service**'s host requirements,
 combined with those of the **Environments** it enters (see [Template Schemas
 §9](2023-09-Template-Schemas#9-service-extension-service) item 5), and it is started before any Task that uses it runs.
@@ -368,8 +371,9 @@ extension, a wrapping **Environment** that a **Service Session** enters wraps th
 `onWrapServiceExit` hooks, exactly as `onWrapTaskRun` wraps a Task's `onRun`, and wraps the inner **Environments** of
 the **Service Session** with `onWrapEnvEnter` and `onWrapEnvExit` as in any **Session**. Placement is up to the
 scheduler: a distributed render manager might dedicate a host to a **Service**, while a single-host runner starts it
-alongside the Tasks on loopback. Whatever the placement, `connectAddress` and `port`, over the port's `protocol`, must
-reach the service process from every host in the scope, and from the host of every **Service** that lists it in its
+alongside the Tasks on loopback. Wherever the scheduler places it, and except with `placement: WITH_CONSUMERS` (see
+[Services placed with their consumers](#services-placed-with-their-consumers)), `connectAddress` and `port`, over the
+port's `protocol`, must reach the service process from every host in the scope, and from the host of every **Service** that lists it in its
 `dependencies` or whose **Sessions** enter an **Environment** that lists it. A **Service Session** is a **Session** in
 every other respect too: it has its own working directory, and it receives [Path Mapping Rules](#path-mapping) for the
 **Service host** the same way a **Session** running Tasks does, so `PATH` Job Parameters in a **Service**'s actions are
