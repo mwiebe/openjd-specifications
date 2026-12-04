@@ -303,7 +303,8 @@ any, is canceled and fails, and the **Session** fails as it does when an `onEnte
 it entered, so the **Environment**'s `onExit` still runs. The render management system then handles the **Session**'s
 Tasks as for any failed **Session**. A Task that completed keeps its result: a daemon serves only the Tasks of its own
 **Session**, and its relaunch changes nothing that a completed Task produced. Each time a **Session** enters the
-**Environment**, it starts with all of its restarts and with newly chosen ports.
+**Environment**, other than by the re-entry after a daemon that was never **READY**, it starts with all of its restarts
+and with newly chosen ports.
 
 A **Session** never waits for a daemon to become **READY** in order to exit. Once it begins to exit the daemon's
 **Environment**, for whatever reason, such as ending, failing, being canceled, moving to Tasks that need other
@@ -805,7 +806,7 @@ messages to convey information about the **Action** to the render management sys
 * `openjd_unset_env: <var>` where `<var>` is the string name of an environment variable. This can only be emitted by the
   **Action** for entering an **Environment** (or, with the SERVICE extension, a **Service**'s `onEnter`). This unsets the
   given environment variable for all subsequent **Action**s in the **Session** until the **Environment** that emitted it
-  is exited, or for the **Service**'s own subsequent **Action**s.
+  is exited, except the actions of a daemon entered before it, or for the **Service**'s own subsequent **Action**s.
 * `openjd_service_ready: <message>` where `<message>` is any string. Requires the SERVICE or ENV_DAEMON extension. This
   is interpreted only when emitted by a **Service**'s `onRun` **Action** or, with ENV_DAEMON, an **Environment**'s
   `onDaemonRun`, whose health check type is `STDOUT`. Before the instance is **READY** it indicates that the service is
