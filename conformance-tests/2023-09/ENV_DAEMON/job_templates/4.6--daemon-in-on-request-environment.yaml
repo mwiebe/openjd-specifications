@@ -1,0 +1,33 @@
+# Section 4.6 (RFC 0014) with ENV_PARAMS: an ON_REQUEST Job Environment with a daemon
+# runs only in the Sessions of the Steps that request it.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_DAEMON
+- ENV_PARAMS
+- EXPR
+name: TestJob
+jobEnvironments:
+- name: Daemon
+  activation: ON_REQUEST
+  healthCheck:
+    type: STDOUT
+  script:
+    actions:
+      onDaemonRun:
+        command: python
+        args: ["-c", "print('openjd_service_ready: up')"]
+steps:
+- name: UsesDaemon
+  dependencies:
+  - environment: Daemon
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]
+- name: NoDaemon
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]

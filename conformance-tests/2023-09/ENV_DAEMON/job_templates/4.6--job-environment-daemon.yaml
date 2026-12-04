@@ -1,0 +1,23 @@
+# Section 4.6 (RFC 0014): a Job Environment may run a daemon. Without ENV_PARAMS
+# every Session enters it, so every Session of the Job runs one.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_DAEMON
+- EXPR
+name: TestJob
+jobEnvironments:
+- name: Daemon
+  healthCheck:
+    type: STDOUT
+  script:
+    actions:
+      onDaemonRun:
+        command: python
+        args: ["-c", "print('openjd_service_ready: up')"]
+steps:
+- name: Step1
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]

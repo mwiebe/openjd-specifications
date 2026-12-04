@@ -1,0 +1,24 @@
+# Section 4 item 12 constraint 3 (RFC 0014): no two ports may have the same name.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_DAEMON
+- EXPR
+name: TestJob
+steps:
+- name: Step1
+  stepEnvironments:
+  - name: Daemon
+    ports:
+    - name: main
+    - name: main
+      protocol: UDP
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "print()"]
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]

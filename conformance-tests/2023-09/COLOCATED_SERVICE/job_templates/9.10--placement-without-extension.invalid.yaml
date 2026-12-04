@@ -1,0 +1,26 @@
+# Section 9 item 11 (RFC 0014): placement requires the COLOCATED_SERVICE extension.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- SERVICE
+- ENV_PARAMS
+- EXPR
+name: TestJob
+services:
+- name: Detector
+  placement: WITH_CONSUMERS
+  ports:
+  - name: main
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()", "{{ Service.Detector.main.port }}"]
+steps:
+- name: Step1
+  dependencies:
+  - service: Detector
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()", "{{ Service.Detector.main.connectAddress }}"]

@@ -1079,6 +1079,17 @@ values within that Environment only:
 | `Env.Param.<name>` | As `Param.<name>` for a Job Parameter of its type (table above) | The value with which the Session entered the Environment, or at Job creation the Step's effective value or, with `SERVICE`, the Service's, or `unresolved[T]` where [Template Schemas §4](2023-09-Template-Schemas#4-environment) *enableIf* and *exclusiveGroup* say |
 | `Env.RawParam.<name>` | As `RawParam.<name>` for a Job Parameter of its type (table above) | The same value, read as `RawParam.<name>` reads a Job Parameter |
 
+##### Environment Daemon Symbols
+
+With the `ENV_DAEMON` extension, an Environment that declares *ports* for its daemon (see
+[Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon)) can read their numbers
+within that Environment only. They are resolved when a Session enters the Environment and type-check as
+`unresolved[int]` at earlier stages.
+
+| Symbol | Type | Description |
+|--------|------|-------------|
+| `Env.Port.<name>` | `int` | The number the runtime allocated on the Worker Host's loopback interface for port `<name>` of the Environment's daemon |
+
 #### 1.2.3. Implicit Type Coercion
 
 As a glue expression language intended for convenience, implicit non-destructive type

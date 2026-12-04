@@ -1,0 +1,23 @@
+# Section 4 item 14, Section 4.6 constraint 1 (RFC 0014): restartPolicy is permitted
+# only on an Environment that defines onDaemonRun.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_DAEMON
+- EXPR
+name: TestJob
+steps:
+- name: Step1
+  stepEnvironments:
+  - name: NoDaemon
+    restartPolicy:
+      maxRestarts: 1
+    script:
+      actions:
+        onEnter:
+          command: python
+          args: ["-c", "print()"]
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]
