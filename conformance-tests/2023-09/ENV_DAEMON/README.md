@@ -122,6 +122,7 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 | [`4.6.2--restart-policy-fmtstring.yaml`](job_templates/4.6.2--restart-policy-fmtstring.yaml) | valid | Section 4.6.2 (RFC 0014): maxRestarts and a health check's numeric fields may be format strings resolved at Job creation from Job Parameters. |
 | [`4.6.2--restart-policy-max-restarts.yaml`](job_templates/4.6.2--restart-policy-max-restarts.yaml) | valid | Section 4 item 14, Section 4.6.2 (RFC 0014): maxRestarts alone; a daemon's restart policy has no completedTasks. |
 | [`4.6.2--restart-policy-step-let.yaml`](job_templates/4.6.2--restart-policy-step-let.yaml) | valid | Section 4.6.2 item 1 (RFC 0014): in a Step Environment, a format string maxRestarts may read the Step's let bindings, which are fixed when the Job is created, as the Step's stepEnvironments may. |
+| [`4.6.3--tcp-connect-daemon-entered-before-wrapper.yaml`](job_templates/4.6.3--tcp-connect-daemon-entered-before-wrapper.yaml) | valid | Section 4.6.3 (RFC 0014): a daemon whose Environment is entered before the wrapper is not wrapped, so its TCP_CONNECT check is allowed, and the wrapper needs no daemon hooks. |
 
 ### `env_templates/`
 
