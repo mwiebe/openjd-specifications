@@ -1,0 +1,49 @@
+# Section 4.3 WRAP_ACTIONS constraint 6 (RFC 0014) with ENV_PARAMS: the ON_REQUEST
+# wrapper is requested only by a Step that runs no daemon, and the Step with a
+# daemon does not request it, so no Session enters a daemon's Environment after the
+# wrapper, and the wrapper needs no daemon hooks.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- WRAP_ACTIONS
+- ENV_DAEMON
+- ENV_PARAMS
+- EXPR
+name: TestJob
+jobEnvironments:
+- name: Wrapper
+  activation: ON_REQUEST
+  script:
+    actions:
+      onWrapEnvEnter:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}"]
+      onWrapTaskRun:
+        command: python
+        args: ["-c", "print()", "{{ WrappedAction.Command }}"]
+      onWrapEnvExit:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}"]
+steps:
+- name: Wrapped
+  dependencies:
+  - environment: Wrapper
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]
+- name: WithDaemon
+  stepEnvironments:
+  - name: Daemon
+    healthCheck:
+      type: STDOUT
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "print('openjd_service_ready: up')"]
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]

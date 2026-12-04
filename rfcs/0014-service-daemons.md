@@ -199,7 +199,10 @@ environment:
         args: ["--listen", "127.0.0.1:{{ Env.Port.main }}", "--upstream", "{{ Param.LicenseServer }}"]
 ```
 
-On a queue that also attaches a Docker Environment, the administrator attaches this one after it, so the proxy runs in
+Without `ENV_PARAMS`, the Environment behaves as `activation: ALWAYS`, so with RFC 0009's Services every Service
+Session of a Job runs a proxy too, and cannot decline it; a template that should run only in some Sessions lists
+`ENV_PARAMS` and uses RFC 0010's `activation`. On a queue that also attaches a Docker Environment, the administrator
+attaches this one after it, so the proxy runs in
 the Tasks' container and they reach it on its loopback interface. The Docker Environment must then define the daemon
 wrap hooks, or every Job whose Sessions enter both is rejected. Attached before it, the proxy would run on the host,
 where a Task in a container without host networking cannot reach `127.0.0.1` of the host.
@@ -256,6 +259,11 @@ steps:
         parameters:
           Image: "example.com/render:5"
           Gpus: "all"
+    hostRequirements:
+      amounts:
+        # The Step's Sessions reserve the GPU; the detector declares no GPU amount of its own.
+        - name: amount.worker.gpu
+          min: 1
     parameterSpace:
       taskParameterDefinitions:
         - name: Frame
@@ -421,17 +429,17 @@ items 12 to 14 add three fields to `<Environment>`, each permitted only with `on
   `<EnvironmentDaemonRestartPolicy>`: `maxRestarts` alone, with no `completedTasks` (see [A relaunch does not fail
   the running Task](#a-relaunch-does-not-fail-the-running-task)).
 
-The new [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) gives the daemon's
-rules in eleven items: when it is launched and with which environment variables, how §9.4 is read for it, what is a
-failure, the restart in place, and the one re-entry with new port numbers that a daemon that was never READY allows,
-what FAILED does to the Session, how the Session's exit cancels the daemon without waiting for it, which `openjd_*`
-messages count, the actions that now run at the same time, several daemons in one Session, wrapping, and a daemon in
-a Service Session. It ends with the constraints checked at template validation, the wrapper check, which applies
-whatever the wrapper's document declares, and the rule that a wrapped daemon has no `TCP_CONNECT` probe.
-[§9.7.1](../wiki/2023-09-Template-Schemas.md#971-concurrency-of-onhealthcheck-with-onrun) now says that a daemon's
-actions also run beside others. The new
-[Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section of How Jobs Are Run explains the same for template authors, with
-the order of actions in a Session, and the [Sessions](../wiki/How-Jobs-Are-Run.md#sessions) section points to it.
+The new [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) gives the daemon's rules
+in eleven items: when it is launched and with which environment variables, how §9.4 is read for it, what is a failure,
+the restart in place, and the one re-entry with new port numbers that a daemon that was never READY allows, what FAILED
+does to the Session, how an exit of the daemon's own Environment, and only that, cancels the daemon without waiting for
+it, which `openjd_*` messages count, the actions that now run at the same time, several daemons in one Session,
+wrapping, and a daemon in a Service Session. It ends with the constraints checked at template validation, the wrapper
+check, which applies whatever the wrapper's document declares, and the rule that a wrapped daemon has no `TCP_CONNECT`
+probe. [§9.7.1](../wiki/2023-09-Template-Schemas.md#971-concurrency-of-onhealthcheck-with-onrun) now says that a
+daemon's actions also run beside others. The new [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section of How Jobs Are
+Run explains the same for template authors, with the order of actions in a Session, and the
+[Sessions](../wiki/How-Jobs-Are-Run.md#sessions) section points to it.
 
 The [§5](../wiki/2023-09-Template-Schemas.md#5-action) table of default timeouts gains `onDaemonRun` and
 `onWrapDaemonRun`, with no timeout, and `onDaemonHealthCheck` and `onWrapDaemonHealthCheck`, with 30 seconds, as for a
@@ -488,11 +496,11 @@ new [§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-
 `<ServicePlacement>`: `ANY_HOST`, the default and RFC 0009's behavior, or `WITH_CONSUMERS`. It defines a host instance,
 says that every rule about a Service's instance, Service Session, state, and restarts applies to each host instance
 separately, with the Tasks that run on its host in place of the scope's Tasks, and says that `Service.*` in a Session
-are the values of the host instance on the Session's host. Its one constraint rejects an `ANY_HOST` Service that
-depends on a `WITH_CONSUMERS` one, since the host chosen for it need run no instance (see [An `ANY_HOST` Service does
-not depend on a `WITH_CONSUMERS` one](#an-any_host-service-does-not-depend-on-a-with_consumers-one)), and a
-`WITH_CONSUMERS` Service that fixes a port number (see [No fixed port numbers for form
-B](#no-fixed-port-numbers-for-form-b)).
+are the values of the host instance on the Session's host. Its constraints reject an `ANY_HOST` Service that depends on
+a `WITH_CONSUMERS` one, over the combined Job for an external Service, since the host chosen for it need run no instance
+(see [An `ANY_HOST` Service does not depend on a `WITH_CONSUMERS`
+one](#an-any_host-service-does-not-depend-on-a-with_consumers-one)), and a `WITH_CONSUMERS` Service that fixes a port
+number (see [No fixed port numbers for form B](#no-fixed-port-numbers-for-form-b)).
 
 The new [Services placed with their
 consumers](../wiki/How-Jobs-Are-Run.md#services-placed-with-their-consumers) section of How Jobs Are Run gives the
@@ -523,8 +531,9 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
 
 [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) lists the constraints that
 `ENV_DAEMON` adds, all checked at template validation, and the stage at which the wrapper check is made.
-[§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service) gives the one constraint
-of `COLOCATED_SERVICE` and its stage. The conformance suite's [ENV_DAEMON
+[§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service) gives the constraints
+of `COLOCATED_SERVICE` and their stages, and [§9.9](../wiki/2023-09-Template-Schemas.md#99-validation) indexes them
+with the other Service rules. The conformance suite's [ENV_DAEMON
 README](../conformance-tests/2023-09/ENV_DAEMON/README.md) and [COLOCATED_SERVICE
 README](../conformance-tests/2023-09/COLOCATED_SERVICE/README.md) describe the rules their fixtures verify, list every
 fixture, and list the job-run fixtures to add with the prototype. The runner treats both extensions as unreleased, as
@@ -599,10 +608,10 @@ are on loopback, and there is no `bindAddress`.
 
 ### A relaunch does not fail the running Task
 
-When a daemon fails while a Task runs, the Session relaunches it in place, and the Task keeps running. If the Task
-needed the daemon during the outage it fails on its own, and the ordinary Task retries take over. When the restarts are
-used up, the Environment has failed, the running Task is canceled and fails, and the Session ends as when an `onEnter`
-fails. This is what RFC 0009's `KEEP` does for a Service.
+When a daemon fails while a Task runs, the Session relaunches it in place, and the Task keeps running, which is what
+RFC 0009's `KEEP` does for a Service's running Tasks. If the Task needed the daemon during the outage it fails on its
+own, and the ordinary Task retries take over. When the restarts are used up, the Environment has failed, the running
+Task is canceled and fails, and the Session ends as when an `onEnter` fails.
 
 Failing the running Task at once was rejected. Many daemons are caches or proxies whose loss slows a Task without
 breaking it, and a Task that does break fails by itself. A field choosing between the two was rejected too, because the
@@ -633,8 +642,12 @@ OpenJD supports except older Windows releases, which is why ports are offered as
 
 A daemon holds back the rest of its Session until it is READY, so that nothing races it. Its exit must not wait for it,
 or a daemon that never becomes READY would hold a failed or canceled Session open, each readiness timeout counting as a
-new failure. Once a Session begins to exit, nothing in it will start that needs the daemon, so a daemon that is not
-READY is canceled at once, and its later events are not failures.
+new failure. Once a Session begins to exit the daemon's Environment, nothing in it will start that needs the daemon, so
+a daemon that is not READY is canceled at once, and its later events are not failures. The rule is about the daemon's
+own Environment, not the Session as a whole: under RFC 0010, a Session can exit only the Environments entered after
+the daemon's and enter others in their place, and RFC 0009 has a Session exit the Environments that list a Service
+whose scope has completed. The daemon then stays entered, so it stays supervised, and the Environments entered next
+wait for it as the first ones did.
 
 ### A daemon that was never READY may get new ports
 
@@ -747,6 +760,28 @@ with the Tasks through the Session's working directory is form A's case.
   for which Sessions run it. Attaching the daemon to an Environment gets both from the existing Environment order and
   from RFC 0010.
 
+## Security Considerations
+
+### Who can reach a daemon
+
+A daemon's ports are bound on `127.0.0.1`, which any process on the Worker Host can connect to, including the Tasks of
+other Jobs and processes of other users. The loopback interface keeps the ports off the network, not away from other
+local users. A Unix domain socket in the Session's working directory is reachable only by users who can reach that
+directory, which on a worker that runs each Session as its own user is a stronger boundary. A template author should
+prefer a socket where the daemon supports one, and enable the daemon's own authentication where it has one.
+
+### A form B daemon's endpoint
+
+A `WITH_CONSUMERS` Service's endpoint needs reaching only from its own host, so a scheduler should keep its ports from
+being reachable from other hosts where the wrapping allows it, for example by binding `127.0.0.1` when neither side runs
+in a network namespace of its own. RFC 0009's [Security Considerations](0009-service.md#security-considerations) apply
+otherwise: there is no authentication of clients and no isolation between Jobs, and `Service.*` values are not secrets.
+
+### Logs
+
+A daemon's output goes to the Session's log with the Tasks' output. A daemon that prints credentials or the data it
+serves puts them there. `openjd_redacted_env` from a daemon sets nothing but its value is still redacted.
+
 ## Prior Art
 
 * **Kubernetes native sidecar containers** (introduced in 1.28, on by default since 1.29): an init container with
@@ -807,28 +842,6 @@ single-host scheduler. This section will say what it taught and which parts of t
 
 Neither extension is harder in one language than another. There are no evaluation performance implications:
 `Env.Port.*` is a handful of values resolved when a Session enters an Environment.
-
-## Security Considerations
-
-### Who can reach a daemon
-
-A daemon's ports are bound on `127.0.0.1`, which any process on the Worker Host can connect to, including the Tasks of
-other Jobs and processes of other users. The loopback interface keeps the ports off the network, not away from other
-local users. A Unix domain socket in the Session's working directory is reachable only by users who can reach that
-directory, which on a worker that runs each Session as its own user is a stronger boundary. A template author should
-prefer a socket where the daemon supports one, and enable the daemon's own authentication where it has one.
-
-### A form B daemon's endpoint
-
-A `WITH_CONSUMERS` Service's endpoint needs reaching only from its own host, so a scheduler should keep its ports from
-being reachable from other hosts where the wrapping allows it, for example by binding `127.0.0.1` when neither side runs
-in a network namespace of its own. RFC 0009's [Security Considerations](0009-service.md#security-considerations) apply
-otherwise: there is no authentication of clients and no isolation between Jobs, and `Service.*` values are not secrets.
-
-### Logs
-
-A daemon's output goes to the Session's log with the Tasks' output. A daemon that prints credentials or the data it
-serves puts them there. `openjd_redacted_env` from a daemon sets nothing but its value is still redacted.
 
 ## Rejected Ideas
 
