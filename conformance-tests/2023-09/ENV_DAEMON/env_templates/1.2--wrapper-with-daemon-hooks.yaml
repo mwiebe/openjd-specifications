@@ -1,5 +1,5 @@
-# Section 4.3 items 5 and 9 (RFC 0014): a wrapping Environment Template that defines
-# all nine hooks, so it may be attached to any queue.
+# Section 4.3 items 2 to 5 and 9 (RFC 0014): a wrapping Environment Template that
+# defines all nine hooks, so it may be attached to any queue.
 specificationVersion: environment-2023-09
 extensions:
 - WRAP_ACTIONS

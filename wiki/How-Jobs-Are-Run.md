@@ -307,15 +307,15 @@ Tasks as for any failed **Session**. A Task that completed keeps its result: a d
 
 A **Session** never waits for a daemon to become **READY** in order to exit. Once it begins to exit the daemon's
 **Environment**, for whatever reason, such as ending, failing, being canceled, moving to Tasks that need other
-**Environments** in its place, or, with the SERVICE extension, a **Service**'s scope completing when the daemon's
-**Environment** lists that **Service**, is a Step **Environment** of a Step that lists it, or was entered after such an
-**Environment**, a daemon that is not **READY** is canceled at once, a pending relaunch is dropped, and an exit of the
-daemon is no longer a failure. The `onExit` of an **Environment** entered after the daemon's may then run without the
-daemon, and should tolerate that. A **Session** that exits only **Environments** entered after the daemon's, to enter
-others in their place, keeps the daemon running and supervised, and enters the others only once it is **READY**. In a
-**Service Session**, the **Service**'s own `onEnter` and `onRun` also wait for the daemon to be **READY**, but a
-relaunch of the daemon does not stop the **Service**'s health check, so the **Service** stays **READY** as long as its
-own probes pass.
+**Environments** in its place, or, with the SERVICE extension, a **Service**'s scope completing, or, with
+COLOCATED_SERVICE, its host instance ending early, when the daemon's **Environment** lists that **Service**, is a Step
+**Environment** of a Step that lists it, or was entered after such an **Environment**, a daemon that is not **READY** is
+canceled at once, a pending relaunch is dropped, and an exit of the daemon is no longer a failure. The `onExit` of an
+**Environment** entered after the daemon's may then run without the daemon, and should tolerate that. A **Session** that
+exits only **Environments** entered after the daemon's, to enter others in their place, keeps the daemon running and
+supervised, and enters the others only once it is **READY**. In a **Service Session**, the **Service**'s own `onEnter`
+and `onRun` also wait for the daemon to be **READY**, but a relaunch of the daemon does not stop the **Service**'s
+health check, so the **Service** stays **READY** as long as its own probes pass.
 
 An **Environment** has at most one daemon. A **Session** that enters several **Environments** with daemons runs each,
 makes each **READY** before it enters the next **Environment**, and stops them in the reverse order. A daemon's
@@ -749,8 +749,8 @@ scope's Tasks, and with these differences:
    that satisfies the **Service**'s combined host requirements as well as the Task's own **Session**'s, and it reserves
    the **Service Session**'s amounts on that host apart from those of the **Sessions** that run Tasks, including the
    amounts that the **Environments** of each side add. A **Service** and a Step that are to share one GPU declare its
-   amount on one side only, which they cannot do through an **Environment** that adds the amount for both, such as a
-   Docker **Environment** that derives it from its `Gpus` parameter.
+   amount on one side only. A Docker **Environment** that derives the amount from its `Gpus` parameter adds it on each
+   side that sets `Gpus`, so the template sets it on one side only, and the other side reaches the GPU some other way.
    A `WITH_CONSUMERS` **Service**'s ports have no fixed number ([Template
    Schemas §9.10](2023-09-Template-Schemas#910-serviceplacement-extension-colocated_service) constraint 3).
 2. **Readiness.** A Task of a Step in the scope runs on a host only once the host instance there is **READY**, and an
@@ -875,7 +875,8 @@ messages to convey information about the **Action** to the render management sys
   (see [Daemons](#daemons)).
 * `openjd_env: <var>=<value>` where `<var>` is the string name of an environment variable, and `<value>` is a string. This
   can only be emitted by the **Action** for entering an **Environment**. It defines the value of an environment variable for
-  all subsequent **Action**s in the **Session** until the defining **Environment** is exited. With the SERVICE extension,
+  all subsequent **Action**s in the **Session** until the defining **Environment** is exited, except the actions of a
+  daemon entered before it, which keep their own environment ([Daemons](#daemons)). With the SERVICE extension,
   it may also be emitted by a **Service**'s `onEnter` **Action**, in which case it defines the variable for that
   **Service**'s own subsequent **Action**s only.
 * `openjd_redacted_env: <var>=<value>` has identical behavior to openjd_env except `<value>` shall be redacted by the
