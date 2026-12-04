@@ -7,8 +7,8 @@ The extension is unreleased: the runner skips this folder unless it is named or 
 
 `ENV_DAEMON` lets an Environment run a *daemon*, a long-lived process in each Session that enters the Environment,
 beside the Session's Tasks (Template Schemas §4.6). The daemon is the action `onDaemonRun`; the Session launches it
-after the Environment's `onEnter`, holds back entering the next Environment and the Tasks until it is READY, keeps it
-running and probed while
+after the Environment's `onEnter`, holds back what could race it (§4.6 item 2: entering the next Environment, Tasks and
+Chunks, and a Service's own actions) until it is READY, keeps it running and probed while
 the Session runs Tasks, relaunches it in place under its `restartPolicy`, and cancels it before the Environment's
 `onExit`. `ENV_DAEMON` requires `EXPR` and not `SERVICE`: the `healthCheck` is RFC 0009's `<ServiceHealthCheck>`,
 available with `ENV_DAEMON` alone.
@@ -45,7 +45,7 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 - **`Env.Port` scope** (§4 scope item 10, §4.6 constraint 6, §4.6.2): a declared port of the same Environment, read where the
   table above says; not from a Step's script, another Environment, a `timeout`, a `cancelation`, an `enableIf`, or
   `hostRequirements`, nor in a format string `maxRestarts` or health check number.
-- **Wrapping** (§4.3 `WRAP_ACTIONS` constraints 4 and 6): a wrapper that a Session enters before a daemon's Environment
+- **Wrapping** (§4.3 `WRAP_ACTIONS` constraints 4 and 6, §4.6.3): a wrapper that a Session enters before a daemon's Environment
   defines both daemon hooks, reported at template validation when both are in the Job Template and some Step's or
   Service's Sessions are known to enter both. The fixtures cover a wrapping Job Environment, a wrapping Step
   Environment, an `ON_REQUEST` wrapper that a Step requests, and a wrapper that only a Service Session enters before a

@@ -1,0 +1,29 @@
+# Section 9.10 constraints 1 and 2 (RFC 0014): within one Environment Template, an
+# ANY_HOST Service that lists a WITH_CONSUMERS Service is rejected when the template
+# is validated, since the dependency is known then.
+specificationVersion: environment-2023-09
+extensions:
+- SERVICE
+- COLOCATED_SERVICE
+- ENV_PARAMS
+- EXPR
+services:
+- name: Local
+  placement: WITH_CONSUMERS
+  ports:
+  - name: main
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()", "{{ Service.Local.main.port }}"]
+- name: Central
+  dependencies:
+  - service: Local
+  ports:
+  - name: main
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()", "{{ Service.Central.main.port }}", "{{ Service.Local.main.connectAddress }}"]
