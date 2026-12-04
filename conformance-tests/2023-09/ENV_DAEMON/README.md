@@ -44,7 +44,8 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 - **Restart policy** (§4.6.2): `maxRestarts` only, 0 or more, literal or a format string; `completedTasks` is unknown.
 - **`Env.Port` scope** (§4 scope item 10, §4.6 constraint 6, §4.6.2): a declared port of the same Environment, read where the
   table above says; not from a Step's script, another Environment, a `timeout`, a `cancelation`, an `enableIf`, or
-  `hostRequirements`, nor in a format string `maxRestarts` or health check number.
+  `hostRequirements`, nor in a format string `maxRestarts` or health check number, which in a Step Environment may read
+  the Step's `let` bindings.
 - **Wrapping** (§4.3 `WRAP_ACTIONS` constraints 4 and 6, §4.6.3): a wrapper that a Session enters before a daemon's Environment
   defines both daemon hooks, reported at template validation when both are in the Job Template and some Step's or
   Service's Sessions are known to enter both. The fixtures cover a wrapping Job Environment, a wrapping Step
@@ -120,6 +121,7 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 | [`4.6.2--negative-max-restarts.invalid.yaml`](job_templates/4.6.2--negative-max-restarts.invalid.yaml) | invalid | Section 4.6.2 item 1 (RFC 0014): maxRestarts must be 0 or greater. |
 | [`4.6.2--restart-policy-fmtstring.yaml`](job_templates/4.6.2--restart-policy-fmtstring.yaml) | valid | Section 4.6.2 (RFC 0014): maxRestarts and a health check's numeric fields may be format strings resolved at Job creation from Job Parameters. |
 | [`4.6.2--restart-policy-max-restarts.yaml`](job_templates/4.6.2--restart-policy-max-restarts.yaml) | valid | Section 4 item 14, Section 4.6.2 (RFC 0014): maxRestarts alone; a daemon's restart policy has no completedTasks. |
+| [`4.6.2--restart-policy-step-let.yaml`](job_templates/4.6.2--restart-policy-step-let.yaml) | valid | Section 4.6.2 item 1 (RFC 0014): in a Step Environment, a format string maxRestarts may read the Step's let bindings, which are fixed when the Job is created, as the Step's stepEnvironments may. |
 
 ### `env_templates/`
 
@@ -152,6 +154,8 @@ No job-run fixtures yet: they need an implementation that runs daemons. These ar
 - a daemon that exits before it was ever READY may be re-entered with new port numbers, using one restart, and its
   `variables` and embedded files then hold the new numbers;
 - an earlier daemon that fails while a later one is not READY is relaunched, and the later one's probes go on;
+- a later daemon that fails while an earlier one is not READY is relaunched only once the earlier one is READY, and
+  the wait uses none of its restarts;
 - a daemon's Environment without `onEnter`, entered after a daemon that is not yet READY, is entered, and its daemon
   launched, only once the earlier daemon is READY;
 - the daemon's process environment has the variables of earlier Environments and of its own `onEnter`, not of later

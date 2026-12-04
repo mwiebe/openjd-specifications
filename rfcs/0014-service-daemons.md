@@ -215,7 +215,8 @@ Docker Environment provides through its `Image` Environment parameter, the name 
 Conventions](../wiki/Environment-Name-Conventions.md) recommends. An `onDaemonRun` in one of the Step's Environments
 would run in the render's container, so the detector is a `<Service>` instead, with `placement: WITH_CONSUMERS`: each
 host that runs render Tasks gets its own detector instance, in a Service Session that enters the Docker Environment with
-the detector's image. Only that host's Tasks wait for it to be READY.
+the detector's image. Only that host's Tasks, and the Environments there that read the detector, wait for it to be
+READY.
 
 ```yaml
 specificationVersion: "jobtemplate-2023-09"
@@ -630,7 +631,9 @@ are on loopback, and there is no `bindAddress`.
 
 When a daemon fails while a Task runs, the Session relaunches it in place, and the Task keeps running, which is what
 RFC 0009's `KEEP` does for a Service's running Tasks. If the Task needed the daemon during the outage it fails on its
-own, and the ordinary Task retries take over. When the restarts are used up, the Environment has failed, the running
+own, and the ordinary Task retries take over; that failure also ends the Session, as any Task failure does, so the
+relaunch helps the Tasks that do not touch the daemon during the outage and the ones that start after it. When the
+restarts are used up, the Environment has failed, the running
 Task is canceled and fails, and the Session ends as when an `onEnter` fails.
 
 Failing the running Task at once was rejected. Many daemons are caches or proxies whose loss slows a Task without
@@ -664,7 +667,7 @@ A daemon holds back what could race it until it is READY, so that nothing races 
 or a daemon that never becomes READY would hold a failed or canceled Session open, each readiness timeout counting as a
 new failure. Once a Session begins to exit the daemon's Environment, a daemon that is not READY is canceled at once,
 and its later events are not failures. The trade-off is that the `onExit` of an Environment entered after the daemon's
-may run without the daemon, if it was relaunching when the exit began, and must tolerate that. RFC 0009 makes the
+may run without the daemon, if it was relaunching when the exit began, and should tolerate that. RFC 0009 makes the
 opposite choice for a Service, whose client Environments exit while it is still READY, because a Service is shared
 and its scope completing is a planned event; a daemon that is not READY when its Session ends may never become READY,
 and waiting for it would hold every such Session open. The rule is about the daemon's
@@ -674,14 +677,17 @@ whose scope has completed, with those entered after them. Where the daemon's Env
 entered, so the daemon stays supervised, and the Environments entered next wait for it as the first ones did. Where it
 is among them, its daemon is stopped as for any exit.
 
-The gate holds back only what could race the daemon: entering the next Environment and launching its daemon, the next
-Task, and a Service's `onEnter` and the launch of its `onRun`. Everything else, such as the probes and relaunches of
-other daemons and the Session's exits, carries on, so one daemon's outage does not use up another's readiness timeout.
+The gate holds back only what could race the daemon: entering the next Environment and launching or relaunching its
+daemon, the next Task, and a Service's `onEnter` and the launch of its `onRun`. Everything else, such as the probes of
+every daemon, the relaunches of earlier daemons, and the Session's exits, carries on, so one daemon's outage does not
+deadlock the Session. A later daemon's relaunch waits, using no restart, because it may depend on the earlier one,
+and relaunching it against a daemon that is down would use up its restarts for an outage that the earlier daemon's own
+restart policy may absorb.
 
 ### A count of restarts per entry, with no rate window
 
-`maxRestarts` counts relaunches for each time a Session enters the Environment, as RFC 0009's counts them for a Service
-Session, with no window after which the count resets and no required delay between relaunches. systemd and Kubernetes
+`maxRestarts` counts relaunches for each time a Session enters the Environment, as RFC 0009 counts them for a Service,
+with no window after which the count resets and no required delay between relaunches. systemd and Kubernetes
 limit restarts by rate and back off between them, because their units run indefinitely. A daemon lives only as long as
 its Session is inside its Environment, which is bounded by the work the Session runs, so a count is enough, and it
 reads the same as a Service's. A daemon that crashes in a loop uses up its restarts quickly and fails its Session,
@@ -690,11 +696,13 @@ is all a backoff would add here.
 
 ### A daemon's policy is fixed for the Job
 
-`maxRestarts` and the health check's numbers may be format strings, but they read only Job Parameters and `Job.Name`,
-not an Environment parameter. An Environment's `hostRequirements` may read its parameters because RFC 0010 resolves
-them for each Step, and a scheduler needs them per Step to place Sessions. A daemon's policy is applied by the worker
-runtime, once per entry of the Environment, and nothing gains from its varying by Step that a parameter of the daemon's
-own command line could not give. Allowing it later would not change what a valid template means.
+`maxRestarts` and the health check's numbers may be format strings, but they read only values fixed when the Job is
+created: Job Parameters and `Job.Name`, and in a Step Environment `Step.Name` and the Step's `let` bindings, as its
+other fields may. They do not read an Environment parameter. An Environment's `hostRequirements` may read its parameters
+because RFC 0010 resolves them for each Step, and a scheduler needs them per Step to place Sessions. A daemon's policy
+is applied by the worker runtime, once per entry of the Environment, and nothing gains from its varying by Step that a
+parameter of the daemon's own command line could not give. Allowing it later would not change what a valid template
+means.
 
 ### A daemon that was never READY may get new ports
 
@@ -908,8 +916,9 @@ single-host scheduler. This section will say what it taught and which parts of t
   would get both extensions through their Rust-backed bindings to openjd-rs, extended to the new model fields and the
   daemon's Session behavior. The pure-Python pydantic model would need the same model changes as `openjd-model`.
 - **Worker runtimes**: Form A is a change to the program that runs a Session, such as a worker agent. It must allocate
-  loopback ports, run the daemon and its probes concurrently with the Tasks, relaunch it, and stop it in order. No
-  scheduler change is needed, except to report a Session's failure for its daemon.
+  loopback ports, run the daemon and its probes concurrently with the Tasks, relaunch it, and stop it in order. A
+  scheduler needs no change to placement, but what validates a submission must add two checks that need the combined
+  Job: the wrapper's daemon hooks and the rule against a wrapped `TCP_CONNECT` check (§4.6.3).
 - **Schedulers**: Form B changes placement. A scheduler must start a host instance on a host before the scope's first
   Task there, place the scope's Tasks only on hosts that can also hold the Service Session, keep a state and a count of
   restarts per host, and apply `RERUN` per host.
