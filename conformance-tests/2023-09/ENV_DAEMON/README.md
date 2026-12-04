@@ -7,7 +7,7 @@ The extension is unreleased: the runner skips this folder unless it is named or 
 
 `ENV_DAEMON` lets an Environment run a *daemon*, a long-lived process in each Session that enters the Environment,
 beside the Session's Tasks (Template Schemas §4.6). The daemon is the action `onDaemonRun`; the Session launches it
-after the Environment's `onEnter`, holds back the next Environment's `onEnter` and the Tasks until it is READY, keeps it
+after the Environment's `onEnter`, holds back entering the next Environment and the Tasks until it is READY, keeps it
 running and probed while
 the Session runs Tasks, relaunches it in place under its `restartPolicy`, and cancels it before the Environment's
 `onExit`. `ENV_DAEMON` requires `EXPR` and not `SERVICE`: the `healthCheck` is RFC 0009's `<ServiceHealthCheck>`,
@@ -135,7 +135,8 @@ No job-run fixtures yet: they need an implementation that runs daemons. These ar
 
 - the order of actions: `onEnter`, `onDaemonRun` launched, READY, later Environments and Tasks, then the daemon
   canceled after the later Environments' `onExit` and before its own `onExit`;
-- nothing runs before READY, for each of `STDOUT`, `TCP_CONNECT`, and `COMMAND`, and a readiness timeout is a failure;
+- no later Environment is entered and no Task runs before READY, for each of `STDOUT`, `TCP_CONNECT`, and `COMMAND`,
+  and a readiness timeout is a failure;
 - a daemon that exits while a Task runs is relaunched in place with the same `Env.Port` values, without `onEnter`,
   and the running Task completes;
 - a daemon with `maxRestarts: 0` that exits fails the Session, cancels the running Task, and still runs its

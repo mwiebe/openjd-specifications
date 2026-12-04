@@ -320,8 +320,8 @@ Host A                                Host B
   Docker.onExit                         Docker.onExit
 ```
 
-Host B's Render Session may enter its Docker Environment before host B's Detector is READY, but runs no Task until
-then, and host A's Tasks never wait for host B's Detector.
+Host B's Render Session may enter its Docker Environment before host B's Detector is READY, but enters no Step
+Environment of Render and runs no Task until then, and host A's Tasks never wait for host B's Detector.
 
 ## Motivation
 
@@ -440,7 +440,8 @@ items 12 to 14 add three fields to `<Environment>`, each permitted only with `on
   the running Task](#a-relaunch-does-not-fail-the-running-task)).
 
 The new [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) gives the daemon's rules
-in eleven items: when it is launched and with which environment variables, how §9.4 is read for it, what is a failure,
+in eleven items: when it is launched and with which environment variables, how §9.4 is read for it and what it holds
+back until READY, what is a failure,
 the restart in place, and the re-entry with new port numbers that a daemon that was never READY allows, what FAILED
 does to the Session, how an exit of the daemon's own Environment, and only that, cancels the daemon without waiting for
 it, which `openjd_*` messages count, the actions that now run at the same time, several daemons in one Session,
@@ -522,8 +523,8 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
    reserved apart from the Task Sessions', so a Service and a Step that share a GPU declare it on one side only. When
    the Job is created, each Step's attribute requirements and those of every `WITH_CONSUMERS` Service whose scope
    includes it are checked together, so a Job whose Steps no host could run is rejected rather than never scheduled.
-2. **Readiness.** Only the host's own Tasks, and the Environments that list the Service in Sessions on that host, wait
-   for its host instance.
+2. **Readiness.** Only the host's own Tasks, and the Environments that list the Service, or are Step Environments of a
+   Step that lists it, in Sessions on that host, wait for its host instance.
 3. **Endpoint.** `connectAddress` need reach the service process only from the Sessions on its host, but from inside
    their wrapping Environments, so a loopback address does only where neither side has a network namespace of its own.
 4. **Ending early.** A host instance may end when its host gets no more Tasks of the scope, on RFC 0009's conditions
@@ -662,8 +663,8 @@ the daemon's and enter others in their place, and RFC 0009 has a Session exit th
 whose scope has completed. The daemon then stays entered, so it stays supervised, and the Environments entered next
 wait for it as the first ones did.
 
-The gate holds back only what
-could race the daemon: the next Environment's `onEnter`, the next Task, and a Service's own actions. Everything else,
+The gate holds back only what could race the daemon: entering the next Environment, the next Task, and a Service's own
+actions. Everything else,
 such as the probes and relaunches of other daemons and the Session's exits, carries on, so one daemon's outage does not
 use up another's readiness timeout.
 
