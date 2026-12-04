@@ -12,6 +12,8 @@ steps:
     ports:
     - name: main
       port: 8080
+    healthCheck:
+      type: TCP_CONNECT
     script:
       actions:
         onDaemonRun:

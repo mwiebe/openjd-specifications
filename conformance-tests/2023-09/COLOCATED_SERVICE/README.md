@@ -21,8 +21,8 @@ placement: ANY_HOST | WITH_CONSUMERS   # optional, default ANY_HOST, case-sensit
 
 - **Extension gating** (§1.1 item 3, §9 item 11): `placement` needs `COLOCATED_SERVICE`, which needs `SERVICE`.
 - **Values** (§9.10): `ANY_HOST` and `WITH_CONSUMERS`, case-sensitive; any other value is rejected.
-- **No fixed port numbers** (§9.10 constraint 3): a `WITH_CONSUMERS` Service gives no `port` number; an `ANY_HOST`
-  Service still may.
+- **No fixed port numbers** (§9.10 constraint 3): a `WITH_CONSUMERS` Service gives no `port` number, literal or format
+  string; an `ANY_HOST` Service still may.
 - **Dependencies** (§9.10 constraint 1): an `ANY_HOST` Service may not depend on a `WITH_CONSUMERS` Service, by listing
   it or by entering a Job Environment that lists it; a `WITH_CONSUMERS` Service may depend on either.
 - **Scope** (§9.1): a `WITH_CONSUMERS` Service is scoped as any Service, including through a Job Environment that lists
@@ -51,6 +51,7 @@ lists it.
 | [`9.10--with-consumers-listed-by-job-environment.yaml`](job_templates/9.10--with-consumers-listed-by-job-environment.yaml) | valid | Section 9.10 (RFC 0014), Section 9.1 rule 3: a Job Environment that lists a WITH_CONSUMERS Service puts every Step whose Sessions enter it in the scope, and reads the host instance's endpoint on each host. Detector declines Client, since it cannot wait for itself. |
 | [`9.10--with-consumers-minimal.yaml`](job_templates/9.10--with-consumers-minimal.yaml) | valid | Section 9 item 11, Section 9.10 (RFC 0014): a Service with placement: WITH_CONSUMERS, listed by one Step. Each host that runs the Step's Tasks runs a host instance. |
 | [`9.10--with-consumers-own-environment.yaml`](job_templates/9.10--with-consumers-own-environment.yaml) | valid | Section 9.10 (RFC 0014): a WITH_CONSUMERS Service requests an ON_REQUEST Job Environment with values of its own, as a Docker Environment with its own image would be, and the Step requests it with different values. |
+| [`9.10--with-consumers-port-format-string.invalid.yaml`](job_templates/9.10--with-consumers-port-format-string.invalid.yaml) | invalid | Section 9.10 constraint 3 (RFC 0014): a WITH_CONSUMERS Service provides no port number, as a literal or as a format string. |
 
 ### `env_templates/`
 

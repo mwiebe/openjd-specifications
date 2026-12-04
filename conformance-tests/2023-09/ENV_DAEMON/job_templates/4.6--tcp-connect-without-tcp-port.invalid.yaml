@@ -1,5 +1,5 @@
-# Section 4 item 13 constraint 1, Section 4.6 constraint 3 (RFC 0014): a daemon whose
-# only port is UDP has no TCP port for the default TCP_CONNECT check.
+# Section 4 item 13 constraint 1, Section 4.6 constraint 4 (RFC 0014): a TCP_CONNECT
+# check needs a TCP port; this daemon's only port is UDP.
 specificationVersion: jobtemplate-2023-09
 extensions:
 - ENV_DAEMON
@@ -12,6 +12,8 @@ steps:
     ports:
     - name: main
       protocol: UDP
+    healthCheck:
+      type: TCP_CONNECT
     script:
       actions:
         onDaemonRun:

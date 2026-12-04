@@ -10,13 +10,14 @@
     which both extensions require, `COLOCATED_SERVICE` through `SERVICE`
   * RFC 0009, Service (`SERVICE`) (https://github.com/OpenJobDescription/openjd-specifications/issues/193), which
     `COLOCATED_SERVICE` extends and requires, and whose health check `ENV_DAEMON` uses without requiring it
+  * RFC 0010, Environment Parameters (`ENV_PARAMS`)
+    (https://github.com/OpenJobDescription/openjd-specifications/issues/209), which `COLOCATED_SERVICE` requires
+    through `SERVICE`, and which, where a document lists it, decides which Sessions enter an Environment, and so which
+    Sessions run its daemon
 * Related:
   * RFC 0008, Environment Wrap Actions (`WRAP_ACTIONS`)
     (https://github.com/OpenJobDescription/openjd-specifications/issues/132), whose wrap hooks this RFC extends to a
     daemon's actions
-  * RFC 0010, Environment Parameters (`ENV_PARAMS`)
-    (https://github.com/OpenJobDescription/openjd-specifications/issues/209), which decides which Sessions enter an
-    Environment, and so which Sessions run its daemon
 
 ## Summary
 
@@ -189,7 +190,7 @@ environment:
   variables:
     FOO_LICENSE_SERVER: "127.0.0.1:{{ Env.Port.main }}"
   healthCheck:
-    type: STDOUT  # Not the default TCP_CONNECT, which a container wrapper would defeat.
+    type: STDOUT  # Not TCP_CONNECT, which may not be used where a container wrapper wraps the daemon.
   restartPolicy:
     maxRestarts: 3
   script:
@@ -410,11 +411,12 @@ combinations of documents are newly rejected:
   that runs the Tasks, so the Job is rejected rather than run that way (see [Wrap hooks](#wrap-hooks)). A wrapper
   written before `ENV_DAEMON` keeps working for every combined Job whose Sessions enter no daemon's Environment after
   it, which includes every Job whose documents were all written before `ENV_DAEMON`.
-- An Environment Template that supplies a `WITH_CONSUMERS` Service with a `BY_DEFAULT` client Environment, attached to
-  a Job Template with an RFC 0009 Service that does not decline that Environment. The Job Template's Service enters
-  the client Environment, and so depends on the `WITH_CONSUMERS` Service, which §9.10 rejects (see [An `ANY_HOST`
-  Service does not depend on a `WITH_CONSUMERS` one](#an-any_host-service-does-not-depend-on-a-with_consumers-one)).
-  How Jobs Are Run recommends an `ON_REQUEST` client Environment for such a Service.
+- An Environment Template that supplies a `WITH_CONSUMERS` Service with a `BY_DEFAULT` client Environment, attached to a
+  Job Template, or followed by a later Environment Template, with an RFC 0009 Service that does not decline that
+  Environment. That Service enters the client Environment, and so depends on the `WITH_CONSUMERS` Service, which §9.10
+  rejects (see [An `ANY_HOST` Service does not depend on a `WITH_CONSUMERS`
+  one](#an-any_host-service-does-not-depend-on-a-with_consumers-one)). How Jobs Are Run recommends an `ON_REQUEST`
+  client Environment for such a Service.
 
 ### Form A: an Environment's daemon
 
@@ -430,8 +432,9 @@ items 12 to 14 add three fields to `<Environment>`, each permitted only with `on
   Environment](#ports-are-allocated-on-loopback-and-read-only-by-their-environment)).
 * *healthCheck*, RFC 0009's [§9.4](../wiki/2023-09-Template-Schemas.md#94-servicehealthcheck)
   `<ServiceHealthCheck>`, with its three probe types, defaults, and constraints, read for a daemon (see [The health
-  check is RFC 0009's](#the-health-check-is-rfc-0009s)). It defaults to a
-  `TCP_CONNECT` probe of every TCP port, and a daemon without one must give a `STDOUT` or `COMMAND` check.
+  check is RFC 0009's](#the-health-check-is-rfc-0009s)). Unlike a Service's, it is required and has no default (see
+  [A daemon's health check is required](#a-daemons-health-check-is-required)), and a `TCP_CONNECT` check needs a TCP
+  port.
 * *restartPolicy*, [§4.6.2](../wiki/2023-09-Template-Schemas.md#462-environmentdaemonrestartpolicy)
   `<EnvironmentDaemonRestartPolicy>`: `maxRestarts` alone, with no `completedTasks` (see [A relaunch does not fail
   the running Task](#a-relaunch-does-not-fail-the-running-task)).
@@ -537,7 +540,9 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
 ### Validation
 
 [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) lists the constraints that
-`ENV_DAEMON` adds, all checked at template validation, and the stage at which the wrapper check is made.
+`ENV_DAEMON` adds and the stage at which each is checked: most at template validation, a format string `maxRestarts`
+when the Job is created, and the wrapper check and the rule on a wrapped daemon's probe at template validation where
+the template shows the Environments a Session enters, and otherwise at Job creation.
 [§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service) gives the constraints
 of `COLOCATED_SERVICE` and their stages, and [§9.9](../wiki/2023-09-Template-Schemas.md#99-validation) indexes them
 with the other Service rules. The conformance suite's [ENV_DAEMON
@@ -687,8 +692,18 @@ probe would fail every time, and the daemon would never be READY. RFC 0009 avoid
 Service's ports are published by the wrapper; a daemon's ports are not published at all, by design. A wrapped daemon
 therefore uses `STDOUT`, which reads the wrap script's stdout, or `COMMAND`, whose probe runs through
 `onWrapDaemonHealthCheck` in the same container as the daemon. Making the error depend on whether the wrapper uses host
-networking was rejected, since the specification cannot see that. The cost falls on the default: a daemon with a TCP
-port that might be wrapped must give a health check. [Future Work](#future-work) lists ways to lift this.
+networking was rejected, since the specification cannot see that. The cost falls on daemons that speak only TCP and
+print nothing when ready: where they may be wrapped, they need a `COMMAND` probe. [Future Work](#future-work) lists ways
+to lift this.
+
+### A daemon's health check is required
+
+A Service's `healthCheck` defaults to a `TCP_CONNECT` probe of its TCP ports. A daemon's has no default. Because a
+wrapped daemon may not use `TCP_CONNECT`, the same default would make a template's validity depend on the queue: a Step
+Environment whose daemon declares a port and no health check would be valid on a queue without a container wrapper,
+and rejected on one with a Docker Environment that wraps it. A required field puts the choice in the template, where the
+author sees it and where the rule on wrapped daemons applies to what they wrote. The cost is two lines in a template
+that would have used the default.
 
 ### A daemon in a Service Session
 

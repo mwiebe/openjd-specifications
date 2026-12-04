@@ -7,7 +7,8 @@ The extension is unreleased: the runner skips this folder unless it is named or 
 
 `ENV_DAEMON` lets an Environment run a *daemon*, a long-lived process in each Session that enters the Environment,
 beside the Session's Tasks (Template Schemas §4.6). The daemon is the action `onDaemonRun`; the Session launches it
-after the Environment's `onEnter`, waits for it to be READY before anything else runs, keeps it running and probed while
+after the Environment's `onEnter`, holds back the next Environment's `onEnter` and the Tasks until it is READY, keeps it
+running and probed while
 the Session runs Tasks, relaunches it in place under its `restartPolicy`, and cancels it before the Environment's
 `onExit`. `ENV_DAEMON` requires `EXPR` and not `SERVICE`: the `healthCheck` is RFC 0009's `<ServiceHealthCheck>`,
 available with `ENV_DAEMON` alone.
@@ -16,8 +17,8 @@ available with `ENV_DAEMON` alone.
 # <Environment> (§4), each new field permitted only with onDaemonRun
 ports: [ { name: <Identifier>, protocol?: TCP | UDP }, ... ]   # 1–10, unique names, no number: runtime-allocated
                                                              #   on 127.0.0.1, read as Env.Port.<name>
-healthCheck: <ServiceHealthCheck>                            # §9.4; default TCP_CONNECT on every TCP port; a daemon
-                                                             #   with no TCP port gives STDOUT or COMMAND
+healthCheck: <ServiceHealthCheck>                            # §9.4; required, no default; TCP_CONNECT needs a TCP
+                                                             #   port, and is an error on a wrapped daemon
 restartPolicy: { maxRestarts?: <int> }                       # default 0; no completedTasks
 # <EnvironmentActions> (§4.3)
 onDaemonRun: <Action>                                        # the daemon; meets "onEnter or onExit"
@@ -34,15 +35,16 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 - **Extension gating** (§1.1 item 3, §4.6 constraint 5): `onDaemonRun` and the new fields need `ENV_DAEMON`, which
   needs `EXPR`; the daemon wrap hooks need both `WRAP_ACTIONS` and `ENV_DAEMON`; an Environment Template that defines a
   daemon lists `ENV_DAEMON` itself. `SERVICE` is not needed for `healthCheck`.
-- **Fields need a daemon** (§4.6 constraint 1): `ports`, `healthCheck`, `restartPolicy`, and `onDaemonHealthCheck`
-  are rejected on an Environment without `onDaemonRun`.
-- **Health check** (§4 item 13, §4.6 constraints 2 and 3, §9.4): `onDaemonHealthCheck` exactly when the type is
-  `COMMAND`; a daemon without a TCP port gives `STDOUT` or `COMMAND`; a `TCP_CONNECT` check names only TCP ports of
-  the Environment; §9.4's `STDOUT` rules on `readinessIntervalSeconds` and `failureThreshold` hold.
+- **Fields need a daemon** (§4.6 constraint 2): `ports`, `healthCheck`, `restartPolicy`, and `onDaemonHealthCheck`
+  are rejected on an Environment without `onDaemonRun`, and `healthCheck` is required with it.
+- **Health check** (§4 item 13, §4.6 constraint 4, §9.4): `onDaemonHealthCheck` exactly when the type is `COMMAND`;
+  a `TCP_CONNECT` check needs a TCP port and names only TCP ports of the Environment; §9.4's `STDOUT` rules on
+  `readinessIntervalSeconds` and `failureThreshold` hold.
 - **Ports** (§4 item 12, §4.6.1): 1–10, unique names, `TCP` or `UDP`, and no `port` number.
 - **Restart policy** (§4.6.2): `maxRestarts` only, 0 or more, literal or a format string; `completedTasks` is unknown.
 - **`Env.Port` scope** (§4 scope item 10, §4.6 constraint 4): a declared port of the same Environment, read where the
-  table above says; not from a Step's script, another Environment, a `timeout`, a `cancelation`, or an `enableIf`.
+  table above says; not from a Step's script, another Environment, a `timeout`, a `cancelation`, an `enableIf`, or
+  `hostRequirements`.
 - **Wrapping** (§4.3 `WRAP_ACTIONS` constraints 4 and 6): a wrapper that a Session enters before a daemon's Environment
   defines both daemon hooks, reported at template validation when both are in the Job Template and some Step's or
   Service's Sessions are known to enter both. The fixtures cover a wrapping Job Environment, a wrapping Step
@@ -50,7 +52,7 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
   daemon's Environment. A wrapper needs no daemon hooks for its own daemon, for a daemon entered before it, or when no
   daemon is entered after it, as for an `ON_REQUEST` wrapper that no daemon's Step requests;
   `WrappedEnv.*` is in scope in the daemon hooks and not in a daemon's own `onDaemonRun`; a wrapped daemon has no
-  `TCP_CONNECT` health check, given or defaulted, and uses `COMMAND` or `STDOUT`.
+  `TCP_CONNECT` health check and uses `COMMAND` or `STDOUT`.
 
 ## Fixtures
 
@@ -64,6 +66,7 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 | [`4.3--only-one-daemon-hook.invalid.yaml`](job_templates/4.3--only-one-daemon-hook.invalid.yaml) | invalid | Section 4.6 constraint 5 (RFC 0014): onWrapDaemonRun and onWrapDaemonHealthCheck are defined together or not at all. |
 | [`4.3--requested-wrapper-missing-hooks.invalid.yaml`](job_templates/4.3--requested-wrapper-missing-hooks.invalid.yaml) | invalid | Section 4.3 WRAP_ACTIONS constraint 6 (RFC 0014) with ENV_PARAMS: an ON_REQUEST wrapping Job Environment that a Step requests is known to be entered by that Step's Sessions, which then enter a Step Environment with a daemon, so the wrapper must define the daemon hooks. |
 | [`4.3--service-session-wrapper-before-daemon.invalid.yaml`](job_templates/4.3--service-session-wrapper-before-daemon.invalid.yaml) | invalid | Section 4.3 WRAP_ACTIONS constraint 6 and Section 4.6 item 11 (RFC 0014): the Step declines the daemon's Job Environment, but the Service's Sessions enter the wrapper and then the daemon's Environment, so the wrapper must define the daemon hooks. It defines RFC 0008's and RFC 0009's hooks, so that is the only error. |
+| [`4.3--service-session-wrapper-with-all-hooks.yaml`](job_templates/4.3--service-session-wrapper-with-all-hooks.yaml) | valid | Section 4.3 WRAP_ACTIONS constraint 6 and Section 4.6 item 11 (RFC 0014): a Service's Sessions enter a wrapper that defines RFC 0008's, RFC 0009's and the daemon hooks, and then a daemon's Job Environment, which the Step declines. |
 | [`4.3--step-wrapper-before-daemon-missing-hooks.invalid.yaml`](job_templates/4.3--step-wrapper-before-daemon-missing-hooks.invalid.yaml) | invalid | Section 4.3 WRAP_ACTIONS constraint 6 (RFC 0014): a wrapping Step Environment is entered before the Step Environment with a daemon that follows it, so it must define the daemon hooks. |
 | [`4.3--wrapped-env-in-daemon-run.invalid.yaml`](job_templates/4.3--wrapped-env-in-daemon-run.invalid.yaml) | invalid | Section 4 scope item 7 (RFC 0014): WrappedEnv.* may be referenced only in onWrapEnvEnter, onWrapEnvExit, and the onWrapDaemon* hooks, not in a daemon's own onDaemonRun. |
 | [`4.3--wrapper-missing-daemon-hooks.invalid.yaml`](job_templates/4.3--wrapper-missing-daemon-hooks.invalid.yaml) | invalid | Section 4.3 WRAP_ACTIONS constraint 6 (RFC 0014): every Session enters the wrapping Job Environment (the template does not list ENV_PARAMS) and then the Step Environment with a daemon, so the wrapper must define the daemon hooks. Both are in the Job Template, so the error is reported at template validation. |
@@ -75,9 +78,11 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 | [`4.6--command-without-health-check-action.invalid.yaml`](job_templates/4.6--command-without-health-check-action.invalid.yaml) | invalid | Section 4.6 constraint 2 (RFC 0014): a COMMAND health check needs onDaemonHealthCheck. |
 | [`4.6--daemon-in-on-request-environment.yaml`](job_templates/4.6--daemon-in-on-request-environment.yaml) | valid | Section 4.6 (RFC 0014) with ENV_PARAMS: an ON_REQUEST Job Environment with a daemon runs only in the Sessions of the Steps that request it. |
 | [`4.6--daemon-with-enter-and-exit.yaml`](job_templates/4.6--daemon-with-enter-and-exit.yaml) | valid | Section 4.6 items 1 and 6 (RFC 0014): a daemon with onEnter, which runs before it is launched, and onExit, which runs after it is stopped, and embedded files that all three actions read. |
+| [`4.6--daemon-without-health-check.invalid.yaml`](job_templates/4.6--daemon-without-health-check.invalid.yaml) | invalid | Section 4 item 13, Section 4.6 constraint 2 (RFC 0014): an Environment that defines onDaemonRun must give a healthCheck; it has no default. |
 | [`4.6--env-daemon-without-expr.invalid.yaml`](job_templates/4.6--env-daemon-without-expr.invalid.yaml) | invalid | Section 1.1 item 3 (RFC 0014): a document that lists ENV_DAEMON must also list EXPR. |
 | [`4.6--env-port-in-cancelation.invalid.yaml`](job_templates/4.6--env-port-in-cancelation.invalid.yaml) | invalid | Section 4 scope item 10 (RFC 0014): Env.Port is not in scope in an Action's cancelation, which with FEATURE_BUNDLE_1 is resolved when the Job is created. |
 | [`4.6--env-port-in-enable-if.invalid.yaml`](job_templates/4.6--env-port-in-enable-if.invalid.yaml) | invalid | Section 4 scope item 10 (RFC 0014) with ENV_PARAMS: Env.Port is not in scope in an Environment's enableIf, which is evaluated when the Job is created. |
+| [`4.6--env-port-in-host-requirements.invalid.yaml`](job_templates/4.6--env-port-in-host-requirements.invalid.yaml) | invalid | Section 4 scope item 10 (RFC 0014) with ENV_PARAMS: Env.Port is not in scope in a Job Environment's hostRequirements, which are resolved when the Job is created. |
 | [`4.6--env-port-in-let-and-embedded-file.yaml`](job_templates/4.6--env-port-in-let-and-embedded-file.yaml) | valid | Section 4 scope item 10 (RFC 0014): Env.Port is in scope in the Environment's script let and embedded files. |
 | [`4.6--env-port-in-other-environment.invalid.yaml`](job_templates/4.6--env-port-in-other-environment.invalid.yaml) | invalid | Section 4 scope item 10, Section 4.6 constraint 4 (RFC 0014): another Environment cannot read a daemon's Env.Port, even one entered after it. |
 | [`4.6--env-port-in-step-script.invalid.yaml`](job_templates/4.6--env-port-in-step-script.invalid.yaml) | invalid | Section 4 scope item 10, Section 4.6 constraint 4 (RFC 0014): only the Environment that declares a port can read Env.Port; a Step's script cannot. |
@@ -87,7 +92,6 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 | [`4.6--health-check-without-daemon.invalid.yaml`](job_templates/4.6--health-check-without-daemon.invalid.yaml) | invalid | Section 4 item 13, Section 4.6 constraint 1 (RFC 0014): healthCheck is permitted only on an Environment that defines onDaemonRun. |
 | [`4.6--health-check-without-service-extension.yaml`](job_templates/4.6--health-check-without-service-extension.yaml) | valid | Section 4.6 (RFC 0014): ENV_DAEMON does not require SERVICE. A Job Template that lists only ENV_DAEMON and EXPR uses the full ServiceHealthCheck object, here a STDOUT heartbeat. |
 | [`4.6--job-environment-daemon.yaml`](job_templates/4.6--job-environment-daemon.yaml) | valid | Section 4.6 (RFC 0014): a Job Environment may run a daemon. Without ENV_PARAMS every Session enters it, so every Session of the Job runs one. |
-| [`4.6--no-port-no-health-check.invalid.yaml`](job_templates/4.6--no-port-no-health-check.invalid.yaml) | invalid | Section 4 item 13 constraint 1, Section 4.6 constraint 3 (RFC 0014): a daemon without a TCP port must give a STDOUT or COMMAND health check; the default TCP_CONNECT would have nothing to probe. |
 | [`4.6--on-daemon-run-without-extension.invalid.yaml`](job_templates/4.6--on-daemon-run-without-extension.invalid.yaml) | invalid | Section 4.3 item 7 (RFC 0014): onDaemonRun requires the ENV_DAEMON extension. Without it, it is an unknown field. The Environment also has an onEnter, so that it meets the base rule that it defines onEnter or onExit. |
 | [`4.6--ports-without-daemon.invalid.yaml`](job_templates/4.6--ports-without-daemon.invalid.yaml) | invalid | Section 4 item 12, Section 4.6 constraint 1 (RFC 0014): ports are permitted only on an Environment that defines onDaemonRun. |
 | [`4.6--restart-policy-without-daemon.invalid.yaml`](job_templates/4.6--restart-policy-without-daemon.invalid.yaml) | invalid | Section 4 item 14, Section 4.6 constraint 1 (RFC 0014): restartPolicy is permitted only on an Environment that defines onDaemonRun. |
@@ -97,16 +101,15 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 | [`4.6--tcp-connect-named-ports.yaml`](job_templates/4.6--tcp-connect-named-ports.yaml) | valid | Section 4 item 13 constraint 2 (RFC 0014): a TCP_CONNECT check that names one of two TCP ports, beside a UDP port it does not probe. |
 | [`4.6--tcp-connect-names-udp-port.invalid.yaml`](job_templates/4.6--tcp-connect-names-udp-port.invalid.yaml) | invalid | Section 4 item 13 constraint 2 (RFC 0014), Section 9.4 item 2: a TCP_CONNECT check may not name a UDP port. |
 | [`4.6--tcp-connect-names-undeclared-port.invalid.yaml`](job_templates/4.6--tcp-connect-names-undeclared-port.invalid.yaml) | invalid | Section 4 item 13 constraint 2 (RFC 0014), Section 9.4 item 2: a TCP_CONNECT check names only ports of the Environment. |
+| [`4.6--tcp-connect-without-tcp-port.invalid.yaml`](job_templates/4.6--tcp-connect-without-tcp-port.invalid.yaml) | invalid | Section 4 item 13 constraint 1, Section 4.6 constraint 4 (RFC 0014): a TCP_CONNECT check needs a TCP port; this daemon's only port is UDP. |
 | [`4.6--two-daemons-in-one-session.yaml`](job_templates/4.6--two-daemons-in-one-session.yaml) | valid | Section 4.6 item 9 (RFC 0014): a Job Environment and a Step Environment each run a daemon in the same Session. |
-| [`4.6--udp-only-default-health-check.invalid.yaml`](job_templates/4.6--udp-only-default-health-check.invalid.yaml) | invalid | Section 4 item 13 constraint 1, Section 4.6 constraint 3 (RFC 0014): a daemon whose only port is UDP has no TCP port for the default TCP_CONNECT check. |
 | [`4.6--wrapped-daemon-command-check.yaml`](job_templates/4.6--wrapped-daemon-command-check.yaml) | valid | Section 4.6 (RFC 0014): a wrapped daemon with a TCP port uses a COMMAND health check, whose probe runs through onWrapDaemonHealthCheck. |
-| [`4.6--wrapped-daemon-explicit-tcp-connect.invalid.yaml`](job_templates/4.6--wrapped-daemon-explicit-tcp-connect.invalid.yaml) | invalid | Section 4.6 (RFC 0014): an explicit TCP_CONNECT health check is an error on a daemon that a wrapper wraps, as the default one is. The wrapper defines the daemon hooks, so that is the only error. |
-| [`4.6--wrapped-daemon-tcp-connect.invalid.yaml`](job_templates/4.6--wrapped-daemon-tcp-connect.invalid.yaml) | invalid | Section 4.6 (RFC 0014): a TCP_CONNECT health check, here the default for a daemon with a TCP port, is an error on a daemon that a wrapper wraps, since the probe connects from the Worker Host. The wrapper defines the daemon hooks, so that is the only error. |
+| [`4.6--wrapped-daemon-tcp-connect.invalid.yaml`](job_templates/4.6--wrapped-daemon-tcp-connect.invalid.yaml) | invalid | Section 4.6 (RFC 0014): a TCP_CONNECT health check is an error on a daemon that a wrapper wraps, since the probe connects from the Worker Host. The wrapper defines the daemon hooks, so that is the only error. |
 | [`4.6.1--duplicate-port-name.invalid.yaml`](job_templates/4.6.1--duplicate-port-name.invalid.yaml) | invalid | Section 4 item 12 constraint 3 (RFC 0014): no two ports may have the same name. |
 | [`4.6.1--empty-ports.invalid.yaml`](job_templates/4.6.1--empty-ports.invalid.yaml) | invalid | Section 4 item 12 constraint 1 (RFC 0014): ports, if given, has at least one element. |
 | [`4.6.1--more-than-ten-ports.invalid.yaml`](job_templates/4.6.1--more-than-ten-ports.invalid.yaml) | invalid | Section 4 item 12 constraint 2 (RFC 0014): at most 10 ports. |
-| [`4.6.1--port-default-tcp-health-check.yaml`](job_templates/4.6.1--port-default-tcp-health-check.yaml) | valid | Section 4 items 12 and 13, Section 4.6.1 (RFC 0014): a daemon with one TCP port and no healthCheck, which defaults to TCP_CONNECT on that port. The Environment reads Env.Port.main in its variables and in onDaemonRun's args, and hands the number to the Tasks through the variable. |
 | [`4.6.1--port-number.invalid.yaml`](job_templates/4.6.1--port-number.invalid.yaml) | invalid | Section 4.6.1 (RFC 0014): a daemon's port has no fixed number; `port` is an unknown property of EnvironmentDaemonPort. |
+| [`4.6.1--port-tcp-connect-health-check.yaml`](job_templates/4.6.1--port-tcp-connect-health-check.yaml) | valid | Section 4 items 12 and 13, Section 4.6.1 (RFC 0014): a daemon with one TCP port and a TCP_CONNECT health check, which probes that port. The Environment reads Env.Port.main in its variables and in onDaemonRun's args, and hands the number to the Tasks through the variable. |
 | [`4.6.1--ten-ports.yaml`](job_templates/4.6.1--ten-ports.yaml) | valid | Section 4 item 12 constraint 2 (RFC 0014): an Environment may declare 10 ports. |
 | [`4.6.1--udp-port-with-stdout.yaml`](job_templates/4.6.1--udp-port-with-stdout.yaml) | valid | Section 4.6.1 (RFC 0014): a daemon whose only port is UDP gives a STDOUT (or COMMAND) health check, since TCP_CONNECT would have nothing to probe. |
 | [`4.6.1--unknown-protocol.invalid.yaml`](job_templates/4.6.1--unknown-protocol.invalid.yaml) | invalid | Section 4.6.1 item 2 (RFC 0014): protocol is TCP or UDP. |
@@ -140,7 +143,6 @@ No job-run fixtures yet: they need an implementation that runs daemons. These ar
   UNHEALTHY and relaunches it;
 - two daemons in one Session start in entry order and stop in reverse;
 - `Env.Port` values reach a Task through `variables`, and a `TCP_CONNECT` probe of `127.0.0.1` succeeds;
-- a wrapper from a document without `ENV_DAEMON`, attached before a daemon's Environment, is rejected at Job creation;
 - an exit of the daemon after the Session has begun to exit is not a failure, and a Session canceled while its daemon
   is not READY exits at once without waiting for it;
 - a daemon that exits before it was ever READY may be re-entered with new port numbers, using one restart, and its
@@ -149,4 +151,9 @@ No job-run fixtures yet: they need an implementation that runs daemons. These ar
 - the daemon's process environment has the variables of earlier Environments and of its own `onEnter`, not of later
   ones;
 - with `WRAP_ACTIONS`, an inner daemon runs as `onWrapDaemonRun` and the wrapper's own daemon is not wrapped;
-- with `ENV_PARAMS`, an `ON_REQUEST` daemon runs only in the Sessions of the Steps that request it.
+- with `ENV_PARAMS`, an `ON_REQUEST` daemon runs only in the Sessions of the Steps that request it;
+- a Session that exits only Environments entered after the daemon's keeps the daemon supervised;
+- a FAILED daemon in a Service Session after `onRun` launched begins a new Service Session.
+
+Job creation fixtures to add, with Environment Templates: a wrapper from a document without `ENV_DAEMON`, attached
+before a daemon's Environment, is rejected; a format string `maxRestarts` that resolves below 0 is rejected.

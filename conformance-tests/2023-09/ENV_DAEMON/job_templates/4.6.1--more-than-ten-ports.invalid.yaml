@@ -20,6 +20,8 @@ steps:
     - name: p8
     - name: p9
     - name: p10
+    healthCheck:
+      type: TCP_CONNECT
     script:
       actions:
         onDaemonRun:

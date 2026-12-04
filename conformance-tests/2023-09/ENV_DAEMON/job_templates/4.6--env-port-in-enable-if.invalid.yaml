@@ -13,6 +13,8 @@ steps:
     enableIf: Env.Port.main > 0
     ports:
     - name: main
+    healthCheck:
+      type: TCP_CONNECT
     script:
       actions:
         onDaemonRun:

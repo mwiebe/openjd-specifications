@@ -1,6 +1,5 @@
-# Section 4 item 13 constraint 1, Section 4.6 constraint 3 (RFC 0014): a daemon
-# without a TCP port must give a STDOUT or COMMAND health check; the default
-# TCP_CONNECT would have nothing to probe.
+# Section 4 item 13, Section 4.6 constraint 2 (RFC 0014): an Environment that
+# defines onDaemonRun must give a healthCheck; it has no default.
 specificationVersion: jobtemplate-2023-09
 extensions:
 - ENV_DAEMON

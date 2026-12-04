@@ -15,6 +15,8 @@ environment:
   - name: main
   variables:
     FOO_LICENSE_SERVER: "127.0.0.1:{{ Env.Port.main }}"
+  healthCheck:
+    type: STDOUT
   restartPolicy:
     maxRestarts: 3
   script:

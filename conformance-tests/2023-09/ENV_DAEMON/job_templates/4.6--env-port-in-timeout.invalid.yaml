@@ -12,6 +12,8 @@ steps:
   - name: Daemon
     ports:
     - name: main
+    healthCheck:
+      type: TCP_CONNECT
     script:
       actions:
         onDaemonRun:
