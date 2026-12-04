@@ -294,9 +294,12 @@ keeps its result: a daemon serves only the Tasks of its own **Session**, and its
 completed Task produced. Each time a **Session** enters the **Environment**, it starts with all of its restarts and with
 newly chosen ports.
 
-A **Session** never waits for a daemon in order to exit. Once it begins to exit, because it is ending, has failed or
-been canceled, or is moving to Tasks that need other **Environments**, a daemon that is not **READY** is canceled at
-once, a pending relaunch is dropped, and an exit of the daemon is no longer a failure.
+A **Session** never waits for a daemon in order to exit. Once it begins to exit the daemon's **Environment**, because
+it is ending, has failed or been canceled, or is moving to Tasks that need other **Environments** in its place, a
+daemon that is not **READY** is canceled at once, a pending relaunch is dropped, and an exit of the daemon is no longer
+a failure. A **Session** that exits only **Environments** entered after the daemon's, to enter others in their place,
+keeps the daemon running and supervised, and enters the others only once it is **READY**. In a **Service Session**, the
+**Service**'s own `onEnter` and `onRun` also wait for the daemon to be **READY**.
 
 An **Environment** has at most one daemon. A **Session** that enters several **Environments** with daemons runs each,
 makes each **READY** before it enters the next **Environment**, and stops them in the reverse order. A daemon's
