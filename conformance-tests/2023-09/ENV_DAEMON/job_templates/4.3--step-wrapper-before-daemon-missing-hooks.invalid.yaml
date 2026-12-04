@@ -1,0 +1,37 @@
+# Section 4.3 WRAP_ACTIONS constraint 6 (RFC 0014): a wrapping Step Environment is
+# entered before the Step Environment with a daemon that follows it, so it must
+# define the daemon hooks.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- WRAP_ACTIONS
+- ENV_DAEMON
+- EXPR
+name: TestJob
+steps:
+- name: Step1
+  stepEnvironments:
+  - name: Wrapper
+    script:
+      actions:
+        onWrapEnvEnter:
+          command: python
+          args: ["-c", "print()", "{{ WrappedEnv.Name }}"]
+        onWrapTaskRun:
+          command: python
+          args: ["-c", "print()", "{{ WrappedAction.Command }}"]
+        onWrapEnvExit:
+          command: python
+          args: ["-c", "print()", "{{ WrappedEnv.Name }}"]
+  - name: Daemon
+    healthCheck:
+      type: STDOUT
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "print('openjd_service_ready: up')"]
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]

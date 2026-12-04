@@ -1,0 +1,27 @@
+# Section 4 scope item 10 (RFC 0014): Env.Port is not in scope in an Action's
+# cancelation, which with FEATURE_BUNDLE_1 is resolved when the Job is created.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_DAEMON
+- FEATURE_BUNDLE_1
+- EXPR
+name: TestJob
+steps:
+- name: Step1
+  stepEnvironments:
+  - name: Daemon
+    ports:
+    - name: main
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "print()"]
+          cancelation:
+            mode: NOTIFY_THEN_TERMINATE
+            notifyPeriodInSeconds: "{{ Env.Port.main }}"
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]

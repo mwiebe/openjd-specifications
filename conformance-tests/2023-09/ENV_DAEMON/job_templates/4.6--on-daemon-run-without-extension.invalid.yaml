@@ -1,5 +1,6 @@
 # Section 4.3 item 7 (RFC 0014): onDaemonRun requires the ENV_DAEMON extension.
-# Without it, it is an unknown field.
+# Without it, it is an unknown field. The Environment also has an onEnter, so that it
+# meets the base rule that it defines onEnter or onExit.
 specificationVersion: jobtemplate-2023-09
 extensions:
 - EXPR
@@ -8,10 +9,11 @@ steps:
 - name: Step1
   stepEnvironments:
   - name: Daemon
-    healthCheck:
-      type: STDOUT
     script:
       actions:
+        onEnter:
+          command: python
+          args: ["-c", "print()"]
         onDaemonRun:
           command: python
           args: ["-c", "print('openjd_service_ready: up')"]

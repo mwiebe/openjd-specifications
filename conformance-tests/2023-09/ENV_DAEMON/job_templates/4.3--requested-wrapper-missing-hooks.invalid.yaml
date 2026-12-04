@@ -1,0 +1,43 @@
+# Section 4.3 WRAP_ACTIONS constraint 6 (RFC 0014) with ENV_PARAMS: an ON_REQUEST
+# wrapping Job Environment that a Step requests is known to be entered by that
+# Step's Sessions, which then enter a Step Environment with a daemon, so the wrapper
+# must define the daemon hooks.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- WRAP_ACTIONS
+- ENV_DAEMON
+- ENV_PARAMS
+- EXPR
+name: TestJob
+jobEnvironments:
+- name: Wrapper
+  activation: ON_REQUEST
+  script:
+    actions:
+      onWrapEnvEnter:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}"]
+      onWrapTaskRun:
+        command: python
+        args: ["-c", "print()", "{{ WrappedAction.Command }}"]
+      onWrapEnvExit:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}"]
+steps:
+- name: Step1
+  dependencies:
+  - environment: Wrapper
+  stepEnvironments:
+  - name: Daemon
+    healthCheck:
+      type: STDOUT
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "print('openjd_service_ready: up')"]
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]

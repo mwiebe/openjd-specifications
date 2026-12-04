@@ -1,14 +1,16 @@
 # Section 1.2 item 3 (RFC 0014): an Environment Template that defines a daemon must
-# list ENV_DAEMON itself.
+# list ENV_DAEMON itself. It has an onEnter, so the Environment is valid apart from
+# that.
 specificationVersion: environment-2023-09
 extensions:
 - EXPR
 environment:
   name: Daemon
-  healthCheck:
-    type: STDOUT
   script:
     actions:
+      onEnter:
+        command: python
+        args: ["-c", "print()"]
       onDaemonRun:
         command: python
         args: ["-c", "print('openjd_service_ready: up')"]
