@@ -277,13 +277,17 @@ steps:
             - "http://{{ join_host_port(Service.Detector.api.connectAddress, Service.Detector.api.port) }}"
 ```
 
-The queue's Docker Environment wraps the detector's actions with RFC 0009's `onWrapServiceRun` hooks and the render's
-with `onWrapTaskRun`. A Docker Environment that derives a GPU amount from its `Gpus` parameter, as the sample in this
-repository does, adds one GPU to the combined host requirements of each side that sets it, and a host instance's amounts
-are reserved apart from the render Session's, so each host needs two GPUs. To share one GPU, the template gives `Gpus`
-to one side only and has the other reach the GPU some other way, which this specification does not provide. Each host
-runs two containers, and the scheduler gives each host's detector a `connectAddress` that the render's container reaches
-on that host.
+The example needs a Docker Environment that lists `SERVICE`, defines RFC 0009's `onWrapService*` hooks, and makes a
+Service's ports reachable, for example with host networking or by publishing `WrappedService.Ports` when it starts the
+Service's container. The Docker sample in this repository,
+`samples/v2023-09/environment_templates/docker-env-params.yaml`, does neither: it runs every action with `docker exec`
+in one container per Session, so a queue that attaches it rejects this Job (§1.2.2 item 4). Such a Docker Environment
+wraps the detector's actions with `onWrapServiceRun` and the render's with `onWrapTaskRun`. A Docker Environment that
+derives a GPU amount from its `Gpus` parameter, as the sample in this repository does, adds one GPU to the combined host
+requirements of each side that sets it, and a host instance's amounts are reserved apart from the render Session's, so
+each host needs two GPUs. To share one GPU, the template gives `Gpus` to one side only and has the other reach the GPU
+some other way, which this specification does not provide. Each host runs two containers, and the scheduler gives each
+host's detector a `connectAddress` that the render's container reaches on that host.
 
 ### Execution order
 
@@ -580,9 +584,10 @@ no endpoint, and no Service Session, and nothing of `SERVICE`'s scheduling appli
 require `ENV_PARAMS` and make every form A implementation accept, and so validate, Services. §4.6 therefore makes the
 §9.4 object, its states, and the message available with `ENV_DAEMON` alone, and says how to read §9.4 for a daemon.
 The cost is that §9.4 now serves two extensions, so a later change to it must say whether it applies to daemons.
-`ENV_DAEMON` requires `EXPR`, as `WRAP_ACTIONS`, `ENV_PARAMS`, and `SERVICE` do. `Env.Port.<name>` is an `int`,
-which is a type only the Expression Language has; the health check's numeric fields follow §9.5.1's `int?` rules; and
-a daemon's command line, built from ports and paths, is the kind that needs `repr_sh`.
+`ENV_DAEMON` requires `EXPR`, as `WRAP_ACTIONS`, `ENV_PARAMS`, and `SERVICE` do. Templates use `Env.Port.<name>` as
+a typed `int` in expressions, such as `"http://127.0.0.1:" + string(Env.Port.http)` in a `let` binding; the health
+check's numeric fields follow §9.5.1's `int?` rules for a whole-field expression; and a daemon's command line, built
+from ports and paths, is the kind that needs `repr_sh`.
 
 ### A daemon is an action of the Environment
 

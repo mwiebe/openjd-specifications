@@ -1,0 +1,42 @@
+# Section 4.6.3 (RFC 0014): a daemon whose Environment is entered before the wrapper
+# is not wrapped, so its TCP_CONNECT check is allowed, and the wrapper needs no
+# daemon hooks.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- WRAP_ACTIONS
+- ENV_DAEMON
+- EXPR
+name: TestJob
+jobEnvironments:
+- name: Daemon
+  ports:
+  - name: main
+  healthCheck:
+    type: TCP_CONNECT
+  script:
+    actions:
+      onDaemonRun:
+        command: python
+        args: ["-c", "print()"]
+- name: Wrapper
+  script:
+    actions:
+      onEnter:
+        command: python
+        args: ["-c", "print()"]
+      onWrapEnvEnter:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}"]
+      onWrapTaskRun:
+        command: python
+        args: ["-c", "print()", "{{ WrappedAction.Command }}"]
+      onWrapEnvExit:
+        command: python
+        args: ["-c", "print()", "{{ WrappedEnv.Name }}"]
+steps:
+- name: Step1
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]
