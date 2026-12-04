@@ -190,7 +190,7 @@ environment:
   variables:
     FOO_LICENSE_SERVER: "127.0.0.1:{{ Env.Port.main }}"
   healthCheck:
-    type: STDOUT  # Not TCP_CONNECT, which may not be used where a container wrapper wraps the daemon.
+    type: STDOUT  # Not TCP_CONNECT, which may not be used where a wrapping Environment wraps the daemon.
   restartPolicy:
     maxRestarts: 3
   script:
@@ -262,7 +262,8 @@ steps:
           Gpus: "all"
     hostRequirements:
       amounts:
-        # The Step's Sessions reserve the GPU; the detector declares no GPU amount of its own.
+        # The Step's Sessions reserve the GPU; the detector declares no GPU amount of its own. A real Docker
+        # Environment would pass both containers the GPU the Session reserved, rather than "all".
         - name: amount.worker.gpu
           min: 1
     parameterSpace:
@@ -386,7 +387,7 @@ unless another page is named.
 |------|------------|
 | **Daemon** | The long-lived process of an Environment's `onDaemonRun` action, run in each Session that enters the Environment ([§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon)). |
 | **Instance** | One launch of `onDaemonRun`, as one launch of a Service's `onRun` is an instance of the Service. A relaunch creates a new instance. |
-| **UNREADY / READY / UNHEALTHY / FAILED** | The states RFC 0009 defines for a Service ([Service lifecycle](../wiki/How-Jobs-Are-Run.md#service-lifecycle)), used for a daemon with the same meanings. |
+| **UNREADY / READY / UNHEALTHY / FAILED** | The states RFC 0009 defines for a Service ([Service lifecycle](../wiki/How-Jobs-Are-Run.md#service-lifecycle)), used for a daemon with the same meanings, except that a FAILED daemon fails its Environment and its Session ([§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 5). |
 | **Placement** | Where the scheduler runs a Service: `ANY_HOST`, RFC 0009's one instance on a host it chooses, or `WITH_CONSUMERS`, an instance on each host that runs Tasks in the Service's scope ([§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service)). |
 | **Host instance** | For a `WITH_CONSUMERS` Service, its instances on one Worker Host, with their Service Sessions, state, and count of restarts. |
 | **Form A, form B** | Used in this RFC only: the daemon of an Environment (`ENV_DAEMON`), and the Service placed with its consumers (`COLOCATED_SERVICE`). |
@@ -432,7 +433,8 @@ items 12 to 14 add three fields to `<Environment>`, each permitted only with `on
   Environment](#ports-are-allocated-on-loopback-and-read-only-by-their-environment)).
 * *healthCheck*, RFC 0009's [§9.4](../wiki/2023-09-Template-Schemas.md#94-servicehealthcheck)
   `<ServiceHealthCheck>`, with its three probe types, defaults, and constraints, read for a daemon (see [The health
-  check is RFC 0009's](#the-health-check-is-rfc-0009s)). Unlike a Service's, it is required and has no default (see
+  check is RFC 0009's](#the-health-check-is-rfc-0009s)). §9.4 gains a note that a later change to it applies to
+  daemons unless it says otherwise. Unlike a Service's, it is required and has no default (see
   [A daemon's health check is required](#a-daemons-health-check-is-required)), and a `TCP_CONNECT` check needs a TCP
   port.
 * *restartPolicy*, [§4.6.2](../wiki/2023-09-Template-Schemas.md#462-environmentdaemonrestartpolicy)
@@ -461,11 +463,14 @@ expiry is a failure of the daemon.
 
 A port's number is `Env.Port.<name>`, an `int`, readable only in the Environment that declares the port: its
 *variables*, its script's `let`, its actions' *command* and *args*, and its embedded files. The Environment passes the
-number to the Environments entered after it and to the Tasks through its *variables*, as the model server example
-shows. [§4](../wiki/2023-09-Template-Schemas.md#4-environment) adds `Env.Port.*` to the format string scopes of an
-Environment as item 10, [§7.3.1](../wiki/2023-09-Template-Schemas.md#731-value-references) adds its row, and
-[§7.4](../wiki/2023-09-Template-Schemas.md#74-template-processing-stages) adds it to the values unknown at Job
-creation and known at task execution. The Expression Language adds an [Environment Daemon
+number to the Environments entered after it and to the Tasks through its *variables*, as the model server example shows.
+[§4](../wiki/2023-09-Template-Schemas.md#4-environment) adds `Env.Port.*` to the format string scopes of an Environment
+as item 10, the [§3.6.2](../wiki/2023-09-Template-Schemas.md#362-let-binding-scope-summary) table adds it to what an
+`<EnvironmentScript>`'s `let` may read, [§7.3.2](../wiki/2023-09-Template-Schemas.md#732-env_params-scope-summary) adds
+a row for the daemon's numbers resolved at Job creation and lists `Env.Port.*` among the values they may not read,
+[§7.3.1](../wiki/2023-09-Template-Schemas.md#731-value-references) adds its row, and
+[§7.4](../wiki/2023-09-Template-Schemas.md#74-template-processing-stages) adds it to the values unknown at Job creation
+and known at task execution. The Expression Language adds an [Environment Daemon
 Symbols](../wiki/2026-02-Expression-Language.md#environment-daemon-symbols) table.
 
 ### Wrap hooks
@@ -522,8 +527,8 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
    goes only to a host that also satisfies the Service's combined host requirements, with the Service Session's amounts
    reserved apart from the Task Sessions', so a Service and a Step that share a GPU declare it on one side only. When
    the Job is created, each Step's attribute requirements and those of every `WITH_CONSUMERS` Service whose scope
-   includes it are checked together, so a Job whose attribute requirements no host could satisfy is rejected; amounts
-   are not checked (§9.10).
+   includes it are checked together, so a Job whose combined attribute requirements contradict each other is rejected;
+   amounts are not checked (§9.10).
 2. **Readiness.** Only the host's own Tasks, and the Environments that list the Service, or are Step Environments of a
    Step that lists it, in Sessions on that host, wait for its host instance.
 3. **Endpoint.** `connectAddress` need reach the service process only from the Sessions on its host, but from inside
@@ -655,7 +660,7 @@ OpenJD supports except older Windows releases, which is why ports are offered as
 
 ### The Session's exit does not wait for its daemon
 
-A daemon holds back the rest of its Session until it is READY, so that nothing races it. Its exit must not wait for it,
+A daemon holds back what could race it until it is READY, so that nothing races it. Its exit must not wait for it,
 or a daemon that never becomes READY would hold a failed or canceled Session open, each readiness timeout counting as a
 new failure. Once a Session begins to exit the daemon's Environment, a daemon that is not READY is canceled at once,
 and its later events are not failures. The trade-off is that the `onExit` of an Environment entered after the daemon's
@@ -672,6 +677,16 @@ is among them, its daemon is stopped as for any exit.
 The gate holds back only what could race the daemon: entering the next Environment and launching its daemon, the next
 Task, and a Service's `onEnter` and the launch of its `onRun`. Everything else, such as the probes and relaunches of
 other daemons and the Session's exits, carries on, so one daemon's outage does not use up another's readiness timeout.
+
+### A count of restarts per entry, with no rate window
+
+`maxRestarts` counts relaunches for each time a Session enters the Environment, as RFC 0009's counts them for a Service
+Session, with no window after which the count resets and no required delay between relaunches. systemd and Kubernetes
+limit restarts by rate and back off between them, because their units run indefinitely. A daemon lives only as long as
+its Session is inside its Environment, which is bounded by the work the Session runs, so a count is enough, and it
+reads the same as a Service's. A daemon that crashes in a loop uses up its restarts quickly and fails its Session,
+which is the outcome the author asked for with a small count. §4.6 lets a runtime wait briefly before a relaunch, which
+is all a backoff would add here.
 
 ### A daemon's policy is fixed for the Job
 
@@ -856,7 +871,9 @@ serves puts them there. `openjd_redacted_env` from a daemon sets nothing but its
   forms.
 * **systemd** units with `BindsTo=` or `PartOf=` a session or another unit are started and stopped with it. A
   `Type=notify` service tells systemd it is ready with `sd_notify("READY=1")`, which is what the `STDOUT` probe and
-  `openjd_service_ready` do, and `Restart=on-failure` with `StartLimitBurst=` bounds restarts as `maxRestarts` does.
+  `openjd_service_ready` do. `Restart=on-failure` relaunches a unit after `RestartSec=`, and `StartLimitBurst=` limits
+  how many starts may happen within `StartLimitIntervalSec=`, a rate rather than the lifetime count that `maxRestarts`
+  is.
 * **Slurm** runs a per-node `Prolog` and `Epilog` around each job's steps on a node, which sites use to start node-local
   daemons. A prolog has no readiness check and no supervision: a daemon it starts is the `nohup` pattern this RFC
   replaces, and its failure is noticed only when a job step fails.

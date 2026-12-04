@@ -8,7 +8,7 @@ The extension is unreleased: the runner skips this folder unless it is named or 
 `ENV_DAEMON` lets an Environment run a *daemon*, a long-lived process in each Session that enters the Environment,
 beside the Session's Tasks (Template Schemas §4.6). The daemon is the action `onDaemonRun`; the Session launches it
 after the Environment's `onEnter`, holds back what could race it (§4.6 item 2: entering the next Environment, Tasks and
-Chunks, and a Service's own actions) until it is READY, keeps it running and probed while
+Chunks, and a Service's `onEnter` and launches of its `onRun`) until it is READY, keeps it running and probed while
 the Session runs Tasks, relaunches it in place under its `restartPolicy`, and cancels it before the Environment's
 `onExit`. `ENV_DAEMON` requires `EXPR` and not `SERVICE`: the `healthCheck` is RFC 0009's `<ServiceHealthCheck>`,
 available with `ENV_DAEMON` alone.
