@@ -26,7 +26,7 @@ placement: ANY_HOST | WITH_CONSUMERS   # optional, default ANY_HOST, case-sensit
 - **Dependencies** (§9.10 constraint 1): an `ANY_HOST` Service may not depend on a `WITH_CONSUMERS` Service, by listing
   it or by entering a Job Environment that lists it; a `WITH_CONSUMERS` Service may depend on either.
 - **Scope** (§9.1): a `WITH_CONSUMERS` Service is scoped as any Service, including through a Job Environment that lists
-  it, and an Environment Template may supply one.
+  it, and an Environment Template may supply one, with an `ON_REQUEST` client Environment.
 
 Every valid fixture also follows RFC 0009's rules, for example that a Service does not enter a client Environment that
 lists it.
@@ -56,7 +56,7 @@ lists it.
 
 | Fixture | Expect | What it checks |
 |---|---|---|
-| [`1.2--external-with-consumers-service.yaml`](env_templates/1.2--external-with-consumers-service.yaml) | valid | Section 1.2 item 6 / Section 9.10 (RFC 0014): an Environment Template may supply a WITH_CONSUMERS Service, with a client Environment that the Service declines. |
+| [`1.2--external-with-consumers-service.yaml`](env_templates/1.2--external-with-consumers-service.yaml) | valid | Section 1.2 item 6 / Section 9.10 (RFC 0014): an Environment Template may supply a WITH_CONSUMERS Service with a client Environment. The client is ON_REQUEST, as How Jobs Are Run recommends, so a Job Template's ANY_HOST Services do not enter it, and the Service's own Sessions do not either. |
 
 ## Job-run fixtures to add with the prototype
 
@@ -68,6 +68,10 @@ lists it.
   theirs;
 - under `RERUN`, a failure returns the completed Tasks of the scope (on one host, all of them);
 - `connectAddress` reaches the service process from a Task on the same host.
+
+Job creation fixtures to add: a `WITH_CONSUMERS` Service whose combined attribute requirements conflict with a scoped
+Step's is rejected, and an external `ANY_HOST` Service of an Environment Template that depends on an external
+`WITH_CONSUMERS` one is rejected.
 
 Rules that need several hosts, such as readiness per host, restarts per host, ending a `KEEP` host instance early, and
 host loss, need a multi-host scheduler to test.

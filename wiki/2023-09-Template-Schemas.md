@@ -2537,7 +2537,8 @@ The format string scopes available to format strings within an Environment are:
 10. `Env.Port.<name>` — The number of the port `<name>` of this Environment's *ports*, an `int`. Available within this
     Environment's *variables*, its script's `let`, the *command* and *args* of its Actions, and its embedded files. Not
     available in an Action's *timeout* or *cancelation*, which with `FEATURE_BUNDLE_1` are resolved when the Job is
-    created, nor in *hostRequirements* or *enableIf*. No other Environment, and no Step or Service, can reference it.
+    created, nor in the Environment's *hostRequirements* or *enableIf*. No other Environment, and no Step or Service,
+    can reference it.
     An Environment passes a port to the Environments entered after it and to the Tasks through its *variables* (see
     [Environment daemons](#46-environment-daemons-extension-env_daemon)). Available with the `ENV_DAEMON` extension.
 
@@ -2908,17 +2909,17 @@ template authors. The rules are:
    Environment's daemon, "*onRun*" as *onDaemonRun*, "*onHealthCheck*" as *onDaemonHealthCheck*, and the Service's
    *ports* as the Environment's. A daemon has no `bindAddress`: a `TCP_CONNECT` probe connects to `127.0.0.1` and the
    port's number from the Worker Host. The first successful probe makes the daemon READY. While the daemon is not
-   READY, the runtime starts no action of the Session other than these probes, the probes and relaunches (item 4) of
-   the daemons of Environments entered before this one, and the actions of an exit (item 6). So no *onEnter* of an
-   Environment entered after this one starts, no Task starts, and, in a Service Session (item 11), neither the
-   Service's *onEnter* nor a launch of its *onRun* starts. An action already running when the daemon stops being READY
-   continues (item 4).
+   READY, the runtime starts none of these: the *onEnter* of an Environment entered after this one, a Task, and, in a
+   Service Session (item 11), the Service's *onEnter* or a launch of its *onRun*. Every other action continues to run
+   and start as it otherwise would, including this daemon's relaunch and re-entry (item 4), the probes and relaunches
+   of every other daemon of the Session, the probes of a Service, and the *onExit* of the Environments the Session
+   exits. An action already running when the daemon stops being READY continues (item 4).
 3. **Failure.** A failure of the daemon is any of: *onDaemonRun* exits, with any exit status, other than because the
    runtime canceled it; it emits `openjd_fail`, which makes the runtime cancel it at once with its cancelation method;
    *readinessTimeoutSeconds* elapses before the instance is READY; the *timeout* of *onDaemonRun*, if it has one,
    expires; or the instance becomes UNHEALTHY. None of these is a failure once the Session has begun to exit the
-   Environment (item 6). A failure of the daemon that is relaunched in place (item 4) is the one failure in a Session
-   that does not end it.
+   Environment (item 6). A failure of the daemon that is relaunched in place (item 4) does not end the Session, as
+   RFC 0009's relaunch of a Service's *onRun* within its Service Session does not.
 4. **Restart.** On a failure, the runtime cancels *onDaemonRun* if it is still running and waits for it to exit. If
    the Environment's *restartPolicy* has restarts remaining, the runtime relaunches *onDaemonRun* in the same Session,
    with the same `Env.Port.*` values and process environment, without running *onEnter* again, and probes the new
@@ -2928,14 +2929,18 @@ template authors. The rules are:
 
    Before the daemon has first become READY after the Session entered the Environment, the runtime may instead exit the
    Environment and enter it again, running its *onExit* and then its *onEnter* and allocating new numbers for its
-   *ports*. This counts as one restart, and it is not an exit in the sense of item 6. A failure of the *onExit* or the
-   *onEnter* it runs is a failure of the Environment, as when entering it. Nothing has read the old numbers but the
-   Environment itself, since nothing after it has started. The runtime should re-enter when the Environment declares
-   *ports* and *onDaemonRun* exited without ever becoming READY, which may be a port conflict.
+   *ports*. The re-entry is an exit and a new entry of the Environment for every purpose except two: it counts as one
+   restart, rather than starting a new count (item 5), and it is not an exit in the sense of item 6. So the
+   Environment's *variables* and its script's `let` are resolved again with the new numbers, its embedded files are
+   materialized again, and the lifetime of the files of item 8 ends at the re-entry's *onExit*. A failure of the
+   *onExit* or the *onEnter* it runs is a failure of the Environment, as when entering it. Nothing has read the old
+   numbers but the Environment itself, since nothing after it has started. The runtime should re-enter when the
+   Environment declares *ports* and *onDaemonRun* exited without ever becoming READY, which may be a port conflict.
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
-   Session's running action, if any, which fails, and the Session fails, exiting the Environments it entered as after
-   any failure. Restarts are counted for each time a Session enters the Environment, so a Session that exits it and
-   enters it again, other than by item 4's re-entry, begins with none used, and with newly allocated ports.
+   Session's running Task or other action, other than a daemon or its probe, which fails, and the Session fails, exiting
+   the Environments it entered as after any failure, which stops the other daemons by item 6. Restarts are counted for
+   each time a Session enters the Environment, so a Session that exits it and enters it again, other than by item 4's
+   re-entry, begins with none used, and with newly allocated ports.
 6. **Stop.** A Session begins to exit the Environment when it begins to end, because its work is done, it has failed,
    or it is canceled, and when it begins to exit the Environment to run Tasks that need others, together with the
    Environments entered after it. A Session that exits only Environments entered after this one, keeps this one, and
@@ -2961,8 +2966,10 @@ template authors. The rules are:
    Session as the Session's exit of the Environment. So the Environment's embedded files stay in place, unchanged, until
    the Session exits the Environment, and an *onDaemonHealthCheck* in progress when *onDaemonRun* exits is canceled and
    its result discarded. In place of rule 4, invocations of one Environment's *onDaemonHealthCheck* never overlap one
-   another, and may run while any other action of the Session runs. In place of rule 6, item 10 applies. Under rule 3,
-   the Environment's name is added to the tag of a daemon's lines (for example, `[AssetCache onDaemonRun]`).
+   another, and may run while any other action of the Session runs. In place of rule 6, item 10 applies. In place of
+   rule 3's permission to leave *onRun*'s lines untagged, an implementation that produces a single plain-text log tags
+   every line of *onDaemonRun* and *onDaemonHealthCheck*, and of their wrap hooks, with the Environment's name and the
+   action (for example, `[AssetCache onDaemonRun]`), since they interleave with the Tasks' lines.
 9. **Several daemons.** An Environment has at most one daemon, and a Session that enters several Environments with
    daemons runs one for each. Item 2 makes each READY before the next Environment is entered, and item 6 stops them in
    the reverse order.
@@ -2975,11 +2982,12 @@ template authors. The rules are:
     while *onWrapTaskRun*, *onWrapEnvEnter*, *onWrapEnvExit*, and *onWrapDaemonHealthCheck* run, as
     [Concurrency of onHealthCheck with onRun](#971-concurrency-of-onhealthcheck-with-onrun) rule 6 says of a Service
     Session.
-11. **Service Sessions.** With the `SERVICE` extension, a Service Session that enters the Environment runs its daemon
-    by the same rules, and item 2's gate holds back the Service's own *onEnter* and *onRun*. When the daemon is
-    FAILED, the Service Session has failed: before the Service's *onRun* is
-    launched this is a start failure, and after it an instance failure, of the Service, and in both cases a relaunch of
-    the Service begins a new Service Session (see [How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart)).
+11. **Service Sessions.** With the `SERVICE` extension, a Service Session that enters the Environment runs its daemon by
+    the same rules, and item 2's gate holds back the Service's own *onEnter* and *onRun*. While the daemon is
+    relaunched, the Service's *onRun* keeps running and its health check keeps probing it, and the Service's state
+    follows only its own probes. When the daemon is FAILED, the Service Session has failed: before the Service's *onRun*
+    is launched this is a start failure, and after it an instance failure, of the Service, and in both cases a relaunch
+    of the Service begins a new Service Session (see [How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart)).
 
 Constraints, each checked at template validation:
 
@@ -3001,7 +3009,7 @@ Environment after it, rather than leaving the daemon unwrapped. The error names 
 and the daemon's Environment. The wrapper's author fixes it by listing `ENV_DAEMON` and defining the hooks, and the
 author of the daemon's Environment, by having it entered before the wrapper, or, with `ENV_PARAMS`, by letting the Steps
 that enter the wrapper leave it out. The check is made at template validation when both Environments are in the Job
-Template and the Sessions of some Step are known then to enter both (see the bullets of
+Template and the Sessions of some Step or Service are known then to enter both (see the bullets of
 [&lt;Environment&gt;](#4-environment) on what is known before the Job is created), and otherwise when the Job is
 created.
 
@@ -3400,7 +3408,7 @@ specification for the extended grammar, type system, and evaluation semantics.
 |`Env.File.<name>`|The filesystem location to which the Environment Attachment with key `<name>` has been written.|Available within the Environment Script Actions and Embedded Files.|
 |`Env.Param.<ParamName>`|The value of the Environment parameter `<ParamName>` with which the Session entered the Environment, which is the effective value for every Step whose Tasks the Session runs or, in a Service Session (`SERVICE` extension), the Service's effective value (see [§3.2.2](#322-effective-environment-parameter-values)). Read as `Param.<ParamName>` reads a Job Parameter of its type, with the same types and path mapping. Requires the `ENV_PARAMS` extension.|Available within the Environment that declares the parameter: its `variables`, its `hostRequirements` and `enableIf` (types other than PATH and LIST[PATH]), and its Script's `let`, the `command` and `args` of its Actions, and its Embedded Files. Not available in an Action's `timeout` or `cancelation`, which with `FEATURE_BUNDLE_1` are resolved when the Job is created, in any other Environment, in a Step, or in a Service.|
 |`Env.RawParam.<ParamName>`|The same value, read as `RawParam.<ParamName>` reads a Job Parameter of its type. Requires the `ENV_PARAMS` extension.|As for `Env.Param.<ParamName>`.|
-|`Env.Port.<name>`|The number that the runtime allocated on the Worker Host's loopback interface for port `<name>` of the Environment's daemon, in the space of that port's `protocol` (see [Environment daemons](#46-environment-daemons-extension-env_daemon)). This is an `int` type. Requires the `ENV_DAEMON` extension.|Available within the Environment that declares the port: its `variables`, its Script's `let`, the `command` and `args` of its Actions, and its Embedded Files. Not available in an Action's `timeout` or `cancelation`, in its `hostRequirements` or `enableIf`, in any other Environment, in a Step, or in a Service.|
+|`Env.Port.<name>`|The number that the runtime allocated on the Worker Host's loopback interface for port `<name>` of the Environment's daemon, in the space of that port's `protocol` (see [Environment daemons](#46-environment-daemons-extension-env_daemon)). This is an `int` type. Requires the `ENV_DAEMON` extension.|Available within the Environment that declares the port: its `variables`, its Script's `let`, the `command` and `args` of its Actions, and its Embedded Files. Not available in an Action's `timeout` or `cancelation`, in the Environment's `hostRequirements` or `enableIf`, in any other Environment, in a Step, or in a Service.|
 |`Service.File.<name>`|The filesystem location to which the Service Embedded File with key `<name>` has been written. Requires the `SERVICE` extension.|Available within the Service Script Actions and Embedded Files of the declaring Service.|
 |`Service.<name>.<port>.port`|The port number allocated (or requested) for port `<port>` of Service `<name>`, in the space of that port's `protocol`. The same number is used for binding and for connecting. This is an `int` type. Requires the `SERVICE` extension.|Available within the declaring Service, and within every Service, Step (its Script and its Step Environments), and Job Environment whose `dependencies` list `service: <name>`, and within an Environment Template's `environment` that lists it. A Service a Job Template requires follows the same rule, minus the declaring Service. See [&lt;Service&gt;](#9-service-extension-service) for the scoping rules.|
 |`Service.<name>.<port>.bindAddress`|The interface address that the service process must bind to so that every host that must reach the Service (see [How Jobs Are Run](How-Jobs-Are-Run#services)) can reach it: a hostname, an IPv4 literal, or an unbracketed IPv6 literal. This is a `string` type. Requires the `SERVICE` extension.|Available within the declaring Service only; never for a required external Service.|
@@ -4302,8 +4310,8 @@ when emitted by *onRun*, *onHealthCheck*, or *onExit*.
 
 *onHealthCheck* is the only action of a Service that runs while another action of the same Session, *onRun*, is running.
 The only other actions in this specification that do so are an Environment's *onDaemonRun* and *onDaemonHealthCheck*,
-with the `ENV_DAEMON` extension ([Environment daemons](#46-environment-daemons-extension-env_daemon) item 8). Every
-other action in a Session runs one at a time. The following rules apply:
+with the `ENV_DAEMON` extension ([Environment daemons](#46-environment-daemons-extension-env_daemon) item 8). Apart
+from these long-lived actions and their probes, a Session runs one action at a time. The following rules apply:
 
 1. Materializing embedded files for one action must not modify any file that a still-running action of the same Session
    was given. Implementations may materialize each invocation's files to a distinct location, so that
@@ -4413,7 +4421,9 @@ host requirements, and a scope that depends on which Environments a Step's or a 
 | A template that lists `SERVICE` also lists `EXPR` and `ENV_PARAMS` | [Section 9](#9-service-extension-service) |
 | An attached wrapping Environment that a Service Session enters defines the `onWrapService*` hooks *(submission)* | [Services from Environment Templates](#122-services-from-environment-templates) item 4 |
 | Each `externalServices` entry matches exactly one attached Service *(submission)* | [Services from Environment Templates](#122-services-from-environment-templates) item 2 |
-| With `COLOCATED_SERVICE`: *placement* is a recognized value, an `ANY_HOST` Service does not depend on a `WITH_CONSUMERS` one (at Job creation where the dependency is known only then), and a `WITH_CONSUMERS` Service fixes no *port* | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service) constraints 1–3 |
+| With `COLOCATED_SERVICE`: *placement* is a recognized value | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service) |
+| With `COLOCATED_SERVICE`: an `ANY_HOST` Service does not depend on a `WITH_CONSUMERS` one (at Job creation where the dependency is known only then), and a `WITH_CONSUMERS` Service fixes no *port* | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service) constraints 1 and 3 |
+| With `COLOCATED_SERVICE`: an external `ANY_HOST` Service does not depend on a `WITH_CONSUMERS` one *(submission)* | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service) constraint 2 |
 
 ### 9.10. `<ServicePlacement>` `@extension COLOCATED_SERVICE`
 
@@ -4440,8 +4450,12 @@ Run](How-Jobs-Are-Run#services-placed-with-their-consumers) says otherwise. In a
 Session of a `WITH_CONSUMERS` Service on that host, `Service.<name>.<port>.*` of a `WITH_CONSUMERS` Service `<name>` are
 the values of its host instance on that host. Its `connectAddress` and `port` need reach the service process only from
 the Sessions on that host, including from inside the wrapping Environments they run in ([How Jobs Are
-Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 3). The scope of a `WITH_CONSUMERS` Service is determined by [Service scope](#91-service-scope) as for any
-Service.
+Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 3). The scope of a `WITH_CONSUMERS` Service is
+determined by [Service scope](#91-service-scope) as for any Service. Its host instances run on the hosts of its scope's
+Sessions, so when the Job is created, the attribute requirements of its combined host requirements are checked against
+those of each Step in its scope, as [Combined Host Requirements](#333-combined-host-requirements) checks one entity's,
+and a conflict rejects the Job, naming the Service and the Step. Its amounts are reserved apart from the Step's and are
+not combined with them.
 
 Constraints:
 

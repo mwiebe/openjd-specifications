@@ -249,7 +249,8 @@ E.onEnter
 E.onExit
 ```
 
-The health check is the one that the SERVICE extension defines for a **Service**, and a template uses it without
+The health check, and the states **READY**, **UNREADY**, **UNHEALTHY**, and **FAILED**, are the ones that the SERVICE
+extension defines for a **Service** (see [Service lifecycle](#service-lifecycle)), and a template uses them without
 listing SERVICE ([Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon)): a
 `TCP_CONNECT` probe of the daemon's ports, a `COMMAND` probe that runs the **Environment**'s `onDaemonHealthCheck`, or
 a `STDOUT` probe that waits for the daemon to print `openjd_service_ready`. A daemon that declares no TCP port gives a
@@ -299,7 +300,8 @@ it is ending, has failed or been canceled, or is moving to Tasks that need other
 daemon that is not **READY** is canceled at once, a pending relaunch is dropped, and an exit of the daemon is no longer
 a failure. A **Session** that exits only **Environments** entered after the daemon's, to enter others in their place,
 keeps the daemon running and supervised, and enters the others only once it is **READY**. In a **Service Session**, the
-**Service**'s own `onEnter` and `onRun` also wait for the daemon to be **READY**.
+**Service**'s own `onEnter` and `onRun` also wait for the daemon to be **READY**, but a relaunch of the daemon does not
+stop the **Service**'s health check, so the **Service** stays **READY** as long as its own probes pass.
 
 An **Environment** has at most one daemon. A **Session** that enters several **Environments** with daemons runs each,
 makes each **READY** before it enters the next **Environment**, and stops them in the reverse order. A daemon's
@@ -678,6 +680,13 @@ scope's Tasks, and with these differences:
    §9.10](2023-09-Template-Schemas#910-serviceplacement-extension-colocated_service)). When a host instance begins a new
    **Service Session**, step 8 of [Service failure and restart](#service-failure-and-restart) applies to the host
    instances of its dependents on that host and to the **Sessions** on that host.
+
+An Environment Template that supplies a `WITH_CONSUMERS` **Service** with a client **Environment** should make the
+client `activation: ON_REQUEST`. A `BY_DEFAULT` client **Environment** is entered by the **Sessions** of every
+`ANY_HOST` **Service** of a Job Template that does not decline it, which makes that **Service** depend on the
+`WITH_CONSUMERS` one, and the Job is rejected ([Template
+Schemas §9.10](2023-09-Template-Schemas#910-serviceplacement-extension-colocated_service) constraint 1). The cost of
+`ON_REQUEST` is that each Step that wants the client configuration must request it.
 
 Each host instance costs a **Service Session** on its host, so a `WITH_CONSUMERS` **Service** whose scope runs on a
 hundred hosts runs a hundred instances. A host's instance serves every **Session** of the Job on that host, so several
