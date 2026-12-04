@@ -62,8 +62,12 @@ Where:
          [EXPR](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0005-expression-language.md),
          [WRAP_ACTIONS](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0008-environment-wrap-actions.md),
          [ENV_PARAMS](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0010-environment-parameters.md),
-         [SERVICE](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0009-service.md)
+         [SERVICE](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0009-service.md),
+         [ENV_DAEMON](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0014-service-daemons.md),
+         [COLOCATED_SERVICE](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0014-service-daemons.md)
       * A document that lists `ENV_PARAMS` without `EXPR` must be rejected.
+      * A document that lists `ENV_DAEMON` without `EXPR` must be rejected, and so must one that lists
+        `COLOCATED_SERVICE` without `SERVICE`. `ENV_DAEMON` does not require `SERVICE`.
 4. *name* — The name to give to a Job that is created from the template. See: [&lt;JobName&gt;](#111-jobname).
 5. *description* — A description to apply to all Jobs that are created from the template. It has no functional purpose,
    but may appear in UI elements. See: [&lt;Description&gt;](#72-description).
@@ -2292,6 +2296,9 @@ exclusiveGroup: <Identifier> # @optional @extension ENV_PARAMS
 dependencies: [ <StepDependency>, ... ] # @optional @extension SERVICE
 script: <EnvironmentScript> # @optional
 variables: <EnvironmentVariables> # @optional
+ports: [ <EnvironmentDaemonPort>, ... ] # @optional @extension ENV_DAEMON
+healthCheck: <ServiceHealthCheck> # @optional @extension ENV_DAEMON
+restartPolicy: <EnvironmentDaemonRestartPolicy> # @optional @extension ENV_DAEMON
 ```
 
 Where:
@@ -2444,6 +2451,29 @@ Where:
    set prior to running either `onEnter` or `onExit` for the environment, and for all actions that are run with the
    environment active.
 11. At least one of "script" or "variables" must be provided.
+12. *ports* — The named ports of the Environment's daemon, which it binds on the Worker Host's loopback interface for
+    clients in the same Session, such as a Task that can reach the daemon only over TCP. The runtime allocates each
+    number. Permitted only on an Environment whose script defines `onDaemonRun`. See [Environment
+    daemons](#46-environment-daemons-extension-env_daemon) and
+    [&lt;EnvironmentDaemonPort&gt;](#461-environmentdaemonport). Available with the `ENV_DAEMON` extension.
+    Constraints:
+    1. Minimum number of elements: If provided, then this list must contain at least one element.
+    2. Maximum number of elements: 10.
+    3. No two elements may have the same value for the *name* property.
+13. *healthCheck* — The probe by which the runtime decides that the Environment's daemon is ready and, once it is,
+    that it stays healthy. It is a [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck), available with the
+    `ENV_DAEMON` extension whether or not the document lists `SERVICE`, read as [Environment
+    daemons](#46-environment-daemons-extension-env_daemon) item 2 says. If not provided, it defaults to
+    `{ type: TCP_CONNECT }`, which probes every TCP port in *ports*. Permitted only on an Environment whose script
+    defines `onDaemonRun`. Constraints:
+    1. An Environment that defines `onDaemonRun` and has no TCP port in *ports* must provide a *healthCheck* of type
+       `STDOUT` or `COMMAND`, since a `TCP_CONNECT` check, given or defaulted, would have no port to probe.
+    2. The constraints of [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck) items 2, 3, and 6 apply, with the
+       Environment's *ports* in place of the Service's.
+14. *restartPolicy* — How many times the runtime relaunches the Environment's daemon within one Session after it
+    fails. See [&lt;EnvironmentDaemonRestartPolicy&gt;](#462-environmentdaemonrestartpolicy). If not provided, defaults
+    to `{ maxRestarts: 0 }`: the daemon is launched once, and its failure fails the Session. Permitted only on an
+    Environment whose script defines `onDaemonRun`. Available with the `ENV_DAEMON` extension.
 
 *envParameterDefinitions*, *activation*, *hostRequirements*, and *exclusiveGroup* are permitted on a Job Template's
 *jobEnvironments* entries and on an Environment Template's *environment*. They are not permitted on a
@@ -2489,24 +2519,31 @@ The format string scopes available to format strings within an Environment are:
    Environment lists in its *dependencies* (a Job Environment or an Environment Template's Environment) or, for a Step
    Environment, that its Step lists in *dependencies*; see [Section 9](#9-service-extension-service) and
    [Service scope](#91-service-scope). Available with the `SERVICE` extension.
-6. `WrappedAction.*` — Available within the wrap hooks only (`onWrapEnvEnter`, `onWrapTaskRun`, `onWrapEnvExit`, and,
-   with the `SERVICE` extension, `onWrapServiceEnter`, `onWrapServiceRun`, `onWrapServiceHealthCheck`, and
-   `onWrapServiceExit`). Carries the wrapped `<Action>`'s fields. Available with the `WRAP_ACTIONS` extension.
-   See [Wrap hook template variables](#431-wrap-hook-template-variables) for the available fields. "Within a hook"
-   means throughout the hook's `<Action>`: its *command* and *args*, and its *timeout* and *cancelation* fields, which
-   resolve at run time with these variables in scope. The same holds for `WrappedEnv.*`, `WrappedStep.*`, and
-   `WrappedService.*` below.
-7. `WrappedEnv.Name` — Available within `onWrapEnvEnter` and `onWrapEnvExit` only. The name of the inner
-   environment whose action is being wrapped. Available with the `WRAP_ACTIONS` extension.
+6. `WrappedAction.*` — Available within the wrap hooks only (`onWrapEnvEnter`, `onWrapTaskRun`, `onWrapEnvExit`, with
+   the `SERVICE` extension `onWrapServiceEnter`, `onWrapServiceRun`, `onWrapServiceHealthCheck`, and
+   `onWrapServiceExit`, and with the `ENV_DAEMON` extension `onWrapDaemonRun` and `onWrapDaemonHealthCheck`). Carries
+   the wrapped `<Action>`'s fields. Available with the `WRAP_ACTIONS` extension. See [Wrap hook template
+   variables](#431-wrap-hook-template-variables) for the available fields. "Within a hook" means throughout the hook's
+   `<Action>`: its *command* and *args*, and its *timeout* and *cancelation* fields, which resolve at run time with
+   these variables in scope. The same holds for `WrappedEnv.*`, `WrappedStep.*`, and `WrappedService.*` below.
+7. `WrappedEnv.Name` — Available within `onWrapEnvEnter` and `onWrapEnvExit` and, with the `ENV_DAEMON` extension,
+   `onWrapDaemonRun` and `onWrapDaemonHealthCheck` only. The name of the inner environment whose action is being
+   wrapped. Available with the `WRAP_ACTIONS` extension.
 8. `WrappedStep.Name` — Available within `onWrapTaskRun` only. The name of the step whose task is being
    wrapped. Available with the `WRAP_ACTIONS` extension.
 9. `WrappedService.*` — Available within the four `onWrapService*` hooks only. The name of the Service whose action is
    being wrapped and its port names, port numbers, bind addresses, and protocols. Available with the `WRAP_ACTIONS` and
    `SERVICE` extensions. See [Wrap hook template variables](#431-wrap-hook-template-variables).
+10. `Env.Port.<name>` — The number of the port `<name>` of this Environment's *ports*, an `int`. Available within this
+    Environment's *variables*, its script's `let`, the *command* and *args* of its Actions, and its embedded files. Not
+    available in an Action's *timeout* or *cancelation*, which with `FEATURE_BUNDLE_1` are resolved when the Job is
+    created, nor in *hostRequirements* or *enableIf*. No other Environment, and no Step or Service, can reference it.
+    An Environment passes a port to the Environments entered after it and to the Tasks through its *variables* (see
+    [Environment daemons](#46-environment-daemons-extension-env_daemon)). Available with the `ENV_DAEMON` extension.
 
-Templates must not reference `WrappedAction.*` outside the wrap hooks, `WrappedEnv.*` outside `onWrapEnvEnter` and
-`onWrapEnvExit`, `WrappedStep.*` outside `onWrapTaskRun`, or `WrappedService.*` outside the `onWrapService*` hooks.
-Schedulers must reject templates that violate this scope rule.
+Templates must not reference `WrappedAction.*` outside the wrap hooks, `WrappedEnv.*` outside `onWrapEnvEnter`,
+`onWrapEnvExit`, and the `onWrapDaemon*` hooks, `WrappedStep.*` outside `onWrapTaskRun`, or `WrappedService.*` outside
+the `onWrapService*` hooks. Schedulers must reject templates that violate this scope rule.
 
 Implementations of this specfication must watch STDOUT when running the `onEnter` action for any line matching:
 
@@ -2563,6 +2600,10 @@ onWrapServiceRun: <Action>         # @optional @extension WRAP_ACTIONS SERVICE
 onWrapServiceHealthCheck: <Action> # @optional @extension WRAP_ACTIONS SERVICE
 onWrapServiceExit: <Action>        # @optional @extension WRAP_ACTIONS SERVICE
 onExit: <Action> # @optional
+onDaemonRun: <Action> # @optional @extension ENV_DAEMON
+onDaemonHealthCheck: <Action> # @optional @extension ENV_DAEMON
+onWrapDaemonRun: <Action>         # @optional @extension WRAP_ACTIONS ENV_DAEMON
+onWrapDaemonHealthCheck: <Action> # @optional @extension WRAP_ACTIONS ENV_DAEMON
 ```
 
 1. *onEnter* — The action run when the environment is being entered on a host.
@@ -2585,10 +2626,25 @@ onExit: <Action> # @optional
    seconds, or five minutes. Job schedulers may provide the ability to cancel jobs/steps/tasks. A
    reasonable default expectation should be that OpenJobDescription sessions are able to end and
    cleanup within a bound amount of time.
+7. *onDaemonRun* — The long-lived action whose process is the Environment's *daemon*. The runtime launches it once
+   the Environment's *onEnter* has completed, waits for it to be READY before it runs any later action of the Session,
+   keeps it running while the Session is inside the Environment, and cancels it with its *cancelation* method before
+   the Environment's *onExit* runs. An exit before then is a failure of the daemon. See [Environment
+   daemons](#46-environment-daemons-extension-env_daemon) and [How Jobs Are Run](How-Jobs-Are-Run#daemons). Available
+   only when using the `ENV_DAEMON` extension.
+8. *onDaemonHealthCheck* — A short action the runtime runs repeatedly while *onDaemonRun* is running, as the probe of
+   a *healthCheck* of type `COMMAND`; its exit status is the probe result, as for a Service's *onHealthCheck* (see
+   [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck)). Must be defined if and only if the Environment's
+   *healthCheck* has type `COMMAND`. Available only when using the `ENV_DAEMON` extension.
+9. *onWrapDaemonRun*, *onWrapDaemonHealthCheck* — When this environment is the wrapping environment of a Session,
+   these run instead of the *onDaemonRun* and *onDaemonHealthCheck* of every inner environment, exactly as
+   *onWrapEnvEnter* runs instead of an inner environment's *onEnter*. Available only when using both the
+   `WRAP_ACTIONS` and `ENV_DAEMON` extensions.
 
 Subject to the constraint that at least one of *onEnter* or *onExit* must be provided. (With the `WRAP_ACTIONS`
 extension, an environment that defines at least one wrap hook, and every hook that the `WRAP_ACTIONS` constraints below
-require of it, also satisfies this requirement.)
+require of it, also satisfies this requirement. With the `ENV_DAEMON` extension, an environment that defines
+*onDaemonRun* also satisfies it.)
 
 > **`WRAP_ACTIONS` extension constraints.**
 >
@@ -2601,15 +2657,16 @@ require of it, also satisfies this requirement.)
 > 3. *EXPR prerequisite.* A template that lists `WRAP_ACTIONS` in `extensions:` must also list `EXPR`.
 >    Schedulers must reject templates that list `WRAP_ACTIONS` without also listing `EXPR`.
 > 4. The wrapping environment's own `onEnter` and `onExit` are never wrapped; they always run
->    normally.
+>    normally. With the `ENV_DAEMON` extension, neither are its own `onDaemonRun` and
+>    `onDaemonHealthCheck`, nor those of an environment entered before it.
 > 5. *Nothing-to-replace rule.* A wrap hook runs only in place of an action the inner entity
 >    defines. When an inner environment defines no `onExit` — or defines no `script` at all (a
 >    `variables:`-only environment) — there is nothing to replace, and the corresponding wrap
 >    hook must not run for that environment. Every `<StepScript>` defines `onRun`, so
 >    `onWrapTaskRun` runs for every task.
-> 6. *Every action that runs inside a wrapping environment is wrapped by it* (`SERVICE` extension). When
->    `SERVICE` is declared, this rule replaces rule 1. An action runs inside a wrapping environment (one that
->    defines any wrap hook) when it runs in a session that has entered the environment and not yet exited it.
+> 6. *Every action that runs inside a wrapping environment is wrapped by it* (`SERVICE` and `ENV_DAEMON` extensions).
+>    When `SERVICE` or `ENV_DAEMON` is declared, this rule replaces rule 1. An action runs inside a wrapping environment
+>    (one that defines any wrap hook) when it runs in a session that has entered the environment and not yet exited it.
 >    Each kind of action has one wrap hook:
 >
 >    | Action | Wrap hook |
@@ -2621,26 +2678,32 @@ require of it, also satisfies this requirement.)
 >    | A Service's `onRun` | `onWrapServiceRun` |
 >    | A Service's `onHealthCheck` | `onWrapServiceHealthCheck` |
 >    | A Service's `onExit` | `onWrapServiceExit` |
+>    | An inner environment's `onDaemonRun` (`ENV_DAEMON`) | `onWrapDaemonRun` |
+>    | An inner environment's `onDaemonHealthCheck` (`ENV_DAEMON`) | `onWrapDaemonHealthCheck` |
 >
->    A wrapping environment must define the hook for every kind of action that a kind of session entering it
->    may run inside it: `onWrapEnvEnter`, `onWrapTaskRun`, and `onWrapEnvExit` if any task session enters it,
->    and `onWrapEnvEnter`, `onWrapEnvExit`, and the four `onWrapService*` hooks if any Service Session enters
->    it. The check is over the actions a kind of session may run, not the actions a particular template
->    defines. A hook for a kind of action that never runs inside the wrapper is permitted and wraps nothing,
->    so a wrapper that defines all seven hooks may be attached to any queue. A future extension that adds a kind of
->    action adds its hook to the table. A wrapping environment in a
->    Step's `stepEnvironments` is entered only by task sessions, and so needs the three hooks of rule 1. Which
->    Service Sessions enter a Job Environment is stated in [&lt;Environment&gt;](#4-environment) item 8. The
->    check uses what is known at each stage: it is reported at template validation when the wrapper is in a Job
->    Template and an entity of the offending kind is known then to enter it, and is otherwise made when the Job
->    is created, naming the environment and the kind of session. A wrapped Service `onEnter`'s `openjd_env` messages
->    and a wrapped `onRun`'s `openjd_service_ready` line are recognized on the wrap script's stdout, as for every
->    `openjd_*` message under `WRAP_ACTIONS`. A failed `onWrapService*` hook has the effect the wrapped action's
->    failure would have, an `onWrapServiceHealthCheck` invocation's exit status being one probe result (see
->    [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck)). For a wrapping environment attached from an Environment
->    Template, this check is made when the Job is created, from the combined Job, and
->    [Services from Environment Templates](#122-services-from-environment-templates) item 4 adds the check of the
->    `onWrapService*` hooks, including for a wrapper from a document that does not declare `SERVICE`.
+>    A wrapping environment must define the hook for every kind of action that a kind of session entering it may run
+>    inside it: `onWrapEnvEnter`, `onWrapTaskRun`, and `onWrapEnvExit` if any task session enters it, and
+>    `onWrapEnvEnter`, `onWrapEnvExit`, and the four `onWrapService*` hooks if any Service Session enters it. The check
+>    is over the actions a kind of session may run, not the actions a particular template defines, except for the two
+>    `ENV_DAEMON` hooks: a wrapping environment must define `onWrapDaemonRun` and `onWrapDaemonHealthCheck` when a
+>    session that enters it may enter, after it, an environment that defines `onDaemonRun`, whichever kind of session
+>    that is. It need not define them otherwise, so a wrapper written before `ENV_DAEMON` keeps working for every Job
+>    whose inner environments run no daemon. A hook for a kind of action that never runs inside the wrapper is permitted
+>    and wraps nothing, so a wrapper that defines all nine hooks may be attached to any queue. A future extension that
+>    adds a kind of action adds its hook to the table. A wrapping environment in a Step's `stepEnvironments` is entered
+>    only by task sessions, and so needs the three hooks of rule 1, and the two `ENV_DAEMON` hooks when a Step
+>    Environment after it defines `onDaemonRun`. Which Service Sessions enter a Job Environment is
+>    stated in [&lt;Environment&gt;](#4-environment) item 8. The check uses what is known at each stage: it is reported
+>    at template validation when the wrapper is in a Job Template and an entity of the offending kind is known then to
+>    enter it, and is otherwise made when the Job is created, naming the environment and the kind of session. A wrapped
+>    Service `onEnter`'s `openjd_env` messages and a wrapped `onRun`'s `openjd_service_ready` line are recognized on the
+>    wrap script's stdout, as for every `openjd_*` message under `WRAP_ACTIONS`, and so are a wrapped `onDaemonRun`'s
+>    `openjd_fail` and `openjd_service_ready` lines. A failed `onWrapService*` hook has the
+>    effect the wrapped action's failure would have, an `onWrapServiceHealthCheck` invocation's exit status being one
+>    probe result (see [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck)). For a wrapping environment attached from
+>    an Environment Template, this check is made when the Job is created, from the combined Job, and [Services from
+>    Environment Templates](#122-services-from-environment-templates) item 4 adds the check of the `onWrapService*`
+>    hooks, including for a wrapper from a document that does not declare `SERVICE`.
 
 #### 4.3.1. Wrap hook template variables
 
@@ -2648,8 +2711,8 @@ Each wrap hook receives the wrapped `<Action>`'s fields as read-only template va
 runtime. The variables have identical names and semantics across all hooks, so helper scripts can
 be reused unchanged.
 
-**Available in every wrap hook (`onWrapEnvEnter`, `onWrapTaskRun`, `onWrapEnvExit`, and, with the `SERVICE` extension,
-the four `onWrapService*` hooks):**
+**Available in every wrap hook (`onWrapEnvEnter`, `onWrapTaskRun`, `onWrapEnvExit`, with the `SERVICE` extension the
+four `onWrapService*` hooks, and with the `ENV_DAEMON` extension `onWrapDaemonRun` and `onWrapDaemonHealthCheck`):**
 
 | Variable                          | Type           | Description |
 |-----------------------------------|----------------|-------------|
@@ -2660,7 +2723,8 @@ the four `onWrapService*` hooks):**
 | `WrappedAction.Cancelation.Mode`  | `string?`      | The cancelation method of the wrapped action (`TERMINATE` or `NOTIFY_THEN_TERMINATE`). `null` when the wrapped action defines no [&lt;CancelationMethod&gt;](#53-cancelationmethod). |
 | `WrappedAction.Cancelation.NotifyPeriodInSeconds` | `int?` | The effective `notifyPeriodInSeconds` of the wrapped action when its cancelation mode is `NOTIFY_THEN_TERMINATE`, with the [&lt;CancelationMethodNotifyThenTerminate&gt;](#532-cancelationmethodnotifythenterminate) defaults applied when the wrapped action omits the field. `null` when the mode is `TERMINATE` or the wrapped action defines no `<Cancelation>`. |
 
-**Additionally available in `onWrapEnvEnter` and `onWrapEnvExit`:**
+**Additionally available in `onWrapEnvEnter` and `onWrapEnvExit`, and in `onWrapDaemonRun` and
+`onWrapDaemonHealthCheck` (`ENV_DAEMON` extension):**
 
 | Variable          | Type     | Description |
 |-------------------|----------|-------------|
@@ -2718,6 +2782,13 @@ The `WrappedAction.*` namespace is the single, standardized surface for every fi
 namespace using the field's PascalCased name (e.g., `WrappedAction.LogMessageTimeout`). New fields gated
 by an `@extension` activate under this namespace exactly when that extension is active in the template.
 Wrap scripts may reference any field they recognize and must tolerate fields they do not.
+
+A wrapped daemon (`ENV_DAEMON` extension) binds its *ports* on the loopback interface of the context the wrap script
+runs it in. A wrap script that gives wrapped actions a network namespace of their own, such as a container without host
+networking, should run every wrapped action of a Session in the same one, as a wrapper that executes into one container
+does, so that the daemon's loopback ports reach the Tasks. A `TCP_CONNECT` probe connects from the Worker Host's own
+loopback interface ([Environment daemons](#46-environment-daemons-extension-env_daemon) item 2), and does not reach a
+daemon in such a namespace, so a daemon that such a wrapper may wrap should use a `STDOUT` or `COMMAND` health check.
 
 The wrap hooks and these template variables were introduced in
 [RFC 0008](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0008-environment-wrap-actions.md).
@@ -2807,6 +2878,140 @@ Within the Environment that defines it, an Environment parameter is referenced a
 Environment parameters were introduced in
 [RFC 0010](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0010-environment-parameters.md).
 
+### 4.6. Environment daemons `@extension ENV_DAEMON`
+
+This section is available with the `ENV_DAEMON` extension, introduced in
+[RFC 0014](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0014-service-daemons.md).
+A document that lists `ENV_DAEMON` must also list `EXPR`. It need not list `SERVICE`: the
+[&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck) object that an Environment's *healthCheck* holds is available with
+`ENV_DAEMON` alone, and so are the `openjd_service_ready` message and the Service states that §9.4 names, with the
+meanings this section gives them.
+
+An Environment whose script defines *onDaemonRun* runs a **daemon**: a long-lived process in each Session that enters
+the Environment, beside that Session's Tasks. One launch of *onDaemonRun* is an **instance** of the daemon. A daemon is
+in one of the states that [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) defines for a Service: UNREADY,
+READY, UNHEALTHY, or FAILED. Which Sessions enter the Environment is decided as for any Environment, by its position in
+the Job's Environment order and, with the `ENV_PARAMS` extension, by its *activation* and *enableIf* and the
+*environment* entries of each Step. [How Jobs Are Run](How-Jobs-Are-Run#daemons) explains the daemon's lifecycle for
+template authors. The rules are:
+
+1. **Launch.** The runtime allocates the numbers of the Environment's *ports* before it resolves the Environment's
+   *variables*. It launches *onDaemonRun* once the Environment's *onEnter* has completed successfully, or, when the
+   Environment defines no *onEnter*, once its *variables* are set. The process environment of *onDaemonRun* and of
+   *onDaemonHealthCheck* is that of an action run with the Environment active at that point: the variables of the
+   Environments entered before it and of this Environment, including those set with `openjd_env` by their *onEnter*,
+   and none of an Environment entered after it.
+2. **Readiness and health.** The runtime probes each instance with the Environment's *healthCheck*, as
+   [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck) says for a Service's instance, reading "Service" there as the
+   Environment's daemon, "*onRun*" as *onDaemonRun*, "*onHealthCheck*" as *onDaemonHealthCheck*, and the Service's
+   *ports* as the Environment's. A `TCP_CONNECT` probe connects to `127.0.0.1` and the port's number from the Worker
+   Host. The first successful probe makes the daemon READY. Until it is READY, the runtime runs no other action of the
+   Session except the probes: neither the *onEnter* of an Environment entered after this one nor a Task.
+3. **Failure.** A failure of the daemon is any of: *onDaemonRun* exits, with any exit status, other than because the
+   runtime canceled it; it emits `openjd_fail`, which makes the runtime cancel it at once with its cancelation method;
+   *readinessTimeoutSeconds* elapses before the instance is READY; the *timeout* of *onDaemonRun*, if it has one,
+   expires; or the instance becomes UNHEALTHY. Once the Session has begun to exit the Environments entered after this
+   one, or to exit this one, none of these is a failure, and the daemon is not relaunched.
+4. **Restart.** On a failure, the runtime cancels *onDaemonRun* if it is still running and waits for it to exit. If
+   the Environment's *restartPolicy* has restarts remaining, the runtime relaunches *onDaemonRun* in the same Session,
+   with the same `Env.Port.*` values and process environment, without running *onEnter* again, and probes the new
+   instance as in item 2. A Task or other action that is running continues; no further Task or action of the Session
+   starts until the daemon is READY again. A relaunch never changes the result of a Task.
+5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
+   Session's running action, if any, which fails, and the Session fails, exiting the Environments it entered as after
+   any failure. Restarts are counted for each time a Session enters the Environment, so a Session that exits it and
+   enters it again begins with none used, and with newly allocated ports.
+6. **Stop.** When a Session exits the Environment, it first exits every Environment entered after it, in reverse
+   order. It then cancels *onDaemonRun* with its cancelation method, cancels an *onDaemonHealthCheck* in progress, and
+   waits for both to exit, and then runs the Environment's *onExit*. A daemon that is not running, because it failed
+   or was never launched, is not canceled.
+7. **Messages.** The runtime watches the stdout of *onDaemonRun* for `openjd_fail` (item 3) and, when the
+   *healthCheck* has type `STDOUT`, for `openjd_service_ready`, with the meaning [How Jobs Are
+   Run](How-Jobs-Are-Run#stdoutstderr-messages) gives it for a Service's *onRun*. It ignores `openjd_progress`,
+   `openjd_status`, `openjd_env`, and `openjd_unset_env` from *onDaemonRun*, and `openjd_redacted_env` sets no
+   variable there, though its value is still redacted from the log. No `openjd_*` message is honored on the stdout of
+   *onDaemonHealthCheck*, whose result is its exit status.
+8. **Concurrency.** *onDaemonRun* runs while the Session's other actions run, and *onDaemonHealthCheck* runs while
+   *onDaemonRun* runs. Invocations of one Environment's *onDaemonHealthCheck* never overlap one another. The
+   Environment's embedded files stay in place, unchanged, until the Session exits the Environment. Every line of stdout
+   or stderr that the Session captures must be attributable to the action that produced it, as
+   [Concurrency of onHealthCheck with onRun](#971-concurrency-of-onhealthcheck-with-onrun) rule 3 says, with the
+   Environment's name added to the tag of a daemon's lines (for example, `[AssetCache onDaemonRun]`).
+9. **Several daemons.** An Environment has at most one daemon, and a Session that enters several Environments with
+   daemons runs one for each. Item 2 makes each READY before the next Environment is entered, and item 6 stops them in
+   the reverse order.
+10. **Wrapping.** Under the `WRAP_ACTIONS` extension, the *onDaemonRun* and *onDaemonHealthCheck* of an Environment
+    entered after the wrapping environment run as its *onWrapDaemonRun* and *onWrapDaemonHealthCheck*
+    ([&lt;EnvironmentActions&gt;](#43-environmentactions) `WRAP_ACTIONS` constraint 6). A failed *onWrapDaemonRun* is
+    a failure of the daemon, and an *onWrapDaemonHealthCheck* invocation's exit status is one probe result. The
+    wrapping environment's own daemon, and that of an Environment entered before it, is not wrapped.
+11. **Service Sessions.** With the `SERVICE` extension, a Service Session that enters the Environment runs its daemon
+    by the same rules. When the daemon is FAILED, the Service Session has failed: before the Service's *onRun* is
+    launched this is a start failure, and after it an instance failure, of the Service, and in both cases a relaunch of
+    the Service begins a new Service Session (see [How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart)).
+
+Constraints, each checked at template validation:
+
+1. *ports*, *healthCheck*, *restartPolicy*, and *onDaemonHealthCheck* are permitted only on an Environment whose script
+   defines *onDaemonRun* ([&lt;Environment&gt;](#4-environment) items 12–14,
+   [&lt;EnvironmentActions&gt;](#43-environmentactions) item 8).
+2. *onDaemonHealthCheck* is defined if and only if the *healthCheck* has type `COMMAND`.
+3. An Environment with *onDaemonRun* and no TCP port has a *healthCheck* of type `STDOUT` or `COMMAND`.
+4. Every `Env.Port.<name>` reference names a port of the same Environment's *ports* and appears only where
+   [&lt;Environment&gt;](#4-environment) scope item 10 permits.
+5. The hooks *onWrapDaemonRun* and *onWrapDaemonHealthCheck* are defined together or not at all, and only with both
+   `WRAP_ACTIONS` and `ENV_DAEMON` listed.
+
+The check that a wrapping environment defines the daemon hooks when a Session that enters it enters a daemon's
+Environment after it ([&lt;EnvironmentActions&gt;](#43-environmentactions) `WRAP_ACTIONS` constraint 6) is made at
+template validation when both Environments are in the Job Template and the Sessions of some Step are known then to enter
+both (see the bullets of [&lt;Environment&gt;](#4-environment) on what is known before the Job is created), and
+otherwise when the Job is created.
+
+#### 4.6.1. `<EnvironmentDaemonPort>`
+
+An `<EnvironmentDaemonPort>` is the object:
+
+```yaml
+name: <Identifier>
+protocol: enum("TCP", "UDP") # @optional
+```
+
+Where:
+
+1. *name* — The name of the port, read as `Env.Port.<name>`. See: [&lt;Identifier&gt;](#71-identifier).
+2. *protocol* — The transport protocol the daemon binds the port with. One of `TCP` or `UDP`. Default: `TCP`.
+
+The runtime allocates each port's number in the space of its *protocol*, choosing one that is not in use on the Worker
+Host's loopback interface `127.0.0.1` and that it has not allocated to another port on the same host, and keeps it for
+the Environment until the Session exits the Environment, across relaunches of *onDaemonRun*. The daemon binds
+`127.0.0.1` and the number, and its clients connect to the same address. A port has no fixed number: a daemon that
+must use a number of its own chooses it itself and declares no port for it, at the risk that another Session on the
+host uses the same number.
+
+#### 4.6.2. `<EnvironmentDaemonRestartPolicy>`
+
+An `<EnvironmentDaemonRestartPolicy>` is the object:
+
+```yaml
+maxRestarts: <integer> | <intstring> # @optional @fmtstring
+```
+
+Where:
+
+1. *maxRestarts* — The maximum number of times the runtime relaunches the daemon after a failure, each time a Session
+   enters the Environment. The initial launch is not a restart, so the default of 0 means the daemon is launched once.
+   Must be 0 or greater. When given as a format string, it is resolved when the Job is created and may reference the
+   values that an Action's *timeout* may ([&lt;Action&gt;](#5-action)), and when it is a single whole-field expression
+   its target type is `int?`, a `null` result being treated as if the field were not provided.
+
+The numeric fields of an Environment's *healthCheck* that [Numeric `@fmtstring` fields](#951-numeric-fmtstring-fields)
+lets a Service give as format strings may be format strings on an Environment too, resolved in the same way as
+*maxRestarts*.
+
+A daemon's restart policy has no *completedTasks*: a daemon serves the Tasks of one Session, a relaunch keeps
+running Tasks running, and a Task that completed keeps its result whatever happens to the daemon after it.
+
 ## 5. `<Action>`
 
 An Action is a specific command with arguments that is run on a host. An `<Action>` is the object:
@@ -2846,6 +3051,8 @@ positive integer value in base-10, with optional white space around it
    | `<EnvironmentActions>` | `onWrapTaskRun` <sup>2</sup> | *no timeout* |
    | `<EnvironmentActions>` | `onWrapEnvExit` <sup>2</sup> | 300 seconds (five minutes) <sup>1</sup> |
    | `<EnvironmentActions>` | `onExit` | 300 seconds (five minutes) <sup>1</sup> |
+   | `<EnvironmentActions>` | `onDaemonRun` <sup>4</sup> | *no timeout* |
+   | `<EnvironmentActions>` | `onDaemonHealthCheck` <sup>4</sup> | 30 seconds |
    | `<ServiceActions>` | `onEnter` <sup>3</sup> | *no timeout* |
    | `<ServiceActions>` | `onRun` <sup>3</sup> | *no timeout* |
    | `<ServiceActions>` | `onHealthCheck` <sup>3</sup> | 30 seconds |
@@ -2871,6 +3078,10 @@ positive integer value in base-10, with optional white space around it
    launch; its expiry is an instance failure of the Service while the scope has work and no end of its current Service
    Session has been decided (see [How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart)). Each
    `onWrapService*` hook has the default of the Service action it wraps.
+
+   <sup>4</sup> Available with the `ENV_DAEMON` extension. A `timeout` on an Environment's `onDaemonRun` action is
+   measured from launch; its expiry is a failure of the daemon (see
+   [Environment daemons](#46-environment-daemons-extension-env_daemon) item 3).
 
 4. *cancelation* — If defined, provides details regarding how this action should be canceled. If not provided, then it is
    treated as though provided with `<CancelationMethodTerminate>`.
@@ -3139,6 +3350,7 @@ specification for the extended grammar, type system, and evaluation semantics.
 |`Env.File.<name>`|The filesystem location to which the Environment Attachment with key `<name>` has been written.|Available within the Environment Script Actions and Embedded Files.|
 |`Env.Param.<ParamName>`|The value of the Environment parameter `<ParamName>` with which the Session entered the Environment, which is the effective value for every Step whose Tasks the Session runs or, in a Service Session (`SERVICE` extension), the Service's effective value (see [§3.2.2](#322-effective-environment-parameter-values)). Read as `Param.<ParamName>` reads a Job Parameter of its type, with the same types and path mapping. Requires the `ENV_PARAMS` extension.|Available within the Environment that declares the parameter: its `variables`, its `hostRequirements` and `enableIf` (types other than PATH and LIST[PATH]), and its Script's `let`, the `command` and `args` of its Actions, and its Embedded Files. Not available in an Action's `timeout` or `cancelation`, which with `FEATURE_BUNDLE_1` are resolved when the Job is created, in any other Environment, in a Step, or in a Service.|
 |`Env.RawParam.<ParamName>`|The same value, read as `RawParam.<ParamName>` reads a Job Parameter of its type. Requires the `ENV_PARAMS` extension.|As for `Env.Param.<ParamName>`.|
+|`Env.Port.<name>`|The number that the runtime allocated on the Worker Host's loopback interface for port `<name>` of the Environment's daemon, in the space of that port's `protocol` (see [Environment daemons](#46-environment-daemons-extension-env_daemon)). This is an `int` type. Requires the `ENV_DAEMON` extension.|Available within the Environment that declares the port: its `variables`, its Script's `let`, the `command` and `args` of its Actions, and its Embedded Files. Not available in an Action's `timeout` or `cancelation`, in its `hostRequirements` or `enableIf`, in any other Environment, in a Step, or in a Service.|
 |`Service.File.<name>`|The filesystem location to which the Service Embedded File with key `<name>` has been written. Requires the `SERVICE` extension.|Available within the Service Script Actions and Embedded Files of the declaring Service.|
 |`Service.<name>.<port>.port`|The port number allocated (or requested) for port `<port>` of Service `<name>`, in the space of that port's `protocol`. The same number is used for binding and for connecting. This is an `int` type. Requires the `SERVICE` extension.|Available within the declaring Service, and within every Service, Step (its Script and its Step Environments), and Job Environment whose `dependencies` list `service: <name>`, and within an Environment Template's `environment` that lists it. A Service a Job Template requires follows the same rule, minus the declaring Service. See [&lt;Service&gt;](#9-service-extension-service) for the scoping rules.|
 |`Service.<name>.<port>.bindAddress`|The interface address that the service process must bind to so that every host that must reach the Service (see [How Jobs Are Run](How-Jobs-Are-Run#services)) can reach it: a hostname, an IPv4 literal, or an unbracketed IPv6 literal. This is a `string` type. Requires the `SERVICE` extension.|Available within the declaring Service only; never for a required external Service.|
@@ -3190,8 +3402,8 @@ different sets of values are known, which determines which format strings can be
 | Stage | When | Known Values | Unknown Values | What Happens |
 |-------|------|-------------|----------------|--------------|
 | **Template validation** | `openjd check` or equivalent | Literal values, parameter type declarations, and the documents the validator is given | Every Job Parameter (`Param.*`, `RawParam.*`), `Job.Name`, `Job.EnvNames`, `Step.Name`, `Task.*`, `Session.*`, every `Env.*` value, and `Service.*`; the value of every format string that contains a `{{ }}` expression; the documents of the submission that the validator is not given, such as the Environment Templates to be attached when it validates a Job Template; the Worker Host and its path mapping rules | Syntax validation, structural checks. With the `EXPR` extension: type checking of expressions using declared parameter types. `Job.Name` and `Step.Name` are available as `unresolved[string]`. With the `ENV_PARAMS` extension: `Env.Param.*` is type-checked against the Environment's *envParameterDefinitions* and `Job.EnvNames` is `unresolved[list[string]]`; literal Environment parameter `default`s, and literal `environment:` values for Job Environments in entries whose *enableIf* is absent or known to be `true`, for an Environment known not to be disabled for the Step ([§7.6](#76-expression-fields) rule 5, and for an Environment with an *exclusiveGroup* the bullets of [&lt;Environment&gt;](#4-environment) on what is known before the Job is created), are checked against their definitions, and PATH and LIST[PATH] Job Parameter defaults are checked as [§2.2](#22-jobpathparameterdefinition) says. |
-| **Job creation** | Job submission with parameter values | Every document of the submission, `RawParam.*`, `Param.*` other than PATH and LIST[PATH], `Job.Name`, `Step.Name`, and the value of each format string not annotated `@fmtstring[host]` once it is resolved; with `ENV_PARAMS`, `Job.EnvNames` once [§7.4.1](#741-job-creation-with-env_params) step 1 determines the attached Environments, and, once [§7.4.1](#741-job-creation-with-env_params) step 5 resolves them, each Step's and, with the `SERVICE` extension, each Service's Environment parameter effective values (`Env.RawParam.*`, and `Env.Param.*` other than PATH and LIST[PATH]) | `Task.*`, `Session.*`, `Env.File.*`, `Service.*`; `Param.*` and `Env.Param.*` of PATH and LIST[PATH] type; with `ENV_PARAMS`, an Environment's `Env.Param.*` and `Env.RawParam.*`, and for a Step Environment its Step's `let` bindings, where its *enableIf* or *hostRequirements* are evaluated once for the Job, and a superseded Environment's values that fail to resolve or do not convert ([§7.4.1](#741-job-creation-with-env_params) steps 6 and 8); the value of each format string annotated `@fmtstring[host]` that contains a `{{ }}` expression; the Worker Host and its path mapping rules | Parameter values are bound. Format strings not annotated `@fmtstring[host]` are resolved (e.g., `name`, `parameterSpace` ranges). PATH and `LIST[PATH]` Job Parameter defaults must be relative and are joined with the job template directory (see [§2.2](#22-jobpathparameterdefinition)); relative PATH and `LIST[PATH]` parameter values are joined with the current working directory. With the `EXPR` extension: `let` bindings in `<StepTemplate>` and `<Service>` are evaluated; expressions in TEMPLATE scope are fully evaluated; `Job.Name` and `Step.Name` are concrete. With the `ENV_PARAMS` extension, the steps of [§7.4.1](#741-job-creation-with-env_params) are taken. |
-| **Task execution** | On the worker host | All values, including `Task.*`, `Session.*`, `Env.File.*`, `Env.Param.*`, `Env.RawParam.*`, `Service.*`, and path mapping rules | *(none)* | Format strings annotated `@fmtstring[host]` are resolved. Path mapping rules are applied to PATH-type parameters, including PATH and LIST[PATH] Environment parameters (`ENV_PARAMS`). Embedded files are written. With the `EXPR` extension: `let` bindings in `<StepScript>` and `<EnvironmentScript>` are evaluated; all remaining expressions are fully evaluated. |
+| **Job creation** | Job submission with parameter values | Every document of the submission, `RawParam.*`, `Param.*` other than PATH and LIST[PATH], `Job.Name`, `Step.Name`, and the value of each format string not annotated `@fmtstring[host]` once it is resolved; with `ENV_PARAMS`, `Job.EnvNames` once [§7.4.1](#741-job-creation-with-env_params) step 1 determines the attached Environments, and, once [§7.4.1](#741-job-creation-with-env_params) step 5 resolves them, each Step's and, with the `SERVICE` extension, each Service's Environment parameter effective values (`Env.RawParam.*`, and `Env.Param.*` other than PATH and LIST[PATH]) | `Task.*`, `Session.*`, `Env.File.*`, `Env.Port.*`, `Service.*`; `Param.*` and `Env.Param.*` of PATH and LIST[PATH] type; with `ENV_PARAMS`, an Environment's `Env.Param.*` and `Env.RawParam.*`, and for a Step Environment its Step's `let` bindings, where its *enableIf* or *hostRequirements* are evaluated once for the Job, and a superseded Environment's values that fail to resolve or do not convert ([§7.4.1](#741-job-creation-with-env_params) steps 6 and 8); the value of each format string annotated `@fmtstring[host]` that contains a `{{ }}` expression; the Worker Host and its path mapping rules | Parameter values are bound. Format strings not annotated `@fmtstring[host]` are resolved (e.g., `name`, `parameterSpace` ranges). PATH and `LIST[PATH]` Job Parameter defaults must be relative and are joined with the job template directory (see [§2.2](#22-jobpathparameterdefinition)); relative PATH and `LIST[PATH]` parameter values are joined with the current working directory. With the `EXPR` extension: `let` bindings in `<StepTemplate>` and `<Service>` are evaluated; expressions in TEMPLATE scope are fully evaluated; `Job.Name` and `Step.Name` are concrete. With the `ENV_PARAMS` extension, the steps of [§7.4.1](#741-job-creation-with-env_params) are taken. |
+| **Task execution** | On the worker host | All values, including `Task.*`, `Session.*`, `Env.File.*`, `Env.Port.*`, `Env.Param.*`, `Env.RawParam.*`, `Service.*`, and path mapping rules | *(none)* | Format strings annotated `@fmtstring[host]` are resolved. Path mapping rules are applied to PATH-type parameters, including PATH and LIST[PATH] Environment parameters (`ENV_PARAMS`). Embedded files are written. With the `EXPR` extension: `let` bindings in `<StepScript>` and `<EnvironmentScript>` are evaluated; all remaining expressions are fully evaluated. |
 
 A check that depends on an [expression field](#76-expression-fields) is made, and an error it finds is reported, at the
 first stage at which everything it depends on is known. So such a check is made at template validation when everything
@@ -3625,6 +3837,7 @@ healthCheck: <ServiceHealthCheck> # @optional
 restartPolicy: <ServiceRestartPolicy> # @optional
 variables: <EnvironmentVariables> # @optional
 script: <ServiceScript>
+placement: <ServicePlacement> # @optional @extension COLOCATED_SERVICE
 ```
 
 Where:
@@ -3695,6 +3908,10 @@ Where:
    sets with `openjd_env` (see [&lt;ServiceActions&gt;](#97-serviceactions)) are propagated to the entities in the
    Service's scope.
 10. *script* — The actions that the Service runs on its host. See: [&lt;ServiceScript&gt;](#96-servicescript).
+11. *placement* — Where the scheduler runs the Service: `ANY_HOST`, the default, for one instance at a time on a host
+    it chooses, or `WITH_CONSUMERS` for an instance on each Worker Host that runs Tasks in the Service's scope. See:
+    [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service). Available only when using the
+    `COLOCATED_SERVICE` extension.
 
 The format string scopes available to format strings within a `<Service>` are:
 
@@ -4144,6 +4361,44 @@ host requirements, and a scope that depends on which Environments a Step's or a 
 | A template that lists `SERVICE` also lists `EXPR` and `ENV_PARAMS` | [Section 9](#9-service-extension-service) |
 | An attached wrapping Environment that a Service Session enters defines the `onWrapService*` hooks *(submission)* | [Services from Environment Templates](#122-services-from-environment-templates) item 4 |
 | Each `externalServices` entry matches exactly one attached Service *(submission)* | [Services from Environment Templates](#122-services-from-environment-templates) item 2 |
+
+### 9.10. `<ServicePlacement>` `@extension COLOCATED_SERVICE`
+
+This section is available with the `COLOCATED_SERVICE` extension, introduced in
+[RFC 0014](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0014-service-daemons.md). A
+document that lists `COLOCATED_SERVICE` must also list `SERVICE`, and so `EXPR` and `ENV_PARAMS`.
+
+A `<ServicePlacement>` is one of:
+
+* `ANY_HOST` — The Service runs as [Section 9](#9-service-extension-service) and [How Jobs Are
+  Run](How-Jobs-Are-Run#services) describe without `COLOCATED_SERVICE`: one instance at a time, in one Service Session,
+  on a host the scheduler chooses. This is the default.
+* `WITH_CONSUMERS` — The Service runs a separate instance on each Worker Host on which the scheduler runs a Task of a
+  Step in the Service's scope, beside the Sessions that run those Tasks. [How Jobs Are
+  Run](How-Jobs-Are-Run#services-placed-with-their-consumers) gives the rules.
+
+An implementation must reject a `<ServicePlacement>` it does not recognize. The values are case-sensitive.
+
+For a `WITH_CONSUMERS` Service, the instances on one Worker Host, with their Service Sessions, state, and count of
+restarts, are the Service's **host instance** on that host. Every rule of this specification that speaks of a Service's
+instance, Service Session, state, or restarts applies to each host instance separately, with the Tasks of the Service's
+scope that run on that host in place of the scope's Tasks, except where [How Jobs Are
+Run](How-Jobs-Are-Run#services-placed-with-their-consumers) says otherwise. In a Session on a host, and in a Service
+Session of a `WITH_CONSUMERS` Service on that host, `Service.<name>.<port>.*` of a `WITH_CONSUMERS` Service `<name>` are
+the values of its host instance on that host. Its `connectAddress` and `port` need reach the service process only from
+the Sessions on that host, including from inside the wrapping Environments they run in ([How Jobs Are
+Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 3). The scope of a `WITH_CONSUMERS` Service is determined by [Service scope](#91-service-scope) as for any
+Service.
+
+Constraints:
+
+1. A Service whose *placement* is `ANY_HOST` must not depend on a Service whose *placement* is `WITH_CONSUMERS`, by
+   listing it in its `dependencies` or by its Sessions entering an Environment that lists it
+   ([&lt;Environment&gt;](#4-environment) item 8), since the host the scheduler chooses for it need run no instance of
+   that Service. The error names both Services. It is reported at template validation when the dependency is known
+   then, and otherwise when the Job is created, as the other checks that depend on which Environments a Service's
+   Sessions enter are. A `WITH_CONSUMERS` Service may depend on a Service of either placement.
+2. For an external Service, the constraint applies over the combined Job, when the Job is created.
 
 ## 10. Additional Information
 

@@ -1,0 +1,24 @@
+# Section 1.2 / Section 4.6 (RFC 0014): an Environment Template whose Environment
+# runs a license proxy daemon for every Session of every Job it is attached to. It
+# lists ENV_DAEMON and EXPR; the Job Templates need not.
+specificationVersion: environment-2023-09
+extensions:
+- ENV_DAEMON
+- EXPR
+parameterDefinitions:
+- name: LicenseServer
+  type: STRING
+  default: "licenses.example.com:27000"
+environment:
+  name: LicenseProxy
+  ports:
+  - name: main
+  variables:
+    FOO_LICENSE_SERVER: "127.0.0.1:{{ Env.Port.main }}"
+  restartPolicy:
+    maxRestarts: 3
+  script:
+    actions:
+      onDaemonRun:
+        command: python
+        args: ["-c", "print()", "{{ Env.Port.main }}", "{{ Param.LicenseServer }}"]

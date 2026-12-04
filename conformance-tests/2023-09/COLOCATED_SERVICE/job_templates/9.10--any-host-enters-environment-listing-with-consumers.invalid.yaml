@@ -1,0 +1,48 @@
+# Section 9.10 constraint 1 (RFC 0014): an ANY_HOST Service whose Sessions enter a
+# Job Environment that lists a WITH_CONSUMERS Service depends on it. Client is
+# BY_DEFAULT with no enableIf, and Central does not decline it, so its Sessions are
+# known to enter it at template validation. Local declines Client, since it cannot
+# wait for itself.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- SERVICE
+- COLOCATED_SERVICE
+- ENV_PARAMS
+- EXPR
+name: TestJob
+jobEnvironments:
+- name: Client
+  dependencies:
+  - service: Local
+  variables:
+    LOCAL_PORT: "{{ Service.Local.main.port }}"
+services:
+- name: Local
+  placement: WITH_CONSUMERS
+  dependencies:
+  - environment: Client
+    enableIf: false
+  ports:
+  - name: main
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()", "{{ Service.Local.main.port }}"]
+- name: Central
+  ports:
+  - name: main
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()", "{{ Service.Central.main.port }}"]
+steps:
+- name: Step1
+  dependencies:
+  - service: Central
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()", "{{ Service.Central.main.connectAddress }}"]

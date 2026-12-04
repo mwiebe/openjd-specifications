@@ -1,0 +1,22 @@
+# Section 1.1 item 3 (RFC 0014): a document that lists ENV_DAEMON must also list
+# EXPR.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_DAEMON
+name: TestJob
+steps:
+- name: Step1
+  stepEnvironments:
+  - name: Daemon
+    healthCheck:
+      type: STDOUT
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "print('openjd_service_ready: up')"]
+  script:
+    actions:
+      onRun:
+        command: python
+        args: ["-c", "print()"]
