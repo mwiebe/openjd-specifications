@@ -50,8 +50,8 @@ Environment's own `onEnter` and `onExit` are never wrapped; they always run norm
 an action the inner Environment defines: if an inner Environment defines no `onExit` (or defines no script at all),
 there is nothing to replace and the corresponding wrap hook does not run for it. If more than one Environment in the
 session stack defines any wrap hook, the session is invalid and the scheduler must reject it before entering any
-Environment. If an Environment defines any wrap hook, it must define all three; with the SERVICE or ENV_DAEMON
-extension, it must instead define the hook for every kind of action that may run inside it, for each kind of
+Environment. If an Environment defines any wrap hook, it must define all three; when its document lists the SERVICE or
+ENV_DAEMON extension, it must instead define the hook for every kind of action that may run inside it, for each kind of
 **Session** that enters it (see [Section 4.3](2023-09-Template-Schemas#43-environmentactions)). Whatever its own
 template lists, a wrapping Environment that a **Service Session** enters must define the four `onWrapService*` hooks
 ([Section 1.2.2](2023-09-Template-Schemas#122-services-from-environment-templates) item 4), and one that a **Session**
@@ -332,18 +332,18 @@ where the log is one plain-text stream, each line of the daemon and its probe is
 **Action**.
 
 Under the WRAP_ACTIONS extension, a wrapping **Environment** wraps the daemon of an **Environment** entered after it
-with its `onWrapDaemonRun` and `onWrapDaemonHealthCheck` hooks, so the daemon runs in the same container as the Tasks.
-A wrapper that is entered by a **Session** that runs such a daemon must define both hooks, or the Job is rejected,
+with its `onWrapDaemonRun` and `onWrapDaemonHealthCheck` hooks, so the daemon runs in the same container as the Tasks. A
+wrapper that is entered by a **Session** that runs such a daemon must define both hooks, or the Job is rejected,
 whatever the wrapper's own template declares. A wrapper without them still works for every Job whose daemons, if any,
 are entered before it. A wrapped daemon must use a `STDOUT` or `COMMAND` health check, since a `TCP_CONNECT` probe
 connects from the Worker Host and does not reach a daemon inside a container. A daemon entered before a container
-wrapper runs on the host, where a Task inside a container without host networking cannot reach its loopback port, so
-a daemon meant for such Tasks is entered after the wrapper. With the SERVICE
-extension, a **Service Session** that enters an **Environment** with a daemon runs it too, and a daemon that fails for
-good while the scope has work and no end of the **Service Session** has been decided is a failure of the **Service**
-(a start failure before `onRun` is launched, an instance failure after) and ends the **Service Session**. After a start
-failure of that **Service Session**, or once the current instance has failed in it, it is no further failure of the
-**Service**, but the **Service Session** still ends and a relaunch begins a new one (see [Service failure and
+wrapper runs on the host, where a Task inside a container without host networking cannot reach its loopback port, so a
+daemon meant for such Tasks is entered after the wrapper. With the SERVICE extension, a **Service Session** that enters
+an **Environment** with a daemon runs it too, and a daemon that fails for good while the scope has work and no end of
+the **Service Session** has been decided is a failure of the **Service** (a start failure before `onRun` is launched in
+that **Service Session**, an instance failure after) and ends the **Service Session**. After a start failure of that
+**Service Session**, or once the current instance has failed in it, it is no further failure of the **Service**, but the
+**Service Session** still ends and a relaunch begins a new one (see [Service failure and
 restart](#service-failure-and-restart)).
 
 [Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) gives the exact rules.
@@ -396,11 +396,12 @@ Session** (see [Sessions](#sessions)): a failed or canceled `onHealthCheck`, whi
 that exits or is canceled and is then relaunched in the same **Service Session** ([Service failure and
 restart](#service-failure-and-restart) step 3). A failed `onEnter`, of the **Service** or of an **Environment** it
 enters, ends it as a start failure. With ENV_DAEMON, a daemon that fails for good while the scope has work and no end of
-the **Service Session** has been decided ends it too: as a start failure before `onRun` is launched, and as an instance
-failure after, except that after a start failure of that **Service Session**, or after the current instance has failed
-in it, it is no further failure, and a relaunch decided for that instance begins a new **Service Session** ([Service
-failure and restart](#service-failure-and-restart)). An **Environment** that a **Service Session** enters runs its
-`onEnter` once per **Service Session**, on the **Service host**, in addition to once per **Session** that runs Tasks.
+the **Service Session** has been decided ends it too: as a start failure before `onRun` is launched in that **Service
+Session**, and as an instance failure after, except that after a start failure of that **Service Session**, or after the
+current instance has failed in it, it is no further failure, and a relaunch decided for that instance begins a new
+**Service Session** ([Service failure and restart](#service-failure-and-restart)). An **Environment** that a **Service
+Session** enters runs its `onEnter` once per **Service Session**, on the **Service host**, in addition to once per
+**Session** that runs Tasks.
 
 ### Service lifecycle
 
@@ -784,7 +785,8 @@ host, as for any **Service**: a host instance whose host will get no more Tasks 
    **Environment** that lists the **Service**, or a Step **Environment** of a Step that lists it, is entered on a host
    only then. A **Session** on another host does not wait for it.
 3. **Endpoint.** In a **Session** on a host, `Service.<name>.<port>.*` are the values of the host instance on that host.
-   `connectAddress` and `port` need reach the service process only from the **Sessions** on that host, but from inside
+   `connectAddress` and `port` need reach the service process only from the **Sessions** on that host, the **Service
+   Sessions** of its `WITH_CONSUMERS` dependents included, but from inside
    the wrapping **Environments** they run in, such as a container. A loopback `connectAddress` does that only when
    neither the **Service** nor its consumers run in a network namespace of their own; otherwise, or where the scheduler
    cannot tell, it gives an address of the host that both reach, and should keep the port from being reachable from
