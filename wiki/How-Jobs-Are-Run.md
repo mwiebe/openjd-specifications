@@ -53,10 +53,11 @@ session stack defines any wrap hook, the session is invalid and the scheduler mu
 Environment. If an Environment defines any wrap hook, it must define all three; when its document lists the SERVICE or
 ENV_DAEMON extension, it must instead define the hook for every kind of action that may run inside it, for each kind of
 **Session** that enters it (see [Section 4.3](2023-09-Template-Schemas#43-environmentactions)). Whatever its own
-template lists, a wrapping Environment that a **Service Session** enters must define the four `onWrapService*` hooks
-([Section 1.2.2](2023-09-Template-Schemas#122-services-from-environment-templates) item 4), and one that a **Session**
-enters before an **Environment** that runs a daemon must define `onWrapDaemonRun` and `onWrapDaemonHealthCheck`
-(ENV_DAEMON, see [Daemons](#daemons)).
+template lists, a wrapping Environment that the **Service Session** of a **Service** with a non-empty scope enters must
+define the four `onWrapService*` hooks ([Section
+1.2.2](2023-09-Template-Schemas#122-services-from-environment-templates) item 4), and one that a **Session** of a Step,
+or of a **Service** with a non-empty scope, enters before an **Environment** that runs a daemon must define
+`onWrapDaemonRun` and `onWrapDaemonHealthCheck` (ENV_DAEMON, see [Daemons](#daemons)).
 
 A wrap hook is treated as the action it replaces. A failed `onWrapEnvEnter` is an inner `onEnter`
 failure, a failed `onWrapTaskRun` is a task `onRun` failure, and a failed `onWrapEnvExit` is an inner
@@ -313,16 +314,17 @@ A **Session** never waits for a daemon to become **READY** in order to exit. Onc
 **Environment**, for whatever reason, such as ending, failing, being canceled, moving to Tasks that need other
 **Environments** in its place, or, with the SERVICE extension, a **Service**'s scope completing, when the daemon's
 **Environment** lists that **Service**, is a Step **Environment** of a Step that lists it, or was entered after such an
-**Environment**, a daemon that is not **READY** is canceled at once, a pending relaunch is dropped, and an exit of the
-daemon is no longer a failure. The `onExit` of an **Environment** entered after the daemon's may then run without the
-daemon, and should tolerate that. A **Session** that exits only **Environments** entered after the daemon's, to enter
-others in their place, keeps the daemon running and supervised, and enters the others only once it is **READY**. In a
-**Service Session**, the **Service**'s own `onEnter` and `onRun` also wait for the daemon to be **READY**, but a
-relaunch of the daemon does not stop the **Service**'s health check, so the **Service** stays **READY** as long as its
-own probes pass. A **Service Session** begins to exit its daemons' **Environments** as soon as the **Service**'s scope
-completes, the scheduler decides to end the **Service Session** (see [Service failure and
-restart](#service-failure-and-restart)), or it begins the steps of lifecycle constraint 7, whichever is first, so from
-then on nothing a daemon there does is a failure, of the daemon or of the **Service**.
+**Environment**, a daemon that is not **READY** is canceled at once, a pending relaunch is dropped, the daemon is no
+longer probed, and nothing it does, exiting, printing `openjd_fail`, timing out, or failing a probe, is a failure. The
+`onExit` of an **Environment** entered after the daemon's may then run without the daemon, and should tolerate that. A
+**Session** that exits only **Environments** entered after the daemon's, to enter others in their place, keeps the
+daemon running and supervised, and enters the others only once it is **READY**. In a **Service Session**, the
+**Service**'s own `onEnter` and `onRun` also wait for the daemon to be **READY**, but a relaunch of the daemon does not
+stop the **Service**'s health check, so the **Service** stays **READY** as long as its own probes pass. A **Service
+Session** begins to exit its daemons' **Environments** as soon as the **Service**'s scope completes, the scheduler
+decides to end the **Service Session** (see [Service failure and restart](#service-failure-and-restart)), or it begins
+the steps of lifecycle constraint 7, whichever is first, so from then on nothing a daemon there does is a failure, of
+the daemon or of the **Service**.
 
 An **Environment** has at most one daemon. A **Session** that enters several **Environments** with daemons runs each,
 makes each **READY** before it enters the next **Environment**, and stops them in the reverse order. A daemon's

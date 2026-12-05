@@ -495,7 +495,8 @@ Under `WRAP_ACTIONS`, a Docker or remote-launcher Environment wraps the actions 
 daemon runs in the same container as the Tasks. §4.3's `WRAP_ACTIONS` constraint 4 says that a wrapper's own daemon,
 and that of an Environment entered before it, is not wrapped. Constraint 6, which RFC 0009 wrote for `SERVICE`, now
 also replaces RFC 0008's all-or-nothing rule when `ENV_DAEMON` is declared, gains two rows in its table of actions and
-hooks, and requires the two hooks of a wrapper only when a Session that enters it enters a daemon's Environment after
+hooks, and requires the two hooks of a wrapper only when a Session (of a Step, or of a Service with a non-empty scope)
+that enters it enters a daemon's Environment after
 it. That is a check of which Environments are entered, not of which kinds of Session are, since any Session can enter a
 daemon's Environment (see [The wrapper check is over the Environments
 entered](#the-wrapper-check-is-over-the-environments-entered)). The check applies to a wrapper from a document that
@@ -545,8 +546,10 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
    includes it are checked together, so a Job whose combined attribute requirements contradict each other is rejected;
    amounts are not checked (§9.10).
 2. **Readiness.** Only the host's own Tasks, and the Environments that list the Service, or are Step Environments of a
-   Step that lists it, in Sessions on that host, wait for its host instance.
-3. **Endpoint.** `connectAddress` need reach the service process only from the Sessions on its host, but from inside
+   Step that lists it, in Sessions on that host, and the Service Sessions of its `WITH_CONSUMERS` dependents there, wait
+   for its host instance.
+3. **Endpoint.** `connectAddress` need reach the service process only from the Sessions on its host, the Service
+   Sessions of its `WITH_CONSUMERS` dependents there included, but from inside
    their wrapping Environments, so a loopback address does only where neither side has a network namespace of its own.
 4. **Ending early.** A host instance may end when no Task of the scope is running on its host and the host gets no
    more, on RFC 0009's conditions
@@ -773,18 +776,19 @@ was not added, because a daemon that is never checked is the problem this RFC se
 A Service Session chooses its Environments by RFC 0010's rules, so it may enter one with a daemon, and the daemon then
 runs there by the same rules. The alternative, a rule that keeps Service Sessions out of such Environments, would make a
 Service's Sessions differ from a Step's for a reason the template does not state, as RFC 0009 found for its client
-Environments. A FAILED daemon fails the Service's Session: a start failure before `onRun`, an instance failure after.
-The relaunch must begin a new Service Session, since the Session's Environment has failed. RFC 0009 counts nothing
-observed in a Service Session as a failure once the Service's scope has completed or the scheduler has decided to end
-that Service Session, and stops probing then. A daemon there follows the same moment: the Service Session has begun to
-exit the daemon's Environment, so the daemon is no longer probed or relaunched, and its failure is not the Service's.
-Supervising the daemon until RFC 0009's lifecycle constraint 7 begins, which can be later, while client Sessions exit,
-was rejected, for parity with RFC 0009, which stops probing the Service at the same moment and counts nothing observed
-in that Service Session as a failure. The cost is the one RFC 0009 accepts there: a daemon that is not READY at that
-moment is canceled, while the `onExit` of a client Environment may still be reaching the Service. A daemon that becomes
-FAILED in a Service Session that has already had a start failure, or where the Service's current instance failed, before
-a relaunch launches `onRun` again there, is no further failure of the Service: the failure was already counted for that
-instance, and a relaunch decided for it, if one follows, begins a new Service Session.
+Environments. A FAILED daemon fails the Service's Session: a start failure before `onRun` is launched in that Service
+Session, an instance failure after. The relaunch must begin a new Service Session, since the Session's Environment has
+failed. RFC 0009 counts nothing observed in a Service Session as a failure once the Service's scope has completed or the
+scheduler has decided to end that Service Session, and stops probing then. A daemon there follows the same moment: the
+Service Session has begun to exit the daemon's Environment, so the daemon is no longer probed or relaunched, and its
+failure is not the Service's. Supervising the daemon until RFC 0009's lifecycle constraint 7 begins, which can be later,
+while client Sessions exit, was rejected, for parity with RFC 0009, which stops probing the Service at the same moment
+and counts nothing observed in that Service Session as a failure. The cost is the one RFC 0009 accepts there: a daemon
+that is not READY at that moment is canceled, while the `onExit` of a client Environment may still be reaching the
+Service. A daemon that becomes FAILED in a Service Session that has already had a start failure, or where the Service's
+current instance failed, before a relaunch launches `onRun` again there, is no further failure of the Service: the
+failure was already counted for that instance, and a relaunch decided for it, if one follows, begins a new Service
+Session.
 
 ### The wrapper check is over the Environments entered
 
@@ -959,8 +963,9 @@ single-host scheduler. This section will say what it taught and which parts of t
   Session's other actions, and its health check runs beside both, so the Session needs a slot per daemon with its own
   cancelation and log attribution, a probe loop that outlives readiness, and the restart logic. RFC 0009's prototype
   added a second action slot for a Service's `onHealthCheck`, which this can build on. For `COLOCATED_SERVICE`, a
-  single-host runner such as `openjd run` has one host, so a `WITH_CONSUMERS` Service behaves as an `ANY_HOST` one
-  that binds loopback; the model needs the new field and the checks of §9.10.
+  single-host runner such as `openjd run` has one host, so a `WITH_CONSUMERS` Service behaves as an `ANY_HOST` one on
+  that host, and gets a loopback address only where neither side runs in a network namespace of its own; the model needs
+  the new field and the checks of §9.10.
 - **Python (openjd-model-for-python, openjd-sessions-for-python)**: As for RFC 0009 and RFC 0010, the Python packages
   would get both extensions through their Rust-backed bindings to openjd-rs, extended to the new model fields and the
   daemon's Session behavior. The pure-Python pydantic model would need the same model changes as `openjd-model`.
@@ -971,8 +976,9 @@ single-host scheduler. This section will say what it taught and which parts of t
 - **Schedulers**: Form B changes placement. A scheduler must start a host instance on a host before the scope's first
   Task there, place the scope's Tasks only on hosts that can also hold the Service Session, keep a state and a count of
   restarts per host, and apply `RERUN` per host. For `ENV_DAEMON` with `SERVICE`, a daemon that fails for good in a
-  Service Session is a start or instance failure of the Service that forces a new Service Session (How Jobs Are Run,
-  Service failure and restart, steps 2, 3, and 8), and Service ports are allocated apart from daemon ports on a host
+  Service Session is a start or instance failure of the Service, unless the scope has completed or an end of the
+  Service Session was decided, and any relaunch after it begins a new Service Session (How Jobs Are Run, Service
+  failure and restart, steps 2, 3, and 8), and Service ports are allocated apart from daemon ports on a host
   (§4.6.1).
 
 Neither extension is harder in one language than another. There are no evaluation performance implications:
