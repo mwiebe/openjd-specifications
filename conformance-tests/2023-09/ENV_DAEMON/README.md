@@ -154,8 +154,8 @@ No job-run fixtures yet: they need an implementation that runs daemons. These ar
 - `Env.Port` values reach a Task through `variables`, and a `TCP_CONNECT` probe of `127.0.0.1` succeeds;
 - an exit of the daemon after the Session has begun to exit is not a failure, and a Session canceled while its daemon
   is not READY exits at once without waiting for it;
-- a daemon that exits before it was ever READY may be re-entered with new port numbers, using one restart, and its
-  `variables` and embedded files then hold the new numbers;
+- a daemon that exits before it has been READY since the Session entered its Environment may be re-entered with new
+  port numbers, using one restart, and its `variables` and embedded files then hold the new numbers;
 - an earlier daemon that fails while a later one is not READY is relaunched, and the later one's probes go on;
 - a later daemon that fails while an earlier one is not READY is relaunched only once the earlier one is READY, and
   the wait uses none of its restarts;
@@ -168,11 +168,13 @@ No job-run fixtures yet: they need an implementation that runs daemons. These ar
 - with `WRAP_ACTIONS`, an inner daemon runs as `onWrapDaemonRun` and the wrapper's own daemon is not wrapped;
 - with `ENV_PARAMS`, an `ON_REQUEST` daemon runs only in the Sessions of the Steps that request it;
 - a Session that exits only Environments entered after the daemon's keeps the daemon supervised;
-- a FAILED daemon in a Service Session after `onRun` launched begins a new Service Session;
+- a FAILED daemon in a Service Session after `onRun` launched is an instance failure of the Service, and a relaunch, if
+  restarts remain, begins a new Service Session;
 - in a Service Session, a daemon that exits after the Service's scope has completed is not relaunched, and the exit is
   not a failure of the daemon or of the Service;
-- in a Service Session, a daemon that becomes FAILED while a relaunch of the Service's `onRun` in the same Service
-  Session is pending moves that relaunch to a new Service Session and uses no further restart of the Service.
+- in a Service Session, a daemon that becomes FAILED after the Service's current instance has failed, while a relaunch
+  of `onRun` in the same Service Session is pending, uses no further restart of the Service, and the relaunch begins a
+  new Service Session.
 
 Job creation fixtures to add, with Environment Templates: a wrapper from a document without `ENV_DAEMON`, attached
 before a daemon's Environment, is rejected; a format string `maxRestarts` that resolves below 0 is rejected.

@@ -416,9 +416,9 @@ combinations of documents are newly rejected:
   written before `ENV_DAEMON` keeps working for every combined Job whose Sessions enter no daemon's Environment after
   it, which includes every Job whose documents were all written before `ENV_DAEMON`.
 - An Environment Template that supplies a `WITH_CONSUMERS` Service with a `BY_DEFAULT` client Environment, attached to a
-  Job Template, or followed by a later Environment Template, with an RFC 0009 Service that does not decline that
-  Environment. That Service enters the client Environment, and so depends on the `WITH_CONSUMERS` Service, which §9.10
-  rejects (see [An `ANY_HOST` Service does not depend on a `WITH_CONSUMERS`
+  Job Template, or followed by a later Environment Template, with an RFC 0009 Service with a non-empty scope that does
+  not decline that Environment. That Service enters the client Environment, and so depends on the `WITH_CONSUMERS`
+  Service, which §9.10 rejects (see [An `ANY_HOST` Service does not depend on a `WITH_CONSUMERS`
   one](#an-any_host-service-does-not-depend-on-a-with_consumers-one)). How Jobs Are Run recommends an `ON_REQUEST`
   client Environment for such a Service.
 
@@ -447,20 +447,20 @@ items 12 to 14 add three fields to `<Environment>`, each permitted only with `on
 The new [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) gives the daemon's rules
 in eleven items: when it is launched and with which environment variables, how §9.4 is read for it and what it holds
 back until READY, what is a failure, the restart in place, and the re-entry with new port numbers that a daemon that was
-never READY allows, what FAILED does to the Session, how an exit of the daemon's own Environment, and only that, cancels
-the daemon without waiting for it, which `openjd_*` messages count, the actions that now run at the same time, several
-daemons in one Session, wrapping, and a daemon in a Service Session. It ends with its constraints, and
-[§4.6.3](../wiki/2023-09-Template-Schemas.md#463-wrapped-daemons) gives the wrapper check, which applies whatever the
-wrapper's document declares, and the rule that a wrapped daemon has no `TCP_CONNECT` probe.
+not READY since the Session entered the Environment allows, what FAILED does to the Session, how an exit of the daemon's
+own Environment, and only that, cancels the daemon without waiting for it, which `openjd_*` messages count, the actions
+that now run at the same time, several daemons in one Session, wrapping, and a daemon in a Service Session. It ends with
+its constraints, and [§4.6.3](../wiki/2023-09-Template-Schemas.md#463-wrapped-daemons) gives the wrapper check, which
+applies whatever the wrapper's document declares, and the rule that a wrapped daemon has no `TCP_CONNECT` probe.
 [§9.7.1](../wiki/2023-09-Template-Schemas.md#971-concurrency-of-onhealthcheck-with-onrun) now says that a daemon's
 actions also run beside others. For a daemon in a Service Session, How Jobs Are Run's [Service
 lifecycle](../wiki/How-Jobs-Are-Run.md#service-lifecycle) constraint 7 and [Service failure and
 restart](../wiki/How-Jobs-Are-Run.md#service-failure-and-restart)'s failure definitions and steps 2, 3, and 8 name a
 daemon that fails for good, and §4.6 items 2, 6, and 11 read RFC 0009's end of probing, once a Service's scope has
-completed or the end of its Service Session has been decided, as the Service Session's exit of the daemon's
-Environment. The new [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section of How Jobs Are Run
-explains the same for template authors, with the order of actions in a Session, and the
-[Sessions](../wiki/How-Jobs-Are-Run.md#sessions) section points to it.
+completed or the end of its Service Session has been decided, as the Service Session's exit of the daemon's Environment.
+The new [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section of How Jobs Are Run explains the same for template
+authors, with the order of actions in a Session, and the [Sessions](../wiki/How-Jobs-Are-Run.md#sessions) section points
+to it.
 
 The [§5](../wiki/2023-09-Template-Schemas.md#5-action) table of default timeouts gains `onDaemonRun` and
 `onWrapDaemonRun`, with no timeout, and `onDaemonHealthCheck` and `onWrapDaemonHealthCheck`, with 30 seconds, as for a
@@ -549,12 +549,12 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
    scheduler first ends each Session on that host that holds the host instance's endpoint. A `RERUN` host instance
    stays until the scope completes, it fails, it is stopped under RFC 0009's steps 7 or 8, or the host is lost.
 5. **Relaunch.** A relaunch is on the same host, and under `RERUN` returns only the Tasks that ran or completed on that
-   host.
-6. **Failed.** Each host has its own count of restarts, and when one host's instance has none left the Service is
-   FAILED and its scope fails on every host, as in RFC 0009 (see [Each host has its own restarts, and one host's
-   failure fails the Service](#each-host-has-its-own-restarts-and-one-hosts-failure-fails-the-service)).
+   host, with RFC 0009's exceptions for failed Steps and the scopes of FAILED Services.
+6. **Failed.** Each host has its own count of restarts, and when one host's instance fails with no restarts left the
+   Service is FAILED and its scope fails on every host, as in RFC 0009 (see [Each host has its own restarts, and one
+   host's failure fails the Service](#each-host-has-its-own-restarts-and-one-hosts-failure-fails-the-service)).
 7. **Host loss.** It ends that host's instance, uses no restart, and under `RERUN` returns the Tasks that completed on
-   that host and no others (see [Host loss uses no restart](#host-loss-uses-no-restart)).
+   that host and no others, with the same exceptions (see [Host loss uses no restart](#host-loss-uses-no-restart)).
 8. **Dependents.** A `WITH_CONSUMERS` Service uses the host instance on its own host of a `WITH_CONSUMERS` Service it
    depends on, and RFC 0009's handling of the dependents of a new Service Session applies per host.
 
@@ -722,17 +722,17 @@ A daemon's policy is applied by the worker runtime, once per entry of the Enviro
 varying by Step that a parameter of the daemon's own command line could not give. Allowing it later would not change
 what a valid template means.
 
-### A daemon that was never READY may get new ports
+### A daemon not yet READY in its entry may get new ports
 
 A daemon keeps its port numbers across relaunches, because the Environment's `variables` and every action after it have
-read them. Before the daemon has ever been READY, though, nothing after the Environment has started, and the most likely
-cause of a daemon that exits without becoming READY is that another process took its port in the moment between
-allocation and bind. The runtime may then exit and re-enter the Environment, with new numbers, as RFC 0009 lets a
-scheduler begin a new Service Session with new ports when it suspects a port conflict. Both tests look at one entry:
-RFC 0009 asks whether any instance of the current Service Session has been READY, and §4.6 whether the daemon has been
-READY since the Session entered the Environment, which a re-entry starts again. Re-entering runs `onEnter` again,
-and resolves the Environment's `variables` and embedded files again, since `onEnter` may have written the old number
-into a file, and counts as a restart.
+read them. Before the daemon has been READY since the Session entered the Environment, though, nothing after the
+Environment has started, and the most likely cause of a daemon that exits without becoming READY is that another process
+took its port in the moment between allocation and bind. The runtime may then exit and re-enter the Environment, with
+new numbers, as RFC 0009 lets a scheduler begin a new Service Session with new ports when it suspects a port conflict.
+Both tests look at one entry: RFC 0009 asks whether any instance of the current Service Session has been READY, and §4.6
+whether the daemon has been READY since the Session entered the Environment, which a re-entry starts again. Re-entering
+runs `onEnter` again, and resolves the Environment's `variables` and embedded files again, since `onEnter` may have
+written the old number into a file, and counts as a restart.
 
 ### A wrapped daemon has no `TCP_CONNECT` probe
 
@@ -771,9 +771,9 @@ exit the daemon's Environment, so the daemon is no longer probed or relaunched, 
 Supervising the daemon until RFC 0009's lifecycle constraint 7 begins, which can be later, while client Sessions exit,
 was rejected, for parity with RFC 0009, which stops probing and relaunching the Service itself at the same moment.
 The cost is the one RFC 0009 accepts there: a daemon that is not READY at that moment is canceled, while the `onExit`
-of a client Environment may still be reaching the Service. A daemon that becomes FAILED while a relaunch of the
-Service's `onRun` in the same Service Session is pending turns that relaunch into one in a new Service Session, with no
-further restart, since the restart was already counted for the Service's failed instance.
+of a client Environment may still be reaching the Service. A daemon that becomes FAILED after the Service's current
+instance has failed, before a relaunch launches `onRun` again, is no further failure of the Service: the failure was
+already counted for that instance, and a relaunch decided for it, if one follows, begins a new Service Session.
 
 ### The wrapper check is over the Environments entered
 
@@ -795,11 +795,11 @@ later as another `placement` value. A field choosing between the two was rejecte
 ### Each host has its own restarts, and one host's failure fails the Service
 
 Each host instance has its own count of restarts, because a fault on one host, such as a GPU in a bad state, should not
-use up the restarts of the instances on other hosts. When one host's instance has none left, the Service is FAILED and
-its scope fails, as in RFC 0009. The alternative, to stop sending Tasks to that host and carry on elsewhere, was
-rejected for this RFC because a scheduler cannot tell a bad host from a bad template: a detector image that crashes on
-every host would then retry on each host in turn, and cost each host's instance its restarts, before the Job failed.
-Failing at once bounds that cost. Excluding a host is [Future Work](#future-work).
+use up the restarts of the instances on other hosts. When one host's instance fails with no restarts left, the Service
+is FAILED and its scope fails, as in RFC 0009. The alternative, to stop sending Tasks to that host and carry on
+elsewhere, was rejected for this RFC because a scheduler cannot tell a bad host from a bad template: a detector image
+that crashes on every host would then retry on each host in turn, and cost each host's instance its restarts, before the
+Job failed. Failing at once bounds that cost. Excluding a host is [Future Work](#future-work).
 
 ### An `ANY_HOST` Service does not depend on a `WITH_CONSUMERS` one
 
