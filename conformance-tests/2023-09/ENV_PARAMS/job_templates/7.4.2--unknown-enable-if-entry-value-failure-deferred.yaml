@@ -1,0 +1,37 @@
+# Template Schemas §7.4.2 (RFC 0010): in an entry whose enableIf is not known at template validation, a failure
+# that depends on a value is not reported before the Job is created. "{{ 1 // 0 }}" fails only if the entry is enabled,
+# so the template is valid. The same value in an entry with no enableIf fails for every input, and should be rejected
+# at template validation (§7.6 rule 6).
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_PARAMS
+- EXPR
+name: TestJob
+parameterDefinitions:
+- name: Mode
+  type: STRING
+  allowedValues: ["on", "off"]
+  default: "on"
+jobEnvironments:
+- name: Lic
+  envParameterDefinitions:
+  - name: N
+    type: INT
+    default: 1
+  script:
+    actions:
+      onEnter:
+        command: echo
+        args: ["{{Env.Param.N}}"]
+steps:
+- name: Render
+  dependencies:
+  - environment: Lic
+    enableIf: "Param.Mode == 'on'"
+    parameters:
+      N: "{{ 1 // 0 }}"
+  script:
+    actions:
+      onRun:
+        command: echo
+        args: ["render"]
