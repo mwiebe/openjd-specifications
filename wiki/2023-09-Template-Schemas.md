@@ -2992,7 +2992,9 @@ daemon's lifecycle for template authors. The rules are:
    since the Session entered the Environment, which may be a
    port conflict.
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
-   Session's running Task (or, with `TASK_CHUNKING`, Chunk), *onEnter*, or Service action, which fails; an *onExit* or
+   Session's running Task (or, with `TASK_CHUNKING`, Chunk) or *onEnter*, which fails, and in a Service Session the
+   Service's running action is canceled as [How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart) step 2
+   says; an *onExit* or
    *onWrapEnvExit* that is running runs to completion, and its Environment counts as exited. The Session then fails,
    exiting every Environment it entered or attempted to enter and has not exited, this one included, as after any
    failure, or, in a Service Session, by lifecycle constraint 7 (item 11), which stops the other daemons by item 6.
@@ -3011,7 +3013,8 @@ daemon's lifecycle for template authors. The rules are:
    that exits only Environments entered after this one, keeps this one, and enters others after it has not begun to exit
    this one: its daemon stays supervised, and item 2's gate holds for the Environments the Session enters next. From the
    moment a Session begins to exit the Environment, the daemon is not relaunched, a relaunch that is pending is dropped,
-   it is no longer probed, its readiness timeout no longer counts, and none of item 3's events is a failure. A daemon
+   it is no longer probed (a probe in progress then may finish or be canceled, and its result is ignored), its
+   readiness timeout no longer counts, and none of item 3's events is a failure. A daemon
    that is not READY at that moment is canceled at once, with its cancelation method, and the exit does not wait for it
    to become READY. The Session exits every Environment entered after this one, in reverse order, and then this one: it
    cancels *onDaemonRun* if it is still running, with its cancelation method, cancels an *onDaemonHealthCheck* in
@@ -3077,8 +3080,9 @@ Constraints, each checked at template validation except where it says otherwise:
 4. *onDaemonHealthCheck* is defined if and only if the *healthCheck* has type `COMMAND`; a `TCP_CONNECT`
    *healthCheck* needs a TCP port, and names only TCP ports of *ports*; and §9.4's rules for a `STDOUT` check hold
    ([&lt;Environment&gt;](#4-environment) item 13).
-5. *restartPolicy* has only *maxRestarts*, 0 or greater; a format string is checked when it is resolved, at Job
-   creation ([&lt;EnvironmentDaemonRestartPolicy&gt;](#462-environmentdaemonrestartpolicy)).
+5. *restartPolicy* has only *maxRestarts*, 0 or greater; a format string *maxRestarts*, or a *healthCheck* number given
+   as a format string, is checked when it is resolved, at Job creation
+   ([&lt;EnvironmentDaemonRestartPolicy&gt;](#462-environmentdaemonrestartpolicy)).
 6. Every `Env.Port.<name>` reference names a port of the same Environment's *ports* and appears only where
    [&lt;Environment&gt;](#4-environment) scope item 10 permits.
 7. The hooks *onWrapDaemonRun* and *onWrapDaemonHealthCheck* are defined together or not at all, and only with both

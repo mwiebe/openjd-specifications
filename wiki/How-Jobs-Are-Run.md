@@ -340,9 +340,11 @@ connects from the Worker Host and does not reach a daemon inside a container. A 
 wrapper runs on the host, where a Task inside a container without host networking cannot reach its loopback port, so
 a daemon meant for such Tasks is entered after the wrapper. With the SERVICE
 extension, a **Service Session** that enters an **Environment** with a daemon runs it too, and a daemon that fails for
-good while the scope has work and no end of the **Service Session** has been decided is a failure of the **Service**'s
-**Session**, unless that **Service Session** has already had a start failure or the **Service**'s current instance has
-already failed in it (see [Service failure and restart](#service-failure-and-restart)).
+good while the scope has work and no end of the **Service Session** has been decided is a failure of the **Service**
+(a start failure before `onRun` is launched, an instance failure after) and ends the **Service Session**. After a start
+failure of that **Service Session**, or once the current instance has failed in it, it is no further failure of the
+**Service**, but the **Service Session** still ends and a relaunch begins a new one (see [Service failure and
+restart](#service-failure-and-restart)).
 
 [Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) gives the exact rules.
 
@@ -575,7 +577,9 @@ instance, if one follows, begins a new **Service Session** ([Template Schemas
 §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item 11). In a new **Service Session**, a
 daemon that fails for good before `onRun` is launched there is a start failure, as an **Environment**'s failed `onEnter`
 is. A **start failure** occurs when a **Service Session** fails before `onRun` is launched: a requested port cannot be
-allocated on the chosen host, an **Environment**'s `onEnter` fails, the daemon of an **Environment** the **Service
+allocated on the chosen host, an **Environment**'s `onEnter` fails (with ENV_DAEMON, also the `onExit` or `onEnter` of a
+daemon's re-entry, [Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item
+4), the daemon of an **Environment** the **Service
 Session** entered fails for good (ENV_DAEMON), or the **Service**'s `onEnter` exits non-zero, times out, or emits
 `openjd_fail`. A daemon that fails for good in a **Service Session** that has already had a start failure is no further
 failure: that start failure is the only one. Nothing observed after the scope has completed is a failure of the
