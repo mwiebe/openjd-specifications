@@ -1,0 +1,19 @@
+# Template Schemas §7.4.2 (RFC 0010): an entry that names no jobEnvironments entry may not be evaluated, and
+# the type of the parameter it supplies is not known, but a name that resolves nowhere is still reported in its value.
+# Rejected.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_PARAMS
+- EXPR
+name: TestJob
+steps:
+- name: Render
+  dependencies:
+  - environment: Lic
+    parameters:
+      N: "{{ nosuchfn(1) }}"
+  script:
+    actions:
+      onRun:
+        command: echo
+        args: ["render"]

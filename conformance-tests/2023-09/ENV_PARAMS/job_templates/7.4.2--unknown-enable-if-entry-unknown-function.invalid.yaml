@@ -1,0 +1,36 @@
+# Template Schemas §7.4.2 (RFC 0010): an entry whose enableIf is not known at template validation may not be
+# evaluated, but a name that resolves nowhere is still reported in it: nosuchfn is no function, so every Job that
+# evaluates the value fails. Rejected, as it is in an entry with no enableIf.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_PARAMS
+- EXPR
+name: TestJob
+parameterDefinitions:
+- name: Mode
+  type: STRING
+  allowedValues: ["on", "off"]
+  default: "on"
+jobEnvironments:
+- name: Lic
+  envParameterDefinitions:
+  - name: N
+    type: INT
+    default: 1
+  script:
+    actions:
+      onEnter:
+        command: echo
+        args: ["{{Env.Param.N}}"]
+steps:
+- name: Render
+  dependencies:
+  - environment: Lic
+    enableIf: "Param.Mode == 'on'"
+    parameters:
+      N: "{{ nosuchfn(1) }}"
+  script:
+    actions:
+      onRun:
+        command: echo
+        args: ["render"]
