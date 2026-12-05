@@ -320,9 +320,9 @@ others in their place, keeps the daemon running and supervised, and enters the o
 **Service Session**, the **Service**'s own `onEnter` and `onRun` also wait for the daemon to be **READY**, but a
 relaunch of the daemon does not stop the **Service**'s health check, so the **Service** stays **READY** as long as its
 own probes pass. A **Service Session** begins to exit its daemons' **Environments** as soon as the **Service**'s scope
-completes or the scheduler decides to end the **Service Session** (see [Service failure and
-restart](#service-failure-and-restart)), so from then on nothing a daemon there does is a failure, of the daemon or of
-the **Service**.
+completes, the scheduler decides to end the **Service Session** (see [Service failure and
+restart](#service-failure-and-restart)), or it begins the steps of lifecycle constraint 7, whichever is first, so from
+then on nothing a daemon there does is a failure, of the daemon or of the **Service**.
 
 An **Environment** has at most one daemon. A **Session** that enters several **Environments** with daemons runs each,
 makes each **READY** before it enters the next **Environment**, and stops them in the reverse order. A daemon's
@@ -394,7 +394,8 @@ that exits or is canceled and is then relaunched in the same **Service Session**
 restart](#service-failure-and-restart) step 3). A failed `onEnter`, of the **Service** or of an **Environment** it
 enters, ends it as a start failure. With ENV_DAEMON, a daemon that fails for good while the scope has work and no end
 of the **Service Session** has been decided ends it too: as a start failure before `onRun` is launched, and as an
-instance failure after ([Daemons](#daemons)).
+instance failure after, except after the current instance has failed in that **Service Session** ([Service failure and
+restart](#service-failure-and-restart)).
 An **Environment** that a **Service Session** enters runs its `onEnter` once per
 **Service Session**, on the **Service host**, in addition to once per **Session** that runs Tasks.
 
@@ -783,18 +784,18 @@ host, as for any **Service**: a host instance whose host will get no more Tasks 
    neither the **Service** nor its consumers run in a network namespace of their own; otherwise, or where the scheduler
    cannot tell, it gives an address of the host that both reach, and should keep the port from being reachable from
    other hosts where it can.
-4. **Ending early.** A host instance's **Service Session** ends when the scope completes, or earlier, when the scheduler
-   will run no further Task of the scope on that host and none is running there, on the conditions that lifecycle
-   constraint 9 sets for a suspension: the **Service**'s `completedTasks` is `KEEP`, and no **Service** that depends on
-   it has a **Service Session** on that host. As before a suspension (lifecycle constraints 6 and 9), the scheduler
-   first ends every **Session** on that host that is inside an **Environment** that lists the **Service**, or inside a
-   Step **Environment** of a Step that lists it, so the `onExit` of such an **Environment** still finds the host
-   instance running at the endpoint it read, and no Task of the **Session** keeps that endpoint after the host instance
-   ends. A `restartPolicy` that gives no `completedTasks` is read as `RERUN` here, as for a suspension, so a host
-   instance ends early only with `completedTasks: KEEP`, which an author whose results allow it should give. This is a
-   suspension of the host instance (lifecycle constraint 9), and uses none of its restarts. A later Task of the scope on
-   that host starts the host instance again in a new **Service Session**. A `RERUN` host instance is not ended early: it
-   stays until the scope completes, it fails, it is stopped under step 7 or 8 of [Service failure and
+4. **Ending early.** A host instance's **Service Session** ends when the scope completes. The scheduler may end it
+   earlier, when it will run no further Task of the scope on that host and none is running there, on the conditions that
+   lifecycle constraint 9 sets for a suspension: the **Service**'s `completedTasks` is `KEEP`, and no **Service** that
+   depends on it has a **Service Session** on that host. As before a suspension (lifecycle constraints 6 and 9), the
+   scheduler first ends every **Session** on that host that is inside an **Environment** that lists the **Service**, or
+   inside a Step **Environment** of a Step that lists it, so the `onExit` of such an **Environment** still finds the
+   host instance running at the endpoint it read, and no Task of the **Session** keeps that endpoint after the host
+   instance ends. A `restartPolicy` that gives no `completedTasks` is read as `RERUN` here, as for a suspension, so a
+   host instance ends early only with `completedTasks: KEEP`, which an author whose results allow it should give. This
+   is a suspension of the host instance (lifecycle constraint 9), and uses none of its restarts. A later Task of the
+   scope on that host starts the host instance again in a new **Service Session**. A `RERUN` host instance is not ended
+   early: it stays until the scope completes, it fails, it is stopped under step 7 or 8 of [Service failure and
    restart](#service-failure-and-restart), or the host is lost.
 5. **Relaunch.** A relaunch is always on the same host. Relocation does not exist. Under `RERUN`, a failure of a host
    instance cancels and returns to the queue only the Tasks that are running on that host, and returns only the Tasks
