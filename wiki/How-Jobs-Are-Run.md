@@ -341,8 +341,8 @@ wrapper runs on the host, where a Task inside a container without host networkin
 a daemon meant for such Tasks is entered after the wrapper. With the SERVICE
 extension, a **Service Session** that enters an **Environment** with a daemon runs it too, and a daemon that fails for
 good while the scope has work and no end of the **Service Session** has been decided is a failure of the **Service**'s
-**Session**, unless the **Service**'s current instance has already failed in that **Service Session** (see [Service
-failure and restart](#service-failure-and-restart)).
+**Session**, unless that **Service Session** has already had a start failure or the **Service**'s current instance has
+already failed in it (see [Service failure and restart](#service-failure-and-restart)).
 
 [Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) gives the exact rules.
 
@@ -393,13 +393,12 @@ mapped for the host the **Service** runs on. Two failures that would end any oth
 Session** (see [Sessions](#sessions)): a failed or canceled `onHealthCheck`, which is one probe result, and an `onRun`
 that exits or is canceled and is then relaunched in the same **Service Session** ([Service failure and
 restart](#service-failure-and-restart) step 3). A failed `onEnter`, of the **Service** or of an **Environment** it
-enters, ends it as a start failure. With ENV_DAEMON, a daemon that fails for good while the scope has work and no end
-of the **Service Session** has been decided ends it too: as a start failure before `onRun` is launched, and as an
-instance failure after, except that after the current instance has failed in that **Service Session** it is no further
-failure, and a relaunch decided for that instance begins a new **Service Session** ([Service failure and
-restart](#service-failure-and-restart)).
-An **Environment** that a **Service Session** enters runs its `onEnter` once per
-**Service Session**, on the **Service host**, in addition to once per **Session** that runs Tasks.
+enters, ends it as a start failure. With ENV_DAEMON, a daemon that fails for good while the scope has work and no end of
+the **Service Session** has been decided ends it too: as a start failure before `onRun` is launched, and as an instance
+failure after, except that after a start failure of that **Service Session**, or after the current instance has failed
+in it, it is no further failure, and a relaunch decided for that instance begins a new **Service Session** ([Service
+failure and restart](#service-failure-and-restart)). An **Environment** that a **Service Session** enters runs its
+`onEnter` once per **Service Session**, on the **Service host**, in addition to once per **Session** that runs Tasks.
 
 ### Service lifecycle
 
@@ -570,25 +569,26 @@ elapses before the instance is **READY**; when the `timeout` of `onRun`, if it h
 becomes **UNHEALTHY**, having failed `failureThreshold` consecutive health-check probes after **READY**; when the
 scheduler loses the **Service host** (step 6 below); or, with ENV_DAEMON, when the daemon of an **Environment** the
 **Service Session** entered fails for good after `onRun` is launched in that **Service Session** ([Daemons](#daemons)),
-unless that **Service Session** has already had a start failure, or the current instance has already failed in it, and
-no relaunch has launched `onRun` in it since: the daemon's failure is then no further failure of the **Service**, and a
-relaunch decided for that failed instance, if one follows, begins a new **Service Session** ([Template Schemas
+unless the current instance has already failed in that **Service Session** and no relaunch has launched `onRun` in it
+since: the daemon's failure is then no further failure of the **Service**, and a relaunch decided for that failed
+instance, if one follows, begins a new **Service Session** ([Template Schemas
 §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item 11). In a new **Service Session**, a
 daemon that fails for good before `onRun` is launched there is a start failure, as an **Environment**'s failed `onEnter`
 is. A **start failure** occurs when a **Service Session** fails before `onRun` is launched: a requested port cannot be
 allocated on the chosen host, an **Environment**'s `onEnter` fails, the daemon of an **Environment** the **Service
 Session** entered fails for good (ENV_DAEMON), or the **Service**'s `onEnter` exits non-zero, times out, or emits
-`openjd_fail`. Nothing observed after the scope has completed is a failure of the **Service**, whatever its kind, and
-the restart policy is not consulted: an exit, a timeout, a failed probe, an `openjd_fail` line, or the loss of the host,
-whether or not the scheduler's cancelation had yet reached the process. Nor, once the scheduler has decided to end a
-**Service Session**, whether to relaunch the **Service** in a new one after a failure (step 3, or relocation under step
-5), to stop it under step 7 or 8, or to suspend it (lifecycle constraint 9), is anything observed in that **Service
-Session** a failure of the **Service**. Health-check probing stops when the scope completes and when such an end is
-decided. These exemptions, and the end of probing, cover only that **Service Session**: the new **Service Session** and
-its instance are judged by the ordinary rules, and a failure of them is a failure of the **Service**. An instance fails
-at most once: once the scheduler has acted on an instance failure, nothing later observed of that instance (an exit, a
-timeout, a probe result, an `openjd_service_ready` line, or an `openjd_fail` line) is a failure, consumes a restart, or
-makes the **Service** **READY**.
+`openjd_fail`. A daemon that fails for good in a **Service Session** that has already had a start failure is no further
+failure: that start failure is the only one. Nothing observed after the scope has completed is a failure of the
+**Service**, whatever its kind, and the restart policy is not consulted: an exit, a timeout, a failed probe, an
+`openjd_fail` line, or the loss of the host, whether or not the scheduler's cancelation had yet reached the process.
+Nor, once the scheduler has decided to end a **Service Session**, whether to relaunch the **Service** in a new one after
+a failure (step 3, or relocation under step 5), to stop it under step 7 or 8, or to suspend it (lifecycle constraint 9),
+is anything observed in that **Service Session** a failure of the **Service**. Health-check probing stops when the scope
+completes and when such an end is decided. These exemptions, and the end of probing, cover only that **Service
+Session**: the new **Service Session** and its instance are judged by the ordinary rules, and a failure of them is a
+failure of the **Service**. An instance fails at most once: once the scheduler has acted on an instance failure, nothing
+later observed of that instance (an exit, a timeout, a probe result, an `openjd_service_ready` line, or an `openjd_fail`
+line) is a failure, consumes a restart, or makes the **Service** **READY**.
 
 On either failure the **Service** becomes **UNREADY** (an **UNHEALTHY** instance, once its `onRun` has exited) and the
 scheduler takes steps 1–4; steps 5–8 govern the outcomes those steps can produce.
@@ -932,11 +932,11 @@ In a **Service Session**, `openjd_status`, `openjd_progress`, and `openjd_fail` 
 `onEnter`, `onRun`, and `onExit`, and not from `onHealthCheck`. [Template Schemas
 §9.7](2023-09-Template-Schemas#97-serviceactions) states what `openjd_fail` does there: from `onRun` it is itself an
 instance failure ([Service failure and restart](#service-failure-and-restart)), and from `onEnter` or `onExit` it marks
-that **Action** failed when it exits, whatever its exit status. A daemon's `onDaemonRun` in a **Service Session**
-follows the next paragraph.
+that **Action** failed when it exits, whatever its exit status.
 The environment variables defined for every **Session** in [Session Environment
 Variables](#session-environment-variables), currently `OPENJD_SESSION_WORKING_DIR`, are set in every **Action** of a
-**Service Session** with their usual meanings.
+**Service Session** with their usual meanings. A daemon's `onDaemonRun` in a **Service Session** follows the next
+paragraph.
 
 From an **Environment**'s `onDaemonRun`, only `openjd_fail` and, for a `STDOUT` health check, `openjd_service_ready`
 are honored. `openjd_progress` and `openjd_status` are ignored there, since they would describe the Task that is
@@ -951,7 +951,9 @@ without buffering, filtering, or transformation — which causes macros emitted 
 recognized identically to macros emitted by the wrap script itself. A wrap script may also emit these macros
 directly. The `WrappedAction.Environment` template variable includes every `openjd_env`-defined variable emitted by
 any earlier **Action** in the same **Session**, regardless of whether that **Action** ran normally or via a wrap
-hook.
+hook, except in the `onWrapDaemon*` hooks (ENV_DAEMON), where it holds only the variables of the **Environments**
+entered up to and including the daemon's ([Template Schemas
+§4.3.1](2023-09-Template-Schemas#431-wrap-hook-template-variables)).
 
 ## Path Mapping
 
