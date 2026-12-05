@@ -291,8 +291,9 @@ Service's scope where it depends on the attached Environments, and resolving and
 Service's *environment* entries against the Environment Templates attached before its own
 ([§1.2](#12-environment-template) item 6 constraint 5) are the only checks that require the combined Job, with, under
 `ENV_DAEMON`, the checks of [Wrapped daemons](#463-wrapped-daemons) and, under `COLOCATED_SERVICE`, the combined
-attribute check and constraint 2 of [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service);
-everything else is checked when each document is validated on its own.
+attribute check, made when any Job is created, and constraint 2 of
+[&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service); everything else is checked when each
+document is validated on its own.
 
 ## 2. `<JobParameterDefinition>`
 
@@ -3038,8 +3039,9 @@ daemon's lifecycle for template authors. The rules are:
     Once the Service's scope has completed or an end of the Service Session has been decided, the Service Session has
     begun to exit the daemon's Environment (item 6), so nothing the daemon does is a failure, of the daemon or of the
     Service, as How Jobs Are Run says of everything observed in that Service Session. A daemon that becomes FAILED while
-    a relaunch of the Service's *onRun* in the same Service Session is pending turns that relaunch into one in a new
-    Service Session, using no further restart of the Service, since the Service's current instance has already failed.
+    the Service's current instance has already failed, before a relaunch has launched *onRun* again, is no further
+    failure of the Service, which uses no further restart for it: a relaunch decided for that instance, if one follows,
+    begins a new Service Session.
 
 Constraints, each checked at template validation except where it says otherwise:
 
@@ -3105,15 +3107,15 @@ Where:
 
 1. *maxRestarts* — The maximum number of times the runtime relaunches the daemon after a failure, each time a Session
    enters the Environment. The initial launch is not a restart, so the default of 0 means the daemon is not relaunched
-   after a failure, and a daemon with `maxRestarts: 2` is relaunched or re-entered at most twice in one entry. A launch
-   after a new entry of the Environment, other than [Environment daemons](#46-environment-daemons-extension-env_daemon)
-   item 4's re-entry, is not a restart and begins a new count. Must be 0 or
-   greater. When given as a format string, it is resolved when the Job is created and may reference
-   `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], `Job.Name`, with `ENV_PARAMS` `Job.EnvNames`,
-   and, in a Step Environment, `Step.Name` and the names bound by its Step's `let`, as the Step's *stepEnvironments* may
-   ([§3.6.2](#362-let-binding-scope-summary)). Each of these is fixed when the Job is created, for the Job or for the
-   Step. When it is a single whole-field expression its target type is `int?`, a
-   `null` result being treated as if the field were not provided.
+   after a failure, and a daemon with `maxRestarts: 2` is relaunched or re-entered at most twice from the time the
+   Session enters the Environment, item 4's re-entries included. A launch after a new entry of the Environment, other
+   than [Environment daemons](#46-environment-daemons-extension-env_daemon) item 4's re-entry, is not a restart and
+   begins a new count. Must be 0 or greater. When given as a format string, it is resolved when the Job is created and
+   may reference `RawParam.*` of any type, `Param.*` other than PATH and LIST[PATH], `Job.Name`, with `ENV_PARAMS`
+   `Job.EnvNames`, and, in a Step Environment, `Step.Name` and the names bound by its Step's `let`, as the Step's
+   *stepEnvironments* may ([§3.6.2](#362-let-binding-scope-summary)). Each of these is fixed when the Job is created,
+   for the Job or for the Step. When it is a single whole-field expression its target type is `int?`, a `null` result
+   being treated as if the field were not provided.
 
 The numeric fields of an Environment's *healthCheck* that [Numeric `@fmtstring` fields](#951-numeric-fmtstring-fields)
 lets a Service give as format strings may be format strings on an Environment too, resolved in the same way as
@@ -4507,7 +4509,7 @@ host requirements, and a scope that depends on which Environments a Step's or a 
 | An attached wrapping Environment that a Service Session enters defines the `onWrapService*` hooks *(submission)* | [Services from Environment Templates](#122-services-from-environment-templates) item 4 |
 | Each `externalServices` entry matches exactly one attached Service *(submission)* | [Services from Environment Templates](#122-services-from-environment-templates) item 2 |
 | With `COLOCATED_SERVICE`: a document that lists it also lists `SERVICE`, and *placement* is a recognized value | [Job Template](#11-job-template) item 3; [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service) |
-| With `COLOCATED_SERVICE`: a Step's attribute requirements and those of every `WITH_CONSUMERS` Service whose scope includes it do not conflict *(submission)* | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service), before its constraints |
+| With `COLOCATED_SERVICE`: a Step's attribute requirements and those of every `WITH_CONSUMERS` Service whose scope includes it do not conflict (checked when the Job is created, for every Job) | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service), before its constraints |
 | With `COLOCATED_SERVICE`: an `ANY_HOST` Service does not depend on a `WITH_CONSUMERS` one (at Job creation where the dependency is known only then), and a `WITH_CONSUMERS` Service fixes no *port* | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service) constraints 1 and 3 |
 | With `COLOCATED_SERVICE`: the check that an `ANY_HOST` Service does not depend on a `WITH_CONSUMERS` one, across documents *(submission)* | [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service) constraint 2 |
 

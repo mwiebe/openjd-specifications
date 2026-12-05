@@ -340,7 +340,8 @@ connects from the Worker Host and does not reach a daemon inside a container. A 
 wrapper runs on the host, where a Task inside a container without host networking cannot reach its loopback port, so
 a daemon meant for such Tasks is entered after the wrapper. With the SERVICE
 extension, a **Service Session** that enters an **Environment** with a daemon runs it too, and a daemon that fails for
-good is a failure of the **Service**'s **Session**.
+good while the scope has work and no end of the **Service Session** has been decided is a failure of the **Service**'s
+**Session**.
 
 [Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) gives the exact rules.
 
@@ -391,8 +392,9 @@ mapped for the host the **Service** runs on. Two failures that would end any oth
 Session** (see [Sessions](#sessions)): a failed or canceled `onHealthCheck`, which is one probe result, and an `onRun`
 that exits or is canceled and is then relaunched in the same **Service Session** ([Service failure and
 restart](#service-failure-and-restart) step 3). A failed `onEnter`, of the **Service** or of an **Environment** it
-enters, ends it as a start failure. With ENV_DAEMON, a daemon that fails for good ends it too: as a start failure
-before `onRun` is launched, and as an instance failure after ([Daemons](#daemons)).
+enters, ends it as a start failure. With ENV_DAEMON, a daemon that fails for good while the scope has work and no end
+of the **Service Session** has been decided ends it too: as a start failure before `onRun` is launched, and as an
+instance failure after ([Daemons](#daemons)).
 An **Environment** that a **Service Session** enters runs its `onEnter` once per
 **Service Session**, on the **Service host**, in addition to once per **Session** that runs Tasks.
 
@@ -512,18 +514,18 @@ elapses before the instance is **READY**; when the `timeout` of `onRun`, if it h
 becomes **UNHEALTHY**, having failed `failureThreshold` consecutive health-check probes after **READY**; when the
 scheduler loses the **Service host** (step 6 below); or, with ENV_DAEMON, when the daemon of an **Environment** the
 **Service Session** entered fails for good after `onRun` is launched ([Daemons](#daemons)), unless the current instance
-has already failed and its relaunch in the same **Service Session** is pending, when that relaunch instead begins a new
-**Service Session**, using no further restart ([Template Schemas
-§4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item 11). A **start failure** occurs
-when a **Service Session** fails before `onRun` is launched: a requested port cannot be allocated on the chosen host, an
-**Environment**'s `onEnter` fails, the daemon of an **Environment** the **Service Session** entered fails for good
-(ENV_DAEMON), or the **Service**'s `onEnter` exits non-zero, times out, or emits `openjd_fail`. Nothing observed after
-the scope has completed is a failure of the **Service**, whatever its kind, and the restart policy is not consulted: an
-exit, a timeout, a failed probe, an `openjd_fail` line, or the loss of the host, whether or not the scheduler's
-cancelation had yet reached the process. Nor, once the scheduler has decided to end a **Service Session**, whether to
-relaunch the **Service** in a new one after a failure (step 3, or relocation under step 5), to stop it under step 7 or
-8, or to suspend it (lifecycle constraint 9), is anything observed in that **Service Session** a failure of the
-**Service**. Health-check probing stops when the scope completes and when such an end is decided. These exemptions,
+has already failed (no relaunch has launched `onRun` since): the daemon's failure is then no further failure of the
+**Service**, and a relaunch decided for that failed instance, if one follows, begins a new **Service Session**
+([Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item 11). A **start
+failure** occurs when a **Service Session** fails before `onRun` is launched: a requested port cannot be allocated on
+the chosen host, an **Environment**'s `onEnter` fails, the daemon of an **Environment** the **Service Session** entered
+fails for good (ENV_DAEMON), or the **Service**'s `onEnter` exits non-zero, times out, or emits `openjd_fail`. Nothing
+observed after the scope has completed is a failure of the **Service**, whatever its kind, and the restart policy is not
+consulted: an exit, a timeout, a failed probe, an `openjd_fail` line, or the loss of the host, whether or not the
+scheduler's cancelation had yet reached the process. Nor, once the scheduler has decided to end a **Service Session**,
+whether to relaunch the **Service** in a new one after a failure (step 3, or relocation under step 5), to stop it under
+step 7 or 8, or to suspend it (lifecycle constraint 9), is anything observed in that **Service Session** a failure of
+the **Service**. Health-check probing stops when the scope completes and when such an end is decided. These exemptions,
 and the end of probing, cover only that **Service Session**: the new **Service Session** and its instance are judged by
 the ordinary rules, and a failure of them is a failure of the **Service**.
 
@@ -545,7 +547,8 @@ scheduler takes steps 1–4; steps 5–8 govern the outcomes those steps can pro
    except the Tasks of a Step that has failed or that is in the scope of a **FAILED** **Service** (step 7); with `KEEP`,
    completed Tasks keep their results. After a start failure, host loss, or, with ENV_DAEMON, a daemon of an
    **Environment** the **Service Session** entered that failed for good, the relaunch must begin a new **Service
-   Session**, as must a pending relaunch in the same **Service Session** when such a daemon fails before it. After any
+   Session**, as must any relaunch decided for a failed instance when such a daemon fails before the relaunch launches
+   `onRun`. After any
    other instance failure on a host that is still available, it may relaunch `onRun` within the existing **Service
    Session** (same working directory, same ports, `onEnter` not re-run), preserving the state `onEnter` established; it
    should begin a new **Service Session**, which allocates new ports, when the failure may be a port conflict (`onRun`
@@ -735,8 +738,8 @@ host, as for any **Service**: a host instance whose host will get no more Tasks 
 
 An Environment Template that supplies a `WITH_CONSUMERS` **Service** with a client **Environment** should make the
 client `activation: ON_REQUEST`. A `BY_DEFAULT` client **Environment** is entered by the **Sessions** of every
-`ANY_HOST` **Service** of a Job Template, or of a later attachment, that does not decline it, which makes that
-**Service** depend on the `WITH_CONSUMERS` one, and the Job is rejected ([Template Schemas
+`ANY_HOST` **Service** with a non-empty scope, of a Job Template or of a later attachment, that does not decline it,
+which makes that **Service** depend on the `WITH_CONSUMERS` one, and the Job is rejected ([Template Schemas
 §9.10](2023-09-Template-Schemas#910-serviceplacement-extension-colocated_service) constraint 1). The cost of
 `ON_REQUEST` is that each Step that wants the client configuration must request it.
 
