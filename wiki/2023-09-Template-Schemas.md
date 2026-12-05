@@ -290,10 +290,11 @@ Items 2 and 4, the `ENV_PARAMS` checks that need the attached Environments (made
 Service's scope where it depends on the attached Environments, and resolving and checking an Environment Template
 Service's *environment* entries against the Environment Templates attached before its own
 ([§1.2](#12-environment-template) item 6 constraint 5) are the only checks that require the combined Job, with, under
-`ENV_DAEMON`, the checks of [Wrapped daemons](#463-wrapped-daemons) and, under `COLOCATED_SERVICE`, the combined
-attribute check, made when any Job is created, and constraint 2 of
+`ENV_DAEMON`, the checks of [Wrapped daemons](#463-wrapped-daemons) where the Environments are in different documents,
+and, under `COLOCATED_SERVICE`, constraint 2 of
 [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service); everything else is checked when each
-document is validated on its own.
+document is validated on its own, apart from the checks made when any Job is created, such as `COLOCATED_SERVICE`'s
+combined attribute check.
 
 ## 2. `<JobParameterDefinition>`
 
@@ -2734,7 +2735,7 @@ four `onWrapService*` hooks, and with the `ENV_DAEMON` extension `onWrapDaemonRu
 |-----------------------------------|----------------|-------------|
 | `WrappedAction.Command`           | `string`       | The `command` from the wrapped action. |
 | `WrappedAction.Args`              | `list[string]` | The `args` from the wrapped action. |
-| `WrappedAction.Environment`       | `list[string]` | Environment variables defined earlier in the session — `openjd_env` exports and environments' declarative `variables:` maps, in the `onWrapService*` hooks the Service's own *variables* too, and in the `onWrapDaemon*` hooks only those of the Environments entered up to the daemon's — as `["KEY=value", ...]`. |
+| `WrappedAction.Environment`       | `list[string]` | Environment variables defined earlier in the session — `openjd_env` exports and environments' declarative `variables:` maps, in the `onWrapService*` hooks the Service's own *variables* too, and in the `onWrapDaemon*` hooks only those of the Environments entered up to and including the daemon's — as `["KEY=value", ...]`. |
 | `WrappedAction.Timeout`           | `int?`         | The timeout in seconds specified on the wrapped action. `null` when the wrapped action specifies no timeout. See the *timeout* defaults table in [&lt;Action&gt;](#5-action). |
 | `WrappedAction.Cancelation.Mode`  | `string?`      | The cancelation method of the wrapped action (`TERMINATE` or `NOTIFY_THEN_TERMINATE`). `null` when the wrapped action defines no [&lt;CancelationMethod&gt;](#53-cancelationmethod). |
 | `WrappedAction.Cancelation.NotifyPeriodInSeconds` | `int?` | The effective `notifyPeriodInSeconds` of the wrapped action when its cancelation mode is `NOTIFY_THEN_TERMINATE`, with the [&lt;CancelationMethodNotifyThenTerminate&gt;](#532-cancelationmethodnotifythenterminate) defaults applied when the wrapped action omits the field. `null` when the mode is `TERMINATE` or the wrapped action defines no `<Cancelation>`. |
@@ -4026,7 +4027,8 @@ Where:
    §3.3.3 says, naming the Service in place of the Step. None are formed for an attached Service with an empty scope
    ([§1.2.2](#122-services-from-environment-templates)). A Service Session is placed only on a host that satisfies the
    combined requirements, and their amount capabilities are allocated to the Service Session for its lifetime. They are
-   independent of the *hostRequirements* of any Step whose Tasks use the Service. See:
+   independent of the *hostRequirements* of any Step whose Tasks use the Service, except for a `WITH_CONSUMERS`
+   Service ([§9.10](#910-serviceplacement-extension-colocated_service)). See:
    [&lt;HostRequirements&gt;](#33-hostrequirements).
 6. *ports* — The named ports that the Service exposes. See: [&lt;ServicePort&gt;](#93-serviceport).
     1. Minimum number of elements: 1.
@@ -4551,15 +4553,16 @@ conflict rejects the Job, naming the Step and the requirements that conflict. Am
 Step's Sessions and each Service's host instance, and are not combined.
 
 [&lt;ServiceRestartPolicy&gt;](#95-servicerestartpolicy) bounds how often `RERUN` returns a Task by the Service's
-*maxRestarts*. In that bound, a restart of a `WITH_CONSUMERS` Service counts directly for a Task only when it is a
-restart of the host instance on a host where the Task completed or was running, while a Task of a Step that depends on
-a returned Step is returned through [How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart) step 7, by a
-restart on any host, as §9.5 bounds such returns, so a Task can be returned up to *maxRestarts*
-times for each host it ran on, and each loss of such a host, which uses no restart ([How Jobs
-Are Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 7), adds one return. Repeated host losses can
-therefore return a Task without limit, as repeated losses of the hosts that run Tasks already can. Amounts are not
-checked against any host when the Job is created: a Job whose Step's amounts and a `WITH_CONSUMERS` Service's together
-exceed every host is accepted and not scheduled, unless a scheduler that knows its hosts rejects it.
+*maxRestarts*. For a `WITH_CONSUMERS` Service, a Task is returned directly only by a restart of the host instance on a
+host where it completed or was running, so it is returned directly up to *maxRestarts* times for each host it ran on,
+plus once for each loss of such a host, which uses no restart ([How Jobs Are
+Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 7). A Task that [How Jobs Are
+Run](How-Jobs-Are-Run#service-failure-and-restart) step 7 returns, because its Step depends on a returned Step, can be
+returned by a restart or a host loss on any host that runs Tasks of the scope: up to *maxRestarts* times for each such
+host, plus once for each loss of one. Repeated host losses can therefore return a Task without limit, as repeated losses
+of the hosts that run Tasks already can. Amounts are not checked against any host when the Job is created: a Job whose
+Step's amounts and a `WITH_CONSUMERS` Service's together exceed every host is accepted and not scheduled, unless a
+scheduler that knows its hosts rejects it.
 
 Constraints:
 
