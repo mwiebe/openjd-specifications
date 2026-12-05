@@ -394,7 +394,8 @@ that exits or is canceled and is then relaunched in the same **Service Session**
 restart](#service-failure-and-restart) step 3). A failed `onEnter`, of the **Service** or of an **Environment** it
 enters, ends it as a start failure. With ENV_DAEMON, a daemon that fails for good while the scope has work and no end
 of the **Service Session** has been decided ends it too: as a start failure before `onRun` is launched, and as an
-instance failure after, except after the current instance has failed in that **Service Session** ([Service failure and
+instance failure after, except that after the current instance has failed in that **Service Session** it is no further
+failure, and a relaunch decided for that instance begins a new **Service Session** ([Service failure and
 restart](#service-failure-and-restart)).
 An **Environment** that a **Service Session** enters runs its `onEnter` once per
 **Service Session**, on the **Service host**, in addition to once per **Session** that runs Tasks.
@@ -799,7 +800,8 @@ host, as for any **Service**: a host instance whose host will get no more Tasks 
    restart](#service-failure-and-restart), or the host is lost.
 5. **Relaunch.** A relaunch is always on the same host. Relocation does not exist. Under `RERUN`, a failure of a host
    instance cancels and returns to the queue only the Tasks that are running on that host, and returns only the Tasks
-   that completed on that host (steps 1 and 3 of [Service failure and restart](#service-failure-and-restart)). Step 7
+   that completed on that host, with the exceptions of steps 1 and 3 of [Service failure and
+   restart](#service-failure-and-restart). Step 7
    then handles the Steps those Tasks belong to. Tasks of the scope that completed on other hosts keep their results,
    except that a Step that depends on a returned Step returns to pending with its completed Tasks on every host, as
    step 7 says, since they consumed the returned Step's results.
@@ -826,7 +828,7 @@ An Environment Template that supplies a `WITH_CONSUMERS` **Service** with a clie
 client `activation: ON_REQUEST`. A `BY_DEFAULT` client **Environment** is entered by the **Sessions** of every
 `ANY_HOST` **Service** with a non-empty scope, of a Job Template or of a later attachment, that does not decline it,
 which makes that **Service** depend on the `WITH_CONSUMERS` one, and the Job is rejected ([Template Schemas
-§9.10](2023-09-Template-Schemas#910-serviceplacement-extension-colocated_service) constraint 1). The cost of
+§9.10](2023-09-Template-Schemas#910-serviceplacement-extension-colocated_service) constraints 1 and 2). The cost of
 `ON_REQUEST` is that each Step that wants the client configuration must request it.
 
 Each host instance costs a **Service Session** on its host, so a `WITH_CONSUMERS` **Service** whose scope runs on a
