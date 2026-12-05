@@ -174,7 +174,9 @@ No job-run fixtures yet: they need an implementation that runs daemons. These ar
   not a failure of the daemon or of the Service;
 - in a Service Session, a daemon that becomes FAILED after the Service's current instance has failed, while a relaunch
   of `onRun` in the same Service Session is pending, uses no further restart of the Service, and the relaunch begins a
-  new Service Session.
+  new Service Session;
+- in a Service Session whose Service's `onEnter` failed, a daemon that then becomes FAILED is not a second start
+  failure and uses no further restart.
 
 Job creation fixtures to add, with Environment Templates: a wrapper from a document without `ENV_DAEMON`, attached
 before a daemon's Environment, is rejected; a format string `maxRestarts` that resolves below 0 is rejected.
