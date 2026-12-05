@@ -463,6 +463,10 @@ Session's exit of the daemon's Environment. The new [Daemons](../wiki/How-Jobs-A
 Are Run explains the same for template authors, with the order of actions in a Session, and the
 [Sessions](../wiki/How-Jobs-Are-Run.md#sessions) section points to it.
 
+[§5.3.2](../wiki/2023-09-Template-Schemas.md#532-cancelationmethodnotifythenterminate) writes no `cancel_info.json`
+when the runtime cancels a daemon's action with `NOTIFY_THEN_TERMINATE`, since the Session's Tasks share the working
+directory and may be reading that file for their own cancelation; the daemon is told only by the signal (§4.6 item 8).
+
 The [§5](../wiki/2023-09-Template-Schemas.md#5-action) table of default timeouts gains `onDaemonRun` and
 `onWrapDaemonRun`, with no timeout, and `onDaemonHealthCheck` and `onWrapDaemonHealthCheck`, with 30 seconds, as for a
 Service's `onRun` and `onHealthCheck`, and a note that a timeout on `onDaemonRun` is measured from its launch, that its
