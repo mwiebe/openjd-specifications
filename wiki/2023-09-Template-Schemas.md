@@ -3084,20 +3084,20 @@ Where:
 
 The runtime allocates each port's number in the space of its *protocol*, choosing one that is not in use on the Worker
 Host's loopback interface `127.0.0.1` and that is not allocated to another port on the same host, whether another
-daemon's or, with the `SERVICE` extension, a Service Session's. It keeps the number for the Environment until the
-Session exits the Environment, across relaunches of *onDaemonRun* ([Environment
-daemons](#46-environment-daemons-extension-env_daemon) item 4). For a daemon that a wrapper wraps, the number is chosen
-on the Worker Host, and may be in use in the context the wrapper runs the daemon in, such as a container or another
-host. A daemon that cannot bind it before it has been READY since the Session entered the Environment may be re-entered
-with new numbers by item 4, which uses a restart. With the `SERVICE` extension the scheduler allocates a Service
-Session's ports ([&lt;ServicePort&gt;](#93-serviceport)) while the runtime allocates a daemon's, so on a host that runs
-both they should allocate from one record of the numbers in use there, or the scheduler should not give a Service
-Session a number that the runtime has allocated to a daemon on that host; the runtime avoids a Service Session's numbers
-as far as it knows them. Where they cannot share that knowledge, a collision is a port conflict, which item 4's
-re-entry or a new Service Session ([How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart) step 3) resolves.
-The daemon binds `127.0.0.1` and the number, and its clients connect
-to the same address. A port has no fixed number: a daemon that must use a number of its own chooses it itself and
-declares no port for it, at the risk that another Session on the host uses the same number.
+daemon's or, with the `SERVICE` extension and as far as the runtime knows them (see below), a Service Session's. It
+keeps the number for the Environment until the Session exits the Environment, across relaunches of *onDaemonRun*
+([Environment daemons](#46-environment-daemons-extension-env_daemon) item 4). For a daemon that a wrapper wraps, the
+number is chosen on the Worker Host, and may be in use in the context the wrapper runs the daemon in, such as a
+container or another host. A daemon that cannot bind it before it has been READY since the Session entered the
+Environment may be re-entered with new numbers by item 4, which uses a restart. With the `SERVICE` extension the
+scheduler allocates a Service Session's ports ([&lt;ServicePort&gt;](#93-serviceport)) while the runtime allocates a
+daemon's, so on a host that runs both they should allocate from one record of the numbers in use there, or the scheduler
+should not give a Service Session a number that the runtime has allocated to a daemon on that host; the runtime avoids a
+Service Session's numbers as far as it knows them. Where they cannot share that knowledge, a collision is a port
+conflict, which item 4's re-entry or a new Service Session ([How Jobs Are
+Run](How-Jobs-Are-Run#service-failure-and-restart) step 3) resolves. The daemon binds `127.0.0.1` and the number, and
+its clients connect to the same address. A port has no fixed number: a daemon that must use a number of its own chooses
+it itself and declares no port for it, at the risk that another Session on the host uses the same number.
 
 Only the Environment and what it passes the number to read it, and all of them have exited, or been re-entered, by the
 time the runtime releases the number, so a released number may be allocated again at once. A Service's endpoint can
