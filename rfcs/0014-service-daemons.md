@@ -280,14 +280,14 @@ steps:
 The example needs a Docker Environment that lists `SERVICE`, defines RFC 0009's `onWrapService*` hooks, and makes a
 Service's ports reachable, for example with host networking or by publishing `WrappedService.Ports` when it starts the
 Service's container. The Docker sample in this repository,
-`samples/v2023-09/environment_templates/docker-env-params.yaml`, does neither: it runs every action with `docker exec`
-in one container per Session, so a queue that attaches it rejects this Job (§1.2.2 item 4). Such a Docker Environment
-wraps the detector's actions with `onWrapServiceRun` and the render's with `onWrapTaskRun`. A Docker Environment that
-derives a GPU amount from its `Gpus` parameter, as the sample in this repository does, adds one GPU to the combined host
-requirements of each side that sets it, and a host instance's amounts are reserved apart from the render Session's, so
-each host needs two GPUs. To share one GPU, the template gives `Gpus` to one side only and has the other reach the GPU
-some other way, which this specification does not provide. Each host runs two containers, and the scheduler gives each
-host's detector a `connectAddress` that the render's container reaches on that host.
+`samples/v2023-09/environment_templates/docker-env-params.yaml`, meets none of these: it runs every action with `docker
+exec` in one container per Session, so a queue that attaches it rejects this Job (§1.2.2 item 4). Such a Docker
+Environment wraps the detector's actions with `onWrapServiceRun` and the render's with `onWrapTaskRun`. A Docker
+Environment that derives a GPU amount from its `Gpus` parameter, as the sample in this repository does, adds one GPU to
+the combined host requirements of each side that sets it, and a host instance's amounts are reserved apart from the
+render Session's, so each host needs two GPUs. To share one GPU, the template gives `Gpus` to one side only and has the
+other reach the GPU some other way, which this specification does not provide. Each host runs two containers, and the
+scheduler gives each host's detector a `connectAddress` that the render's container reaches on that host.
 
 ### Execution order
 
@@ -846,7 +846,8 @@ allows it only under `KEEP`, since under `RERUN` a new instance discards what co
 follows the same rule, so this RFC adds no new condition. It also follows RFC 0009 in ending, before a suspension, each
 Session on the host that holds the endpoint, rather than only exiting the Environments that read it as at scope
 completion, since the host instance's next Service Session gets new ports and those Sessions' Tasks would keep the old
-ones.
+ones. Whether the scope has work is judged over the whole scope, not per host, so a `RERUN` host instance on a
+host that gets no more Tasks is still supervised, and its failure still returns the Tasks that completed there.
 
 ### No shared directory for form B in this RFC
 
