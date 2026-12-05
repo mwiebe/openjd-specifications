@@ -1,0 +1,63 @@
+# RFC 0011 §<Environment> item 3 ("Before Job creation" bullet), Template Schemas §4
+# CONTROL_FLOW rule 3, and RFC 0010's Template Schemas §7.4.2: an Environment's own
+# hostRequirements are not a value that may not be evaluated, since Job creation resolves them
+# for a Step or once for the Job whatever any Step's enableIf, so an error in them that holds
+# whatever the Environment's values is reported before Job creation.
+# A variant of 4--host-requirements-type-error-only-step-not-known-enabled-requests.invalid in
+# which S, which has no enableIf, also names E, in an entry whose enableIf, Param.X, is not
+# known. Whether any Step enters E does not matter, and E's min of '{{[1]}}' is a type error
+# before Job creation.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- FEATURE_BUNDLE_1
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+parameterDefinitions:
+- name: Run
+  type: BOOL
+  default: true
+- name: X
+  type: BOOL
+  default: true
+jobEnvironments:
+- name: E
+  activation: ON_REQUEST
+  hostRequirements:
+    amounts:
+    - name: amount.worker.vcpu
+      min: '{{[1]}}'
+  script:
+    actions:
+      onEnter:
+        command: python
+        args:
+        - -c
+        - |-
+          print('E_' + 'IN')
+steps:
+- name: S
+  dependencies:
+  - environment: E
+    enableIf: Param.X
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('S_' + 'RAN')
+- name: T
+  enableIf: Param.Run
+  dependencies:
+  - environment: E
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('T_' + 'RAN')

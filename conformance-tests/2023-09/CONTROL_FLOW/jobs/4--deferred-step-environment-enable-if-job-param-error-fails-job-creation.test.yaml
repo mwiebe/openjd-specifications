@@ -1,0 +1,65 @@
+# RFC 0011 §<Environment> items 3 ("What stays at Job creation" bullet) and 4, Template Schemas §4
+# CONTROL_FLOW rule 3, and RFC 0010's Template Schemas §4 item 6 and §7.4.1 step 6: a Step
+# Environment whose Step's group of stepEnvironments and script fields is not evaluated at Job
+# creation has its enableIf evaluated once for the Job then, with Steps.* as unresolved values. C's
+# script reads P's output, so that group of C waits for step input binding. CEnv's enableIf, Param.X
+# // Param.Y > 0 and Steps.P.Output.Go, divides by zero with Y submitted as 0, whatever P reports,
+# so the Job is rejected when it is created and P never runs. The run fails at Job creation, not in
+# a Task; expected.taskFailure is used because the runner ignores forbidden markers in .invalid
+# tests. The template passes openjd check, and with the default Y of 1 the Job runs.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  parameterDefinitions:
+  - name: X
+    type: INT
+    default: 10
+  - name: Y
+    type: INT
+    default: 1
+  steps:
+  - name: P
+    outputVariables:
+    - name: Go
+      type: BOOL
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('P_' + 'RAN'); print('openjd_output_var: Go=false')
+  - name: C
+    dependencies:
+    - dependsOn: P
+    stepEnvironments:
+    - name: CEnv
+      enableIf: Param.X // Param.Y > 0 and Steps.P.Output.Go
+      script:
+        actions:
+          onEnter:
+            command: python
+            args:
+            - -c
+            - |-
+              print('CE_' + 'IN')
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('C_' + 'RAN', '{{Steps.P.Output.Go}}')
+parameters:
+  Y: 0
+expected:
+  taskFailure: {}
+  forbidden:
+  - P_RAN
+  - C_RAN

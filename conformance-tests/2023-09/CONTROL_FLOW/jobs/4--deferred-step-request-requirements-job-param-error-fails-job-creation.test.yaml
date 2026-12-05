@@ -1,0 +1,69 @@
+# RFC 0011 §<Environment> item 3 ("What stays at Job creation" bullet), Template Schemas §4
+# CONTROL_FLOW rule 3, and RFC 0010's Template Schemas §4 item 5 and §7.4.1 step 8: an Environment's
+# hostRequirements that no Step's Environment selection made at Job creation resolves are resolved
+# once for the Job when the Job is created. Lic is an ON_REQUEST Job Environment that only C
+# requests, and C's enableIf reads P's output, so C's Environment selection would be made at step
+# input binding. Lic's anyOf value {{ ['a'][Param.I] }} is an index out of range with I submitted as
+# 5, so the Job is rejected when it is created and P never runs. The run fails at Job creation, not
+# in a Task; expected.taskFailure is used because the runner ignores forbidden markers in .invalid
+# tests. The template passes openjd check, and with the default I of 0 the Job runs.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  parameterDefinitions:
+  - name: I
+    type: INT
+    default: 0
+  jobEnvironments:
+  - name: Lic
+    activation: ON_REQUEST
+    hostRequirements:
+      attributes:
+      - name: conformance:attr.flavor
+        anyOf:
+        - "{{ ['a'][Param.I] }}"
+    script:
+      actions:
+        onEnter:
+          command: python
+          args:
+          - -c
+          - |-
+            print('L_' + 'IN')
+  steps:
+  - name: P
+    outputVariables:
+    - name: Go
+      type: BOOL
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('P_' + 'RAN'); print('openjd_output_var: Go=false')
+  - name: C
+    enableIf: Steps.P.Output.Go
+    dependencies:
+    - dependsOn: P
+    - environment: Lic
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('C_' + 'RAN')
+parameters:
+  I: 5
+expected:
+  taskFailure: {}
+  forbidden:
+  - P_RAN
+  - C_RAN

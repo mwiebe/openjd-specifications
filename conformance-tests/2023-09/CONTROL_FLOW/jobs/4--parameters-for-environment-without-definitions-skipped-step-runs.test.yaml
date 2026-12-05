@@ -1,0 +1,80 @@
+# RFC 0011 §<Environment> item 3 and RFC 0010's Template Schemas §3.2 constraint 5: an enabled
+# entry that supplies parameters to an Environment that declares no envParameterDefinitions is
+# rejected whatever its required says, in the Step's Environment selection. Lic is the
+# Environment of an attached Environment Template that does not list ENV_PARAMS, so it declares
+# no parameters. S's entry for it has required: false and supplies Pkg, and S's enableIf is
+# Param.Run.
+#
+# Run is false, so S is skipped and the Job runs. The companions are
+# 4--parameters-for-environment-without-definitions-enabled-step-fails-job-creation and
+# 4--parameters-for-environment-without-definitions-at-binding-fails. D, which depends on S,
+# runs, as it would not if S had failed.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  parameterDefinitions:
+  - name: Run
+    type: BOOL
+  steps:
+  - name: T
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('T_' + 'RAN')
+  - name: S
+    enableIf: Param.Run
+    dependencies:
+    - environment: Lic
+      required: false
+      parameters:
+        Pkg: a
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('S_' + 'RAN')
+  - name: D
+    dependencies:
+    - dependsOn: S
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('D_' + 'RAN')
+environments:
+- specificationVersion: environment-2023-09
+  extensions:
+  - EXPR
+  environment:
+    name: Lic
+    script:
+      actions:
+        onEnter:
+          command: python
+          args:
+          - -c
+          - |-
+            print('L_' + 'IN')
+parameters:
+  Run: false
+expected:
+  output:
+  - L_IN
+  - T_RAN
+  - D_RAN
+  forbidden:
+  - S_RAN

@@ -1,0 +1,51 @@
+# RFC 0011 §<Environment> items 3 and 6, Template Schemas §4 CONTROL_FLOW rules 3 and 5, and
+# RFC 0008's single-layer rule: before Job creation, a check over the whole set of Environments
+# a Step's Sessions enter is made only for a Step known to be enabled. W1 and W2 are wrapping
+# BY_DEFAULT Job Environments with no enableIf, so S's Sessions are known to enter both.
+#
+# S's enableIf is Param.R, which is not known before Job creation, so template validation does
+# not report the error. The check is made once S's Environment selection is made (Template Schemas §4
+# CONTROL_FLOW rule 5), if S runs.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- WRAP_ACTIONS
+- CONTROL_FLOW
+name: TestJob
+parameterDefinitions:
+- name: R
+  type: BOOL
+jobEnvironments:
+- name: W1
+  script:
+    actions:
+      onWrapEnvEnter:
+        command: python
+        args: [-c, "print('W1')"]
+      onWrapTaskRun:
+        command: python
+        args: [-c, "print('W1')"]
+      onWrapEnvExit:
+        command: python
+        args: [-c, "print('W1')"]
+- name: W2
+  script:
+    actions:
+      onWrapEnvEnter:
+        command: python
+        args: [-c, "print('W2')"]
+      onWrapTaskRun:
+        command: python
+        args: [-c, "print('W2')"]
+      onWrapEnvExit:
+        command: python
+        args: [-c, "print('W2')"]
+steps:
+- name: S
+  enableIf: Param.R
+  script:
+    actions:
+      onRun:
+        command: python
+        args: [-c, "print('S')"]

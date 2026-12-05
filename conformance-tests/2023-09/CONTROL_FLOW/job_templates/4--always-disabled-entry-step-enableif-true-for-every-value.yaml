@@ -1,0 +1,36 @@
+# RFC 0011 §<Environment> item 3 ("Known to be enabled" bullet) and Template Schemas §4
+# CONTROL_FLOW rule 3: before Job creation, a check that depends on whether a Step runs is made
+# only for a Step known to be enabled, in place of Template Schemas §7.6 rule 6. S's enableIf,
+# Param.F or not Param.F, is true for every value of F but is not known to be true by §7.6 rule
+# 5, so S's disabled entry for the ALWAYS Job Environment Lic is not reported and the template
+# is valid, although Job creation would fail for every input.
+# 4--always-disabled-entry-step-not-known-enabled is the companion with Param.F.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+parameterDefinitions:
+- name: F
+  type: BOOL
+  default: true
+jobEnvironments:
+- name: Lic
+  activation: ALWAYS
+  variables:
+    CF_LIC: '1'
+steps:
+- name: S
+  enableIf: Param.F or not Param.F
+  dependencies:
+  - environment: Lic
+    enableIf: false
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('S_' + 'RAN')

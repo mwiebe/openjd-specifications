@@ -1,0 +1,57 @@
+# RFC 0011 §<Environment> item 3 ("Before Job creation" bullet), Template Schemas §4
+# CONTROL_FLOW rule 3 and §7.4.2 case 4: a value that Job creation may not evaluate.
+# A variant of 4--non-literal-default-type-error-always-step-known-enabled-known-to-take in which
+# the ALWAYS Environment E has the enableIf Param.Go, which is not known and does not read N. K,
+# which has no enableIf and gives N no value, is still known to take E's default
+# "{{ 1 + 'a' }}": E cannot be disabled (Template Schemas §3.2.2 item 6), so either K takes it
+# or a false result rejects the Job. So the default is not such a value, although S, with the enableIf
+# Param.Run, may also take it, and its type error is reported, as without CONTROL_FLOW.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+parameterDefinitions:
+- name: Run
+  type: BOOL
+  default: true
+- name: Go
+  type: BOOL
+  default: true
+jobEnvironments:
+- name: E
+  activation: ALWAYS
+  enableIf: Param.Go
+  envParameterDefinitions:
+  - name: N
+    type: INT
+    default: "{{ 1 + 'a' }}"
+  script:
+    actions:
+      onEnter:
+        command: python
+        args:
+        - -c
+        - |-
+          print('E_' + 'IN')
+steps:
+- name: S
+  enableIf: Param.Run
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('S_' + 'RAN')
+- name: K
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('K_' + 'RAN')

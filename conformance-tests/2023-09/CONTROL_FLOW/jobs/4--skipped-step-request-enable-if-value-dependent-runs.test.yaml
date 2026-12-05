@@ -1,0 +1,78 @@
+# RFC 0011 §<Environment> item 3 ("What stays at Job creation" and "A SKIPPED Step" bullets),
+# Template Schemas §4 CONTROL_FLOW rule 3, and RFC 0010's Template Schemas §4 item 6: an
+# Environment's enableIf that no Step evaluates at Job creation is evaluated once for the Job
+# with every Env.Param.* as unresolved, so an error that depends on the Environment's values is
+# not reported then, and a skipped Step never evaluates it. Lic is an ON_REQUEST Job
+# Environment that only C requests, supplying N: 0, and its enableIf, 10 // Env.Param.N > 0,
+# would divide by zero with C's value. C's enableIf reads P's output.
+#
+# P reports Go=false, so C is skipped, Lic's enableIf is never evaluated with C's values, and
+# the Job succeeds: D, which depends on C, runs, as it would not if C had failed.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  jobEnvironments:
+  - name: Lic
+    activation: ON_REQUEST
+    enableIf: 10 // Env.Param.N > 0
+    envParameterDefinitions:
+    - name: N
+      type: INT
+    script:
+      actions:
+        onEnter:
+          command: python
+          args:
+          - -c
+          - |-
+            print('L_' + 'IN')
+  steps:
+  - name: P
+    outputVariables:
+    - name: Go
+      type: BOOL
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('P_' + 'RAN'); print('openjd_output_var: Go=false')
+  - name: C
+    enableIf: Steps.P.Output.Go
+    dependencies:
+    - dependsOn: P
+    - environment: Lic
+      parameters:
+        N: 0
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('C_' + 'RAN')
+  - name: D
+    dependencies:
+    - dependsOn: C
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('D_' + 'RAN')
+expected:
+  output:
+  - P_RAN
+  - D_RAN
+  forbidden:
+  - C_RAN
+  - L_IN
