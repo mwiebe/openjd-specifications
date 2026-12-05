@@ -408,16 +408,17 @@ four states: **UNREADY** (it is none of the other three: no instance has been la
 passed a health-check probe, the previous one failed and a relaunch is pending or in progress, or the current one has
 exited, lost its host, emitted `openjd_fail`, or reached its `timeout` without that being a failure), **READY** (the
 current instance has passed a health-check probe and since then has not failed `failureThreshold` consecutive probes,
-exited, lost its host, emitted `openjd_fail`, or reached its `timeout`), **UNHEALTHY** (the current instance has failed
-`failureThreshold` consecutive health-check probes and is being stopped; a transient state in which, for every other
-purpose including Task scheduling, the **Service** is not **READY**), or **FAILED** (the **Service** will not be
-relaunched and its scope has failed). A **Service** is **UNREADY** from Job creation. Starting a **Service** means
-opening a **Service Session** on a host that satisfies the **Service**'s combined host requirements and, within it,
-entering the **Environments** its **Sessions** enter, running `onEnter` if defined, launching `onRun`, and probing it
-with its health check. When a probe succeeds, the **Service** is **READY**, and the health check keeps probing it while
-`onRun` runs, until the scope completes or an end of its current **Service Session** is decided (see [Service failure
-and restart](#service-failure-and-restart)): `failureThreshold` consecutive failed probes after **READY** make the
-instance **UNHEALTHY**, which is an instance failure (see [Service failure and restart](#service-failure-and-restart)).
+exited, lost its host, emitted `openjd_fail`, or reached its `timeout`, and, with ENV_DAEMON, no daemon of its **Service
+Session** has failed for good), **UNHEALTHY** (the current instance has failed `failureThreshold` consecutive
+health-check probes and is being stopped; a transient state in which, for every other purpose including Task scheduling,
+the **Service** is not **READY**), or **FAILED** (the **Service** will not be relaunched and its scope has failed). A
+**Service** is **UNREADY** from Job creation. Starting a **Service** means opening a **Service Session** on a host that
+satisfies the **Service**'s combined host requirements and, within it, entering the **Environments** its **Sessions**
+enter, running `onEnter` if defined, launching `onRun`, and probing it with its health check. When a probe succeeds, the
+**Service** is **READY**, and the health check keeps probing it while `onRun` runs, until the scope completes or an end
+of its current **Service Session** is decided (see [Service failure and restart](#service-failure-and-restart)):
+`failureThreshold` consecutive failed probes after **READY** make the instance **UNHEALTHY**, which is an instance
+failure (see [Service failure and restart](#service-failure-and-restart)).
 
 A scheduler must satisfy the following constraints; how it satisfies them is its own concern.
 
@@ -565,10 +566,13 @@ message (the scheduler cancels it, step 2, and the message is the failure's reas
 elapses before the instance is **READY**; when the `timeout` of `onRun`, if it has one, expires; when the instance
 becomes **UNHEALTHY**, having failed `failureThreshold` consecutive health-check probes after **READY**; when the
 scheduler loses the **Service host** (step 6 below); or, with ENV_DAEMON, when the daemon of an **Environment** the
-**Service Session** entered fails for good after `onRun` is launched ([Daemons](#daemons)), unless the current instance
-has already failed (no relaunch has launched `onRun` since): the daemon's failure is then no further failure of the
-**Service**, and a relaunch decided for that failed instance, if one follows, begins a new **Service Session**
-([Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item 11). A **start
+**Service Session** entered fails for good after `onRun` is launched in that **Service Session** ([Daemons](#daemons)),
+unless the current instance has already failed in that **Service Session** and no relaunch has launched `onRun` in it
+since: the daemon's failure is then no further failure of the **Service**, and a relaunch decided for that failed
+instance, if one follows, begins a new **Service Session** ([Template Schemas
+§4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item 11). In a new **Service Session**, a
+daemon that fails for good before `onRun` is launched there is a start failure, as an **Environment**'s failed
+`onEnter` is. A **start
 failure** occurs when a **Service Session** fails before `onRun` is launched: a requested port cannot be allocated on
 the chosen host, an **Environment**'s `onEnter` fails, the daemon of an **Environment** the **Service Session** entered
 fails for good (ENV_DAEMON), or the **Service**'s `onEnter` exits non-zero, times out, or emits `openjd_fail`. Nothing
@@ -795,17 +799,19 @@ host, as for any **Service**: a host instance whose host will get no more Tasks 
 5. **Relaunch.** A relaunch is always on the same host. Relocation does not exist. Under `RERUN`, a failure of a host
    instance cancels and returns to the queue only the Tasks that are running on that host, and returns only the Tasks
    that completed on that host (steps 1 and 3 of [Service failure and restart](#service-failure-and-restart)). Step 7
-   then handles the Steps those Tasks belong to. Tasks that completed on other hosts keep their results.
+   then handles the Steps those Tasks belong to. Tasks of the scope that completed on other hosts keep their results,
+   except that a Step that depends on a returned Step returns to pending with its completed Tasks on every host, as
+   step 7 says, since they consumed the returned Step's results.
 6. **Failed.** When a host instance fails with no restarts left (step 4), the **Service** is **FAILED**, and its scope
    fails on every host, as step 4 of [Service failure and restart](#service-failure-and-restart) says. The scheduler
    does not exclude the host and carry on elsewhere, since it cannot tell a faulty host from a faulty template.
 7. **Host loss.** When the scheduler loses a host, the host instance there ends with it, and the Tasks that were running
    on that host are handled as for any lost host. Under `RERUN`, the Tasks that completed on that host are also returned
    to the queue, with the exceptions of step 3 of [Service failure and restart](#service-failure-and-restart), and no
-   others. Host loss uses none of the host instance's restarts and does not make the **Service**
-   **FAILED**. A host's count of restarts is kept for the life of the Job. Under `RERUN`, repeated host losses can
-   return a Task without limit, so authors of `RERUN` **Services** on preemptible capacity should require
-   `attr.worker.preemptible` to be `false` for the scope's Steps.
+   others, apart from the Steps that depend on them, which step 7 returns on every host as item 5 says. Host loss uses
+   none of the host instance's restarts and does not make the **Service** **FAILED**. A host's count of restarts is kept
+   for the life of the Job. Under `RERUN`, repeated host losses can return a Task without limit, so authors of `RERUN`
+   **Services** on preemptible capacity should require `attr.worker.preemptible` to be `false` for the scope's Steps.
 8. **Dependents.** A **Service** with `placement: WITH_CONSUMERS` may depend on a **Service** of either placement, and
    its host instance on a host uses the host instance there of a `WITH_CONSUMERS` **Service** it depends on. A
    **Service** with the default placement, `ANY_HOST`, may not depend on a `WITH_CONSUMERS` **Service**, since its own
