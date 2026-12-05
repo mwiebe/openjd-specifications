@@ -1,0 +1,17 @@
+# Template Schemas §7.4.2 (RFC 0010): a failure that depends on a value is not reported in a default that no
+# Step is known to take. "{{ 1 // 0 }}" in an Environment Template validated alone is valid; a Job whose Step takes it
+# is rejected when it is created.
+specificationVersion: environment-2023-09
+extensions: [ENV_PARAMS, EXPR]
+environment:
+  name: Lic
+  activation: ON_REQUEST
+  envParameterDefinitions:
+  - name: N
+    type: INT
+    default: "{{ 1 // 0 }}"
+  script:
+    actions:
+      onEnter:
+        command: echo
+        args: ["{{Env.Param.N}}"]
