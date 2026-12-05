@@ -168,7 +168,9 @@ No job-run fixtures yet: they need an implementation that runs daemons. These ar
 - with `WRAP_ACTIONS`, an inner daemon runs as `onWrapDaemonRun` and the wrapper's own daemon is not wrapped;
 - with `ENV_PARAMS`, an `ON_REQUEST` daemon runs only in the Sessions of the Steps that request it;
 - a Session that exits only Environments entered after the daemon's keeps the daemon supervised;
-- a FAILED daemon in a Service Session after `onRun` launched begins a new Service Session.
+- a FAILED daemon in a Service Session after `onRun` launched begins a new Service Session;
+- in a Service Session, a daemon that exits after the Service's scope has completed is not relaunched, and the exit is
+  not a failure of the daemon or of the Service.
 
 Job creation fixtures to add, with Environment Templates: a wrapper from a document without `ENV_DAEMON`, attached
 before a daemon's Environment, is rejected; a format string `maxRestarts` that resolves below 0 is rejected.

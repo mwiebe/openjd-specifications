@@ -459,8 +459,9 @@ explains the same for template authors, with the order of actions in a Session, 
 
 The [§5](../wiki/2023-09-Template-Schemas.md#5-action) table of default timeouts gains `onDaemonRun` and
 `onWrapDaemonRun`, with no timeout, and `onDaemonHealthCheck` and `onWrapDaemonHealthCheck`, with 30 seconds, as for a
-Service's `onRun` and `onHealthCheck`, and a note that a timeout on `onDaemonRun` is measured from its launch and its
-expiry is a failure of the daemon.
+Service's `onRun` and `onHealthCheck`, and a note that a timeout on `onDaemonRun` is measured from its launch, that its
+expiry is a failure of the daemon unless the Session has begun to exit the Environment, and that each wrap hook has the
+default of the daemon action it wraps, as RFC 0009 says of its `onWrapService*` hooks.
 
 ### Reading a daemon's ports
 
@@ -537,7 +538,8 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
 3. **Endpoint.** `connectAddress` need reach the service process only from the Sessions on its host, but from inside
    their wrapping Environments, so a loopback address does only where neither side has a network namespace of its own.
 4. **Ending early.** A host instance may end when its host gets no more Tasks of the scope, on RFC 0009's conditions
-   for a suspension: `completedTasks: KEEP`, and no dependent with a Service Session there. A `RERUN` host instance
+   for a suspension: `completedTasks: KEEP`, and no dependent with a Service Session there. As before a suspension, the
+   scheduler first ends each Session on that host that holds the host instance's endpoint. A `RERUN` host instance
    stays until the scope completes, it fails, it is stopped under RFC 0009's steps 7 or 8, or the host is lost.
 5. **Relaunch.** A relaunch is on the same host, and under `RERUN` returns only the Tasks that ran or completed on that
    host.
@@ -656,6 +658,12 @@ port, at the risk of a collision. Ports are on `127.0.0.1` because the daemon se
 the same host, and binding loopback keeps it off the network (see [Security
 Considerations](#security-considerations)).
 
+RFC 0009's lifecycle constraint 7 asks a scheduler not to give a Service's released port to another Service of the Job
+on the same host while a Task may still hold the old endpoint. A daemon's number needs no such rule for itself: only its
+Environment and what that Environment passes it to read it, and all of them have exited by the time the number is
+released. §4.6.1 applies constraint 7 the other way, so a daemon is not given a number that a Service of the same Job
+just released there.
+
 The number is readable only in its own Environment, as `Env.Port.<name>`. A scope that a Step could read, such as
 `Daemon.<EnvironmentName>.<port>`, would need Environment names that are identifiers and unique in a Job, and they are
 neither: an Environment name may be any string of up to 64 characters, and two attached Environments may share one.
@@ -713,7 +721,9 @@ A daemon keeps its port numbers across relaunches, because the Environment's `va
 read them. Before the daemon has ever been READY, though, nothing after the Environment has started, and the most likely
 cause of a daemon that exits without becoming READY is that another process took its port in the moment between
 allocation and bind. The runtime may then exit and re-enter the Environment, with new numbers, as RFC 0009 lets a
-scheduler begin a new Service Session with new ports when it suspects a port conflict. Re-entering runs `onEnter` again,
+scheduler begin a new Service Session with new ports when it suspects a port conflict. Both tests look at one entry:
+RFC 0009 asks whether any instance of the current Service Session has been READY, and §4.6 whether the daemon has been
+READY since the Session entered the Environment, which a re-entry starts again. Re-entering runs `onEnter` again,
 and resolves the Environment's `variables` and embedded files again, since `onEnter` may have written the old number
 into a file, and counts as a restart.
 
@@ -747,7 +757,12 @@ A Service Session chooses its Environments by RFC 0010's rules, so it may enter 
 runs there by the same rules. The alternative, a rule that keeps Service Sessions out of such Environments, would make
 a Service's Sessions differ from a Step's for a reason the template does not state, as RFC 0009 found for its client
 Environments. A FAILED daemon fails the Service's Session: a start failure before `onRun`, an instance failure after.
-The relaunch must begin a new Service Session, since the Session's Environment has failed.
+The relaunch must begin a new Service Session, since the Session's Environment has failed. RFC 0009 counts nothing
+observed in a Service Session as a failure once the Service's scope has completed or the scheduler has decided to end
+that Service Session, and stops probing then. A daemon there follows the same moment: the Service Session has begun to
+exit the daemon's Environment, so the daemon is no longer probed or relaunched, and its failure is not the Service's.
+Supervising the daemon until RFC 0009's lifecycle constraint 7 begins, which can be later, while client Sessions exit,
+was rejected, since a failure in that window could not fail the Service, and a relaunch would only delay the end.
 
 ### The wrapper check is over the Environments entered
 
@@ -817,7 +832,10 @@ any work that cannot survive it: require `attr.worker.preemptible` to be `false`
 A host may stop receiving Tasks of a scope long before the scope completes, and holding a Service Session there costs
 its amounts. RFC 0009 already has a rule for ending a Service Session while its scope still has work, suspension, and it
 allows it only under `KEEP`, since under `RERUN` a new instance discards what completed Tasks depend on. A host instance
-follows the same rule, so this RFC adds no new condition.
+follows the same rule, so this RFC adds no new condition. It also follows RFC 0009 in ending, before a suspension, each
+Session on the host that holds the endpoint, rather than only exiting the Environments that read it as at scope
+completion, since the host instance's next Service Session gets new ports and those Sessions' Tasks would keep the old
+ones.
 
 ### No shared directory for form B in this RFC
 
