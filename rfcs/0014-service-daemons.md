@@ -549,12 +549,14 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
    scheduler first ends each Session on that host that holds the host instance's endpoint. A `RERUN` host instance
    stays until the scope completes, it fails, it is stopped under RFC 0009's steps 7 or 8, or the host is lost.
 5. **Relaunch.** A relaunch is on the same host, and under `RERUN` returns only the Tasks that ran or completed on that
-   host, with RFC 0009's exceptions for failed Steps and the scopes of FAILED Services.
+   host, with RFC 0009's exceptions for failed Steps and the scopes of FAILED Services. A Step that depends on a
+   returned Step still returns on every host, by RFC 0009's step 7.
 6. **Failed.** Each host has its own count of restarts, and when one host's instance fails with no restarts left the
    Service is FAILED and its scope fails on every host, as in RFC 0009 (see [Each host has its own restarts, and one
    host's failure fails the Service](#each-host-has-its-own-restarts-and-one-hosts-failure-fails-the-service)).
 7. **Host loss.** It ends that host's instance, uses no restart, and under `RERUN` returns the Tasks that completed on
-   that host and no others, with the same exceptions (see [Host loss uses no restart](#host-loss-uses-no-restart)).
+   that host, with the same exceptions and the same return of dependent Steps (see [Host loss uses no
+   restart](#host-loss-uses-no-restart)).
 8. **Dependents.** A `WITH_CONSUMERS` Service uses the host instance on its own host of a `WITH_CONSUMERS` Service it
    depends on, and RFC 0009's handling of the dependents of a new Service Session applies per host.
 
@@ -686,8 +688,9 @@ or a daemon that never becomes READY would hold a failed or canceled Session ope
 new failure. Once a Session begins to exit the daemon's Environment, a daemon that is not READY is canceled at once,
 and its later events are not failures. The trade-off is that the `onExit` of an Environment entered after the daemon's
 may run without the daemon, if it was relaunching when the exit began, and should tolerate that. RFC 0009 makes the
-opposite choice for a Service, whose client Environments exit while it is still READY, because a Service is shared
-and its scope completing is a planned event; a daemon that is not READY when its Session ends may never become READY,
+opposite choice for a Service, whose client Environments exit while it is still running, on every planned stop
+(scope completion, suspension, a stop under RFC 0009's step 7 or 8), because a Service is shared and those stops are
+planned; a daemon that is not READY when its Session ends may never become READY,
 and waiting for it would hold every such Session open. The rule is about the daemon's
 own Environment, not the Session as a whole: under RFC 0010, a Session can exit only the Environments entered after
 the daemon's and enter others in their place, and RFC 0009 has a Session exit the Environments that list a Service
@@ -771,8 +774,9 @@ exit the daemon's Environment, so the daemon is no longer probed or relaunched, 
 Supervising the daemon until RFC 0009's lifecycle constraint 7 begins, which can be later, while client Sessions exit,
 was rejected, for parity with RFC 0009, which stops probing and relaunching the Service itself at the same moment.
 The cost is the one RFC 0009 accepts there: a daemon that is not READY at that moment is canceled, while the `onExit`
-of a client Environment may still be reaching the Service. A daemon that becomes FAILED after the Service's current
-instance has failed, before a relaunch launches `onRun` again, is no further failure of the Service: the failure was
+of a client Environment may still be reaching the Service. A daemon that becomes FAILED in the Service Session where
+the Service's current instance failed, before a relaunch launches `onRun` again there, is no further failure of the
+Service: the failure was
 already counted for that instance, and a relaunch decided for it, if one follows, begins a new Service Session.
 
 ### The wrapper check is over the Environments entered
