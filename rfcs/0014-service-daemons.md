@@ -589,7 +589,9 @@ was rejected because RFC 0009 is close to final review, and a second lifecycle w
 
 ### Two extensions, and form A without `SERVICE`
 
-Form A needs no change to a scheduler: the worker runtime that runs a Session runs its daemon. Form B needs RFC 0009's
+Form A needs no change to a scheduler's placement: the worker runtime that runs a Session runs its daemon. A scheduler
+that implements `SERVICE` also handles a daemon's failure in a Service Session and keeps Service ports apart from
+daemon ports on a host (§4.6.1). Form B needs RFC 0009's
 cross-host scheduler and changes where it places Service Sessions. A worker runtime should be able to support form A
 without implementing Services, so the two forms have separate names, and `ENV_DAEMON` does not require `SERVICE`.
 
@@ -968,7 +970,10 @@ single-host scheduler. This section will say what it taught and which parts of t
   Job: the wrapper's daemon hooks and the rule against a wrapped `TCP_CONNECT` check (§4.6.3).
 - **Schedulers**: Form B changes placement. A scheduler must start a host instance on a host before the scope's first
   Task there, place the scope's Tasks only on hosts that can also hold the Service Session, keep a state and a count of
-  restarts per host, and apply `RERUN` per host.
+  restarts per host, and apply `RERUN` per host. For `ENV_DAEMON` with `SERVICE`, a daemon that fails for good in a
+  Service Session is a start or instance failure of the Service that forces a new Service Session (How Jobs Are Run,
+  Service failure and restart, steps 2, 3, and 8), and Service ports are allocated apart from daemon ports on a host
+  (§4.6.1).
 
 Neither extension is harder in one language than another. There are no evaluation performance implications:
 `Env.Port.*` is a handful of values resolved when a Session enters an Environment.
