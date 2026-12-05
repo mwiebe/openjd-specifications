@@ -28,7 +28,7 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 
 | Value | Type | In scope |
 |---|---|---|
-| `Env.Port.<name>` | `int` | The declaring Environment only: its `variables`, script `let`, actions' `command` and `args`, and embedded files. Not `timeout`, `cancelation`, `hostRequirements`, or `enableIf`. |
+| `Env.Port.<name>` | `int` | The declaring Environment only: its `variables`, script `let`, actions' `command` and `args`, and embedded files. Not `timeout`, `cancelation`, `hostRequirements`, `enableIf`, `healthCheck`, or `restartPolicy`. |
 
 ## RFC rules these tests verify
 
