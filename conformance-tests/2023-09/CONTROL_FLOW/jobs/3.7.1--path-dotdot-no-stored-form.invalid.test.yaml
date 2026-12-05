@@ -1,0 +1,37 @@
+# RFC 0012 §Path values: `..` components are not collapsed, in round-trip equality or in the
+# reference inverse's normalization, as forward mapping does not collapse them (How Jobs Are
+# Run §Path Mapping). With /s -> /mnt/p, the worker path /mnt/x/../p/f starts with the
+# components mnt, x, so no rule's destination_path is a prefix of it and the reference
+# inverse has no candidate; the Session has rules, so the value is invalid (stored unchanged
+# it would round-trip, but it is not in the submission path context: README ambiguity 1). A
+# runtime that collapsed `..` would store it as /s/f.
+# F is collect: LAST and gets a valid value first, so a runtime that ignored
+# the line under test would let the run succeed.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: P
+    outputVariables:
+    - name: F
+      type: PATH
+      collect: LAST
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('openjd_output_var: F="/mnt/p/ok"')
+            print('openjd_output_var: F="/mnt/x/../p/f"')
+pathMapping:
+- source_path_format: POSIX
+  source_path: /s
+  destination_path: /mnt/p
+runOn:
+- posix

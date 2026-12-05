@@ -1,0 +1,60 @@
+# RFC 0011 §<Environment> items 3 ("What stays at Job creation" bullet) and 4, Template Schemas
+# §4 CONTROL_FLOW rule 3, and RFC 0010's Template Schemas §4 item 6 and §7.4.1 step 6: nothing
+# of a Step of a loop's body is evaluated at Job creation, so the enableIf of each of its Step
+# Environments is evaluated once for the Job then, with Loop.* as unresolved values. BEnv, a
+# Step Environment of L's body Step B, has the enableIf Param.X // Param.Y > Loop.Iteration,
+# which divides by zero with Y submitted as 0, whatever the iteration, so the Job is rejected
+# when it is created and neither X, which is independent of L, nor any iteration of B runs. The
+# run fails at Job creation, not in a Task; expected.taskFailure is used because the runner
+# ignores forbidden markers in .invalid tests. The template passes openjd check, and with the
+# default Y of 1 the Job runs.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  parameterDefinitions:
+  - name: X
+    type: INT
+    default: 10
+  - name: Y
+    type: INT
+    default: 1
+  steps:
+  - name: X
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('X_' + 'RAN')
+  - name: L
+    loop:
+      until: Loop.Iteration >= 1
+      maxIterations: 3
+      steps:
+      - name: B
+        stepEnvironments:
+        - name: BEnv
+          enableIf: Param.X // Param.Y > Loop.Iteration
+          variables:
+            CF_B: 'on'
+        script:
+          actions:
+            onRun:
+              command: python
+              args:
+              - -c
+              - |-
+                print('IT_' + str({{Loop.Iteration}}))
+parameters:
+  Y: 0
+expected:
+  taskFailure: {}
+  forbidden:
+  - X_RAN
+  - IT_0

@@ -1,0 +1,65 @@
+# RFC 0011 §<Environment> items 3 ("What stays at Job creation" bullet) and 4, Template Schemas
+# §4 CONTROL_FLOW rules 1 and 3, and RFC 0010's Template Schemas §4 item 6 and §7.4.1 step 6: a
+# Step skipped at Job creation evaluates none of its fields for itself, so the enableIf of its
+# Step Environment is evaluated once for the Job then. S's enableIf is Param.Run, submitted as
+# false. SEnv's enableIf, Param.X // Param.Y > 0, divides by zero with Y submitted as 0, so the
+# Job is rejected when it is created and A, which is independent of S, never runs. The run fails
+# at Job creation, not in a Task; expected.taskFailure is used because the runner ignores
+# forbidden markers in .invalid tests. The template passes openjd check, and with the default Y
+# of 1 the Job runs.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  parameterDefinitions:
+  - name: Run
+    type: BOOL
+    default: true
+  - name: X
+    type: INT
+    default: 10
+  - name: Y
+    type: INT
+    default: 1
+  steps:
+  - name: A
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('A_' + 'RAN')
+  - name: S
+    enableIf: Param.Run
+    stepEnvironments:
+    - name: SEnv
+      enableIf: Param.X // Param.Y > 0
+      script:
+        actions:
+          onEnter:
+            command: python
+            args:
+            - -c
+            - |-
+              print('SE_' + 'IN')
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('S_' + 'RAN')
+parameters:
+  Run: false
+  Y: 0
+expected:
+  taskFailure: {}
+  forbidden:
+  - A_RAN
+  - S_RAN

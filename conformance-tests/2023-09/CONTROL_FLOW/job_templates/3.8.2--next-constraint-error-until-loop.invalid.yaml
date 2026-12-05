@@ -1,0 +1,38 @@
+# RFC 0013 §Validation item 11 and Template Schemas §3.8.5 and §7.6: template validation reports
+# an error that it can compute in a loop's own expressions whatever the loop's enableIf, while,
+# and until, an exception to Template Schemas §7.6 rule 6. N's next is the constant 11, which
+# its maxValue of 10 rejects wherever it is evaluated. The loop has no enableIf, and its until
+# is Param.F, so the loop may end at the first boundary before next is evaluated, and the next
+# is still an error. 3.8.2--next-constraint-error-conditional-loop is the companion whose loop
+# has an enableIf.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+parameterDefinitions:
+- name: F
+  type: BOOL
+  default: true
+steps:
+- name: L
+  loop:
+    variables:
+    - name: N
+      type: INT
+      maxValue: 10
+      initial: '{{1}}'
+      next: '{{11}}'
+    until: Param.F
+    maxIterations: 3
+    steps:
+    - name: B
+      script:
+        actions:
+          onRun:
+            command: python
+            args:
+            - -c
+            - |-
+              print('B_' + 'RAN')
