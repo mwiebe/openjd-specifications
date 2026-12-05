@@ -88,7 +88,8 @@ within. A failed Task will result in a failed **Session**, which will subsequent
 **Session** entered or attempted to enter, and then be terminated itself. With the SERVICE extension, a **Service
 Session** has two exceptions to this rule (see [Services](#services)). With the ENV_DAEMON extension, a daemon gives any
 **Session** the same two: a failed or canceled `onDaemonHealthCheck`, which is one probe result, and an `onDaemonRun`
-that fails and is relaunched in place under its **Environment**'s `restartPolicy` (see [Daemons](#daemons)).
+that fails and is relaunched in place under its **Environment**'s `restartPolicy`, or whose **Environment** is exited
+and entered again with new ports because it has not been **READY** since the entry (see [Daemons](#daemons)).
 
 The following diagram provides an overview of the steps taken to run a Session.
 
@@ -288,7 +289,8 @@ The `healthCheck` is required. A `TCP_CONNECT` probe of `main` would also work, 
 attached **Environment**, so on a queue whose Docker **Environment** wraps the Step's **Sessions**, a `TCP_CONNECT`
 check is rejected, and `STDOUT` or `COMMAND` works on any queue. A port keeps its number for as long as the **Session**
 is inside the **Environment**, so a daemon that is relaunched binds the same number. The one exception is a daemon that
-fails before it has ever been **READY**, perhaps because another process took its port: the **Session** may then exit
+fails before it has been **READY** since the **Session** entered the **Environment**, perhaps because another process
+took its port: the **Session** may then exit
 the **Environment** and enter it again with new numbers, which counts as one restart.
 
 When a daemon fails, the **Session** relaunches it in place, as many times as the **Environment**'s `restartPolicy`
@@ -303,23 +305,23 @@ any, is canceled and fails, and the **Session** fails as it does when an `onEnte
 it entered, so the **Environment**'s `onExit` still runs. The render management system then handles the **Session**'s
 Tasks as for any failed **Session**. A Task that completed keeps its result: a daemon serves only the Tasks of its own
 **Session**, and its relaunch changes nothing that a completed Task produced. Each time a **Session** enters the
-**Environment**, other than by the re-entry after a daemon that was never **READY**, it starts with all of its restarts
-and with newly chosen ports.
+**Environment**, other than by the re-entry after a daemon that has not been **READY** since the entry, it starts with
+all of its restarts and with newly chosen ports.
 
 A **Session** never waits for a daemon to become **READY** in order to exit. Once it begins to exit the daemon's
 **Environment**, for whatever reason, such as ending, failing, being canceled, moving to Tasks that need other
-**Environments** in its place, or, with the SERVICE extension, a **Service**'s scope completing, or, with
-COLOCATED_SERVICE, its host instance ending early, when the daemon's **Environment** lists that **Service**, is a Step
-**Environment** of a Step that lists it, or was entered after such an **Environment**, a daemon that is not **READY** is
-canceled at once, a pending relaunch is dropped, and an exit of the daemon is no longer a failure. The `onExit` of an
-**Environment** entered after the daemon's may then run without the daemon, and should tolerate that. A **Session** that
-exits only **Environments** entered after the daemon's, to enter others in their place, keeps the daemon running and
-supervised, and enters the others only once it is **READY**. In a **Service Session**, the **Service**'s own `onEnter`
-and `onRun` also wait for the daemon to be **READY**, but a relaunch of the daemon does not stop the **Service**'s
-health check, so the **Service** stays **READY** as long as its own probes pass. A **Service Session** begins to exit
-its daemons' **Environments** as soon as the **Service**'s scope completes or the scheduler decides to end the **Service
-Session** (see [Service failure and restart](#service-failure-and-restart)), so from then on nothing a daemon there does
-is a failure, of the daemon or of the **Service**.
+**Environments** in its place, or, with the SERVICE extension, a **Service**'s scope completing, when the daemon's
+**Environment** lists that **Service**, is a Step **Environment** of a Step that lists it, or was entered after such an
+**Environment**, a daemon that is not **READY** is canceled at once, a pending relaunch is dropped, and an exit of the
+daemon is no longer a failure. The `onExit` of an **Environment** entered after the daemon's may then run without the
+daemon, and should tolerate that. A **Session** that exits only **Environments** entered after the daemon's, to enter
+others in their place, keeps the daemon running and supervised, and enters the others only once it is **READY**. In a
+**Service Session**, the **Service**'s own `onEnter` and `onRun` also wait for the daemon to be **READY**, but a
+relaunch of the daemon does not stop the **Service**'s health check, so the **Service** stays **READY** as long as its
+own probes pass. A **Service Session** begins to exit its daemons' **Environments** as soon as the **Service**'s scope
+completes or the scheduler decides to end the **Service Session** (see [Service failure and
+restart](#service-failure-and-restart)), so from then on nothing a daemon there does is a failure, of the daemon or of
+the **Service**.
 
 An **Environment** has at most one daemon. A **Session** that enters several **Environments** with daemons runs each,
 makes each **READY** before it enters the next **Environment**, and stops them in the reverse order. A daemon's
@@ -388,7 +390,8 @@ mapped for the host the **Service** runs on. Two failures that would end any oth
 Session** (see [Sessions](#sessions)): a failed or canceled `onHealthCheck`, which is one probe result, and an `onRun`
 that exits or is canceled and is then relaunched in the same **Service Session** ([Service failure and
 restart](#service-failure-and-restart) step 3). A failed `onEnter`, of the **Service** or of an **Environment** it
-enters, ends it as a start failure. An **Environment** that a **Service Session** enters runs its `onEnter` once per
+enters, ends it as a start failure, and so, with ENV_DAEMON, does a daemon that fails for good ([Daemons](#daemons)).
+An **Environment** that a **Service Session** enters runs its `onEnter` once per
 **Service Session**, on the **Service host**, in addition to once per **Session** that runs Tasks.
 
 ### Service lifecycle
@@ -465,19 +468,17 @@ A scheduler must satisfy the following constraints; how it satisfies them is its
    reaching it. Step 8 ends such a **Session** once the scheduler has decided that the **Service** will begin a new
    **Service Session**, and a **Session** inside an **Environment** that lists a **FAILED** **Service** ends as any
    **Session** does once step 4 has failed and canceled its Tasks.
-7. Before a **Service Session** ends: with ENV_DAEMON, a daemon of an **Environment** the **Service Session** entered
-   is no longer probed or relaunched once the scope has completed or an end of the **Service Session** has been decided,
-   and one that is not **READY** then is canceled at once; a **READY** one keeps running until that **Environment** is
-   exited ([Daemons](#daemons)); every other
-   running **Action**, such as an **Environment**'s `onEnter`, the **Service**'s `onEnter` or `onRun`, or a probe of the
-   **Service**, is canceled with its own cancelation method; `onExit` runs if it is defined and any **Action** of the
-   **Service** has run; then every **Environment** entered is exited in
-   reverse order, as at the end of any **Session**. Then the working directory is deleted and the host's allocated
-   amounts and ports are released. A scheduler should not give a released port to a different **Service** of the same
-   Job on the same host while a Task may still hold the old endpoint, since that Task would then reach the wrong
-   **Service**. Nothing orders a **Step** outside the scope after this; whether a **Step** that
-   depends on a **Step** in the scope, but not on the **Service**, can see files the **Service** wrote is
-   implementation-defined.
+7. Before a **Service Session** ends: any running **Action** other than a daemon's, such as an **Environment**'s
+   `onEnter`, the **Service**'s `onEnter` or `onRun`, or a probe of the **Service**, is canceled with its own
+   cancelation method; `onExit` runs if it is defined and any **Action** of the **Service** has run; then every
+   **Environment** entered is exited in reverse order, as at the end of any **Session**, which stops a **READY** daemon
+   of one of them with its **Environment** ([Daemons](#daemons)); a daemon there has not been probed or relaunched since
+   the scope completed or the end of the **Service Session** was decided, and was canceled then if it was not **READY**.
+   Then the working directory is deleted and the host's allocated amounts and ports are released. A scheduler should not
+   give a released port to a different **Service** of the same Job on the same host while a Task may still hold the old
+   endpoint, since that Task would then reach the wrong **Service**. Nothing orders a **Step** outside the scope after
+   this; whether a **Step** that depends on a **Step** in the scope, but not on the **Service**, can see files the
+   **Service** wrote is implementation-defined.
 8. A **Service** that is started again after its **Session** has ended begins a new **Service Session**: new host
    selection, new ports, new working directory, **Environments** re-entered, `onEnter` re-run.
 9. A scheduler may start a **Service** at any time consistent with these constraints, including lazily, when it is first
@@ -530,7 +531,8 @@ scheduler takes steps 1–4; steps 5–8 govern the outcomes those steps can pro
    earlier Service Session, fails on its own and is retried under the ordinary Task retry rules, re-resolving
    `Service.*` when it runs again, and in a new **Session** where step 8 ends its old one; a Task that no longer needs
    the **Service** completes normally.
-2. If `onRun` is still running (the readiness-timeout, **UNHEALTHY**, and `openjd_fail` cases) the scheduler cancels
+2. If `onRun` is still running (the readiness-timeout, **UNHEALTHY**, and `openjd_fail` cases, and with ENV_DAEMON a
+   daemon that failed for good) the scheduler cancels
    it and waits for it to exit; constraint 5 above forbids a second `onRun` in the **Session** before then.
 3. If the **Service**'s restart policy has restarts remaining, the scheduler relaunches the **Service**. If the policy's
    `completedTasks` is `RERUN`, every Task in the scope that had completed successfully is first returned to the queue,
@@ -688,17 +690,17 @@ scope's Tasks, and with these differences:
    cannot tell, it gives an address of the host that both reach, and should keep the port from being reachable from
    other hosts where it can.
 4. **Ending early.** A host instance's **Service Session** ends when the scope completes, or earlier, when the scheduler
-   will run no further Task of the scope on that host, on the conditions that lifecycle constraint 9 sets for a
-   suspension: the **Service**'s `completedTasks` is `KEEP`, and no **Service** that depends on it has a **Service
-   Session** on that host. As before a suspension (lifecycle constraints 6 and 9), the scheduler first ends every
-   **Session** on that host that is inside an **Environment** that lists the **Service**, or inside a Step
-   **Environment** of a Step that lists it, so the `onExit` of such an **Environment** still finds the host instance
-   running at the endpoint it read, and no Task of the **Session** keeps that endpoint after the host instance ends. A
-   `restartPolicy` that gives no `completedTasks` is read as `RERUN` here, as for a suspension, so a host instance ends
-   early only with `completedTasks: KEEP`, which an author whose results allow it should give. This is a suspension of
-   the host instance (lifecycle constraint 9), and uses none of its restarts. A later Task of the scope on that host
-   starts the host instance again in a new **Service Session**. A `RERUN` host instance is not ended early: it stays
-   until the scope completes, it fails, it is stopped under step 7 or 8 of [Service failure and
+   will run no further Task of the scope on that host and none is running there, on the conditions that lifecycle
+   constraint 9 sets for a suspension: the **Service**'s `completedTasks` is `KEEP`, and no **Service** that depends on
+   it has a **Service Session** on that host. As before a suspension (lifecycle constraints 6 and 9), the scheduler
+   first ends every **Session** on that host that is inside an **Environment** that lists the **Service**, or inside a
+   Step **Environment** of a Step that lists it, so the `onExit` of such an **Environment** still finds the host
+   instance running at the endpoint it read, and no Task of the **Session** keeps that endpoint after the host instance
+   ends. A `restartPolicy` that gives no `completedTasks` is read as `RERUN` here, as for a suspension, so a host
+   instance ends early only with `completedTasks: KEEP`, which an author whose results allow it should give. This is a
+   suspension of the host instance (lifecycle constraint 9), and uses none of its restarts. A later Task of the scope on
+   that host starts the host instance again in a new **Service Session**. A `RERUN` host instance is not ended early: it
+   stays until the scope completes, it fails, it is stopped under step 7 or 8 of [Service failure and
    restart](#service-failure-and-restart), or the host is lost.
 5. **Relaunch.** A relaunch is always on the same host. Relocation does not exist. Under `RERUN`, a failure of a host
    instance cancels and returns to the queue only the Tasks that are running on that host, and returns only the Tasks
@@ -800,8 +802,8 @@ messages to convey information about the **Action** to the render management sys
   `"dohickying the whatsits."`
 * `openjd_fail: <message>` where `<message>` is any string. This provides a human-readable message that indicates why
   an **Action** has failed. With the SERVICE extension, in a **Service Session** it has the effects the paragraph after
-  this list gives. With the ENV_DAEMON extension, from an **Environment**'s `onDaemonRun` it is a failure of the daemon
-  (see [Daemons](#daemons)).
+  this list gives. With the ENV_DAEMON extension, from an **Environment**'s `onDaemonRun` it is a failure of the daemon,
+  unless the **Session** has begun to exit the **Environment** (see [Daemons](#daemons)).
 * `openjd_env: <var>=<value>` where `<var>` is the string name of an environment variable, and `<value>` is a string. This
   can only be emitted by the **Action** for entering an **Environment**. It defines the value of an environment variable for
   all subsequent **Action**s in the **Session** until the defining **Environment** is exited, except the actions of a
