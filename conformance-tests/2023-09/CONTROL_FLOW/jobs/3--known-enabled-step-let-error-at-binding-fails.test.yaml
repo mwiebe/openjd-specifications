@@ -1,0 +1,50 @@
+# RFC 0011 §When groups are evaluated and Template Schemas §7.4: from Job creation on, a check
+# of a Step's materialization groups is made when its group is evaluated, even where everything it
+# depends on is known earlier. S's enableIf, 'Steps.A.Output.Ok or true', is known to be true
+# before Job creation, and its let fails for N = 5, a value known at Job creation. S's enableIf
+# reads A's output, so S is pending inputs at Job creation, and the let fails S at step input
+# binding, after A has run, rather than failing Job creation.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  parameterDefinitions:
+  - name: N
+    type: INT
+    default: 5
+  steps:
+  - name: A
+    outputVariables:
+    - name: Ok
+      type: BOOL
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('A_' + 'RAN'); print('openjd_output_var: Ok=false')
+  - name: S
+    enableIf: Steps.A.Output.Ok or true
+    dependencies:
+    - dependsOn: A
+    let:
+    - x = fail('let evaluated') if Param.N == 5 else 0
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('S_' + 'RAN', {{x}})
+expected:
+  taskFailure: {}
+  output:
+  - A_RAN
+  forbidden:
+  - S_RAN

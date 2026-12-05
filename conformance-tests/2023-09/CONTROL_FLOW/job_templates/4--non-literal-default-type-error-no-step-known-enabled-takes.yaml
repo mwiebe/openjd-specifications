@@ -1,0 +1,42 @@
+# RFC 0011 §<Environment> item 3 ("Before Job creation" bullet) and Template Schemas §4
+# CONTROL_FLOW rule 3: a value that Job creation may not evaluate.
+# A non-literal default that a Step not known to be enabled may take and no Step known to be
+# enabled is known to take is such a value. E is a BY_DEFAULT Job Environment whose INT
+# parameter N has the default "{{ 1 + 'a' }}", whose '+' has no signature for an int and a
+# string. The only Step, S, has the enableIf Param.Run and takes the default, so the template is
+# valid.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+parameterDefinitions:
+- name: Run
+  type: BOOL
+  default: true
+jobEnvironments:
+- name: E
+  envParameterDefinitions:
+  - name: N
+    type: INT
+    default: "{{ 1 + 'a' }}"
+  script:
+    actions:
+      onEnter:
+        command: python
+        args:
+        - -c
+        - |-
+          print('E_' + 'IN')
+steps:
+- name: S
+  enableIf: Param.Run
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('S_' + 'RAN')

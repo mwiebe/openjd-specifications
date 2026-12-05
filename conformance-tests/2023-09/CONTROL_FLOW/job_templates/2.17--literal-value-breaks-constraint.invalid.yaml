@@ -1,0 +1,26 @@
+# RFC 0011 §<JobOutputDefinition> item 5 and Template Schemas §2.17 (the list under the
+# schema) item 5: template validation converts a job output's literal value (no {{ }}) to its
+# type and checks its constraint properties, and the template is invalid if that fails. Here
+# the literal 10 breaks maxValue 5. Contrast jobs/2.17--job-output-constraint-at-creation,
+# whose value reads a Job Parameter, so only Job creation with that value fails.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+jobOutputDefinitions:
+- name: Checked
+  type: INT
+  value: '10'
+  maxValue: 5
+steps:
+- name: S
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print()

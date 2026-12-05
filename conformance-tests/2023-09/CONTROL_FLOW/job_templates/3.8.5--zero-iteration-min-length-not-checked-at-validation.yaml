@@ -1,0 +1,38 @@
+# RFC 0013 §Loop binding and Template Schemas §3.8.5: the minLength check of a loop's APPEND
+# outputs is made only when the loop would succeed, even where everything it depends on is known at
+# template validation, in place of the first sentence under the Template Schemas §7.4 table.
+# L has no dependencies and its first while is 'false', so it runs zero iterations and its
+# minLength: 1 will fail, yet the template is valid: the failure belongs to the run (see
+# jobs/3.8.5--while-zero-iterations-append-min-length-fails).
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+steps:
+- name: L
+  loop:
+    variables:
+    - name: N
+      type: INT
+      initial: '{{0}}'
+      next: '{{Loop.N + 1}}'
+    while: 'false'
+    maxIterations: 5
+    steps:
+    - name: B
+      script:
+        actions:
+          onRun:
+            command: python
+            args:
+            - -c
+            - |-
+              print('B_' + 'RAN')
+  outputVariables:
+  - name: Hist
+    type: LIST[INT]
+    collect: APPEND
+    value: '{{Loop.N}}'
+    minLength: 1
