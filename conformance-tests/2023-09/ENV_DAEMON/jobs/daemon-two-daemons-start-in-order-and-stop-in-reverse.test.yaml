@@ -1,0 +1,88 @@
+# Template Schemas §4.6 items 2, 6 and 9: a Session that enters two
+# Environments with daemons launches the second only after the first is READY,
+# and on the way out stops the second, runs its onExit while the first still
+# runs, then stops the first. Each daemon answers on its port; each action
+# records which daemons answer.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonTwoInOrder
+  jobEnvironments:
+  - name: Outer
+    script:
+      actions:
+        onExit:
+          command: python
+          args: ["-c", "import os,sys; print('ORDER: ' + ','.join(open(os.path.join(sys.argv[1], 'order.txt')).read().split()))", "{{ Session.WorkingDirectory }}"]
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: First
+      ports:
+      - name: main
+      variables:
+        FIRST_PORT: "{{ Env.Port.main }}"
+      healthCheck:
+        type: TCP_CONNECT
+        readinessIntervalSeconds: 1
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["{{ Env.File.Serve }}", "{{ Session.WorkingDirectory }}", "First", "{{ Env.Port.main }}"]
+          onExit:
+            command: python
+            args: ["-c", &record "import os,socket,sys\nw,n=sys.argv[1],sys.argv[2]\nup=[]\nfor name in ('FIRST', 'SECOND'):\n    p=os.environ.get(name + '_PORT')\n    if p:\n        try:\n            socket.create_connection(('127.0.0.1',int(p)),timeout=2).close(); up.append(name.lower())\n        except OSError:\n            pass\nopen(os.path.join(w,'order.txt'),'a').write(n+'['+'+'.join(up)+']\\n')", "{{ Session.WorkingDirectory }}", "First.onExit"]
+        embeddedFiles:
+        - name: Serve
+          type: TEXT
+          data: &serve |
+            import os, socket, sys, time
+            wd, name, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
+            up = []
+            for other in ("FIRST", "SECOND"):
+                p = os.environ.get(other + "_PORT")
+                if p and other.lower() != name.lower():
+                    try:
+                        socket.create_connection(("127.0.0.1", int(p)), timeout=2).close()
+                        up.append(other.lower())
+                    except OSError:
+                        pass
+            with open(os.path.join(wd, "order.txt"), "a") as f:
+                f.write(name + ".onDaemonRun[" + "+".join(up) + "]\n")
+            time.sleep(1)
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.bind(("127.0.0.1", port))
+            s.listen(16)
+            while True:
+                c, _ = s.accept()
+                c.close()
+    - name: Second
+      ports:
+      - name: main
+      variables:
+        SECOND_PORT: "{{ Env.Port.main }}"
+      healthCheck:
+        type: TCP_CONNECT
+        readinessIntervalSeconds: 1
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["{{ Env.File.Serve }}", "{{ Session.WorkingDirectory }}", "Second", "{{ Env.Port.main }}"]
+          onExit:
+            command: python
+            args: ["-c", *record, "{{ Session.WorkingDirectory }}", "Second.onExit"]
+        embeddedFiles:
+        - name: Serve
+          type: TEXT
+          data: *serve
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", *record, "{{ Session.WorkingDirectory }}", "Task"]
+
+expected:
+  output:
+  - "ORDER: First.onDaemonRun[],Second.onDaemonRun[first],Task[first+second],Second.onExit[first],First.onExit[]"

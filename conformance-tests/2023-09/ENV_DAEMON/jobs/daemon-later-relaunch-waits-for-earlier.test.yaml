@@ -1,0 +1,82 @@
+# Template Schemas §4.6 item 2: a later daemon that fails while an earlier one is
+# not READY is relaunched only once the earlier one is READY again, and the wait
+# uses none of its restarts (each has maxRestarts 1, and each is relaunched once).
+# Both are READY; the Task asks Earlier's first instance to exit, and Earlier's
+# second instance waits two seconds before it is READY. Later's first instance
+# exits as soon as Earlier's second has started; Later's second records whether
+# Earlier was READY when it started.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonLaterWaits
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Earlier
+      variables:
+        WORK_DIR: "{{ Session.WorkingDirectory }}"
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 60
+      restartPolicy:
+        maxRestarts: 1
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["{{ Env.File.Earlier }}"]
+        embeddedFiles:
+        - name: Earlier
+          type: TEXT
+          data: |
+            import os, time
+            d = os.environ["WORK_DIR"]
+            with open(os.path.join(d, "earlier.txt"), "a") as f:
+                f.write("x\n")
+            n = len(open(os.path.join(d, "earlier.txt")).read().split())
+            if n == 1:
+                print("openjd_service_ready: first", flush=True)
+                while not os.path.exists(os.path.join(d, "earlier-exit")):
+                    time.sleep(0.1)
+                raise SystemExit(1)
+            time.sleep(2)
+            open(os.path.join(d, "earlier-second-ready"), "w").close()
+            print("openjd_service_ready: second", flush=True)
+            time.sleep(600)
+    - name: Later
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 60
+      restartPolicy:
+        maxRestarts: 1
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["{{ Env.File.Later }}"]
+        embeddedFiles:
+        - name: Later
+          type: TEXT
+          data: |
+            import os, time
+            d = os.environ["WORK_DIR"]
+            with open(os.path.join(d, "later.txt"), "a") as f:
+                f.write("x\n")
+            n = len(open(os.path.join(d, "later.txt")).read().split())
+            print("openjd_service_ready: later", n, flush=True)
+            if n == 1:
+                while len(open(os.path.join(d, "earlier.txt")).read().split()) < 2:
+                    time.sleep(0.1)
+                raise SystemExit(1)
+            ready = os.path.exists(os.path.join(d, "earlier-second-ready"))
+            open(os.path.join(d, "later-second.txt"), "w").write(str(ready))
+            time.sleep(600)
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import os,time\nd = os.environ['WORK_DIR']\nopen(os.path.join(d, 'earlier-exit'), 'w').close()\nend = time.time() + 60\nwhile time.time() < end and not os.path.exists(os.path.join(d, 'later-second.txt')):\n    time.sleep(0.1)\nprint('LATER_RELAUNCHED_AFTER_EARLIER_READY', open(os.path.join(d, 'later-second.txt')).read())"]
+
+expected:
+  output:
+  - LATER_RELAUNCHED_AFTER_EARLIER_READY True

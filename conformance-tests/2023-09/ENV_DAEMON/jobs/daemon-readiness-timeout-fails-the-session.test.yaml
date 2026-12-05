@@ -1,0 +1,35 @@
+# Template Schemas §4.6 items 3 and 5: a daemon that is not READY within
+# readinessTimeoutSeconds has failed, and with no restarts left (maxRestarts 0
+# by default) the Environment has failed: no Task runs, the Session fails, and
+# the daemon's Environment's onExit still runs.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonReadinessTimeout
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Never
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 1
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import time; time.sleep(600)"]
+          onExit:
+            command: python
+            args: ["-c", "print('NEVER_ONEXIT_RAN')"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "print('TASK_RAN')"]
+
+expected:
+  taskFailure: {}
+  output:
+  - NEVER_ONEXIT_RAN
+  forbidden:
+  - TASK_RAN

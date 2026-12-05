@@ -1,0 +1,48 @@
+# Template Schemas §4.6 item 2: the gate a daemon that is not READY holds does
+# not stop the relaunch of an earlier daemon, nor the probes of a later one.
+# Earlier is READY and Later's daemon is launched; Earlier's first instance then
+# exits and is relaunched in place, while Later is not READY, and Later's COMMAND
+# probe keeps running and makes it READY once Earlier's second instance has
+# started. The Task runs after both.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonEarlierRelaunch
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Earlier
+      variables:
+        WORK_DIR: "{{ Session.WorkingDirectory }}"
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 60
+      restartPolicy:
+        maxRestarts: 1
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,time\nd = os.environ['WORK_DIR']\nopen(os.path.join(d, 'earlier.txt'), 'a').write('x\\n')\nprint('openjd_service_ready: up', flush=True)\nif len(open(os.path.join(d, 'earlier.txt')).read().split()) == 1:\n    while not os.path.exists(os.path.join(d, 'later-started')):\n        time.sleep(0.1)\n    raise SystemExit(1)\ntime.sleep(600)"]
+    - name: Later
+      healthCheck:
+        type: COMMAND
+        readinessIntervalSeconds: 1
+        readinessTimeoutSeconds: 60
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,time; open(os.path.join(os.environ['WORK_DIR'], 'later-started'), 'w').close(); time.sleep(600)"]
+          onDaemonHealthCheck:
+            command: python
+            args: ["-c", "import os,sys; d = os.environ['WORK_DIR']; sys.exit(0 if len(open(os.path.join(d, 'earlier.txt')).read().split()) >= 2 else 1)"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import os; print('TASK_SEES_EARLIER_INSTANCES', len(open(os.path.join(os.environ['WORK_DIR'], 'earlier.txt')).read().split()))"]
+
+expected:
+  output:
+  - TASK_SEES_EARLIER_INSTANCES 2

@@ -1,0 +1,61 @@
+# Template Schemas §4.6 item 6: a Session that exits only Environments entered
+# after a daemon's, and enters others in their place, has not begun to exit the
+# daemon's: the daemon stays supervised, so a failure then is relaunched in
+# place (restartPolicy), and the next Environment is entered only once it is
+# READY again. The daemon is in a Job Environment; between the two Steps the
+# Session exits Step First's Step Environment, whose onExit tells the first
+# instance to exit and waits for it to go, and enters Step Second's, whose
+# onEnter sees the second instance.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonStaysSupervised
+  jobEnvironments:
+  - name: Cache
+    variables:
+      CACHE_DIR: "{{ Session.WorkingDirectory }}"
+    healthCheck:
+      type: STDOUT
+      readinessTimeoutSeconds: 60
+    restartPolicy:
+      maxRestarts: 1
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "import os,time\nd = os.environ['CACHE_DIR']\nopen(os.path.join(d, 'instances.txt'), 'a').write('x\\n')\nn = len(open(os.path.join(d, 'instances.txt')).read().split())\nprint('openjd_service_ready: instance', n, flush=True)\nwhile not os.path.exists(os.path.join(d, 'exit-now')):\n    time.sleep(0.1)\nos.remove(os.path.join(d, 'exit-now'))\nraise SystemExit(1)"]
+  steps:
+  - name: First
+    stepEnvironments:
+    - name: FirstTools
+      script:
+        actions:
+          onExit:
+            command: python
+            args: ["-c", "import os,time\nd = os.environ['CACHE_DIR']\nopen(os.path.join(d, 'exit-now'), 'w').close()\nwhile os.path.exists(os.path.join(d, 'exit-now')):\n    time.sleep(0.1)\n# The first instance has removed the file and is exiting; give the\n# runtime a moment to see the exit before the next Environment is entered.\ntime.sleep(1)"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "print('FIRST_RAN')"]
+  - name: Second
+    dependencies:
+    - dependsOn: First
+    stepEnvironments:
+    - name: SecondTools
+      script:
+        actions:
+          onEnter:
+            command: python
+            args: ["-c", "import os; print('SECOND_TOOLS_SEES_INSTANCES', len(open(os.path.join(os.environ['CACHE_DIR'], 'instances.txt')).read().split()))"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "print('SECOND_RAN')"]
+
+expected:
+  output:
+  - FIRST_RAN
+  - SECOND_TOOLS_SEES_INSTANCES 2
+  - SECOND_RAN

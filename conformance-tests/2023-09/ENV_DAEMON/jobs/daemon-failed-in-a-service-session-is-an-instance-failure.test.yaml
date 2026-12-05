@@ -1,0 +1,102 @@
+# Template Schemas §4.6 item 11, How Jobs Are Run "Daemons": a Service
+# Session that enters an Environment with a daemon runs it too, and a daemon
+# that becomes FAILED after the Service's onRun was launched is an instance
+# failure of the Service: the runtime cancels onRun and, with a restart left,
+# relaunches the Service in a new Service Session. The daemon (maxRestarts 0)
+# exits when the Task asks; the second Task reaches the Service in the new
+# Service Session. Shared is the directory of the template, which the openjd CLI
+# resolves a relative PATH default against, so both Sessions can write there.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, SERVICE, ENV_PARAMS, EXPR]
+  name: DaemonFailsServiceInstance
+  parameterDefinitions:
+  - name: Shared
+    type: PATH
+    default: "."
+  jobEnvironments:
+  - name: StoreHelper
+    activation: ON_REQUEST
+    variables:
+      SHARED_DIR: "{{ Param.Shared }}"
+    healthCheck:
+      type: STDOUT
+      readinessTimeoutSeconds: 60
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "import os,time\nd = os.environ['SHARED_DIR']\nopen(os.path.join(d, 'helpers.txt'), 'a').write('x\\n')\nprint('openjd_service_ready: helping', flush=True)\nwhile not os.path.exists(os.path.join(d, 'helper-exit')):\n    time.sleep(0.1)\nos.remove(os.path.join(d, 'helper-exit'))\nraise SystemExit(1)"]
+  services:
+  - name: Store
+    dependencies:
+    - environment: StoreHelper
+    ports:
+    - name: main
+    healthCheck:
+      type: TCP_CONNECT
+      readinessIntervalSeconds: 1
+      readinessTimeoutSeconds: 60
+    restartPolicy:
+      maxRestarts: 1
+      completedTasks: KEEP
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["{{ Service.File.Serve }}", "{{ Service.Store.main.bindAddress }}", "{{ Service.Store.main.port }}"]
+          cancelation:
+            mode: TERMINATE
+      embeddedFiles:
+      - name: Serve
+        type: TEXT
+        data: |
+          import os, socket, sys
+          d = os.environ["SHARED_DIR"]
+          session = len(open(os.path.join(d, "helpers.txt")).read().split())
+          s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+          s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          s.bind((sys.argv[1], int(sys.argv[2])))
+          s.listen(16)
+          while True:
+              c, _ = s.accept()
+              c.sendall(f"session {session}".encode())
+              c.close()
+  steps:
+  - name: Use
+    dependencies:
+    - service: Store
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: N
+        type: INT
+        range: "1-2"
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["{{ Task.File.Use }}", "{{ Task.Param.N }}", "{{ Service.Store.main.connectAddress }}", "{{ Service.Store.main.port }}", "{{ Param.Shared }}"]
+      embeddedFiles:
+      - name: Use
+        type: TEXT
+        data: |
+          import os, socket, sys, time
+          n, host, port, d = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+          c = socket.create_connection((host, port), timeout=10)
+          print(f"TASK {n} GOT", c.recv(64).decode(), flush=True)
+          c.close()
+          if n == "1":
+              open(os.path.join(d, "helper-exit"), "w").close()
+              # Wait until the Service's first instance is gone.
+              end = time.time() + 60
+              while time.time() < end:
+                  try:
+                      socket.create_connection((host, port), timeout=1).close()
+                      time.sleep(0.2)
+                  except OSError:
+                      break
+
+expected:
+  output:
+  - TASK 1 GOT session 1
+  - TASK 2 GOT session 2

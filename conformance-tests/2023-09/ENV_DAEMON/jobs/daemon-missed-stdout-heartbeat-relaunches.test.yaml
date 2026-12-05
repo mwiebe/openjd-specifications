@@ -1,0 +1,36 @@
+# Template Schemas §4.6 items 2 to 4 with a STDOUT healthCheck that gives
+# healthIntervalSeconds: after READY each interval without an
+# openjd_service_ready line is a failed probe, and failureThreshold of them make
+# the daemon UNHEALTHY, so it is canceled and relaunched in place. The first
+# instance stops its heartbeat when the Task asks; the Task waits for the second.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonMissedHeartbeat
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Beating
+      variables:
+        BEATING_DIR: "{{ Session.WorkingDirectory }}"
+      healthCheck:
+        type: STDOUT
+        healthIntervalSeconds: 1
+        failureThreshold: 2
+        readinessTimeoutSeconds: 60
+      restartPolicy:
+        maxRestarts: 1
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,time\nd = os.environ['BEATING_DIR']\nopen(os.path.join(d, 'instances.txt'), 'a').write('x\\n')\nwhile not os.path.exists(os.path.join(d, 'stop-beating')):\n    print('openjd_service_ready: alive', flush=True)\n    time.sleep(0.3)\nos.remove(os.path.join(d, 'stop-beating'))\ntime.sleep(600)"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import os,time\nd = os.environ['BEATING_DIR']\nopen(os.path.join(d, 'stop-beating'), 'w').close()\nend = time.time() + 60\nwhile time.time() < end and len(open(os.path.join(d, 'instances.txt')).read().split()) < 2:\n    time.sleep(0.2)\nprint('INSTANCES', len(open(os.path.join(d, 'instances.txt')).read().split()))"]
+
+expected:
+  output:
+  - INSTANCES 2

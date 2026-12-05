@@ -1,0 +1,52 @@
+# Template Schemas §4.6 items 1 and 2, §4.6.1, and §4 scope item 10: the
+# runtime allocates the port's number on 127.0.0.1 before it resolves the
+# Environment's variables, the daemon binds it a second after it starts, and a
+# TCP_CONNECT probe of 127.0.0.1 makes it READY. The Environment passes the
+# number to the Task through its variables, and the Task connects to it.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonTcpConnect
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Model
+      ports:
+      - name: main
+      variables:
+        MODEL_ADDRESS: "127.0.0.1:{{ Env.Port.main }}"
+      healthCheck:
+        type: TCP_CONNECT
+        readinessIntervalSeconds: 1
+        readinessTimeoutSeconds: 60
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["{{ Env.File.Serve }}", "{{ Env.Port.main }}"]
+        embeddedFiles:
+        - name: Serve
+          type: TEXT
+          data: |
+            import socket, sys, time
+            time.sleep(1)
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.bind(("127.0.0.1", int(sys.argv[1])))
+            s.listen(16)
+            while True:
+                c, _ = s.accept()
+                try:
+                    if c.recv(64):
+                        c.sendall(b"answer")
+                except OSError:
+                    pass
+                c.close()
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import os,socket\nhost, port = os.environ['MODEL_ADDRESS'].split(':')\nc = socket.create_connection((host, int(port)), timeout=10)\nc.sendall(b'question')\nprint('TASK_GOT', c.recv(64).decode())"]
+
+expected:
+  output:
+  - TASK_GOT answer

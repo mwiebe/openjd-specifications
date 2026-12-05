@@ -1,0 +1,41 @@
+# Template Schemas §4.6.3 and §4.3 WRAP_ACTIONS constraint 6, checked when the
+# Job is created: an attached Environment Template whose wrapping environment
+# does not list ENV_DAEMON, and so cannot define onWrapDaemonRun and
+# onWrapDaemonHealthCheck, is rejected when a Session of a Step would enter a
+# daemon's Environment after it, rather than leaving the daemon unwrapped.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: WrapperWithoutDaemonHooks
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Cache
+      healthCheck:
+        type: STDOUT
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import time; print('openjd_service_ready: up', flush=True); time.sleep(600)"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "print('TASK_RAN')"]
+environments:
+- specificationVersion: environment-2023-09
+  extensions: [WRAP_ACTIONS, EXPR]
+  environment:
+    name: Wrapper
+    script:
+      actions:
+        onWrapEnvEnter:
+          command: python
+          args: ["-c", "print('wrapped enter')"]
+        onWrapTaskRun:
+          command: python
+          args: ["-c", "print('wrapped task')"]
+        onWrapEnvExit:
+          command: python
+          args: ["-c", "print('wrapped exit')"]

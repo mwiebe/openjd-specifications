@@ -1,0 +1,71 @@
+# Template Schemas §4.6 item 10 and §4.3 WRAP_ACTIONS constraint 6: with
+# WRAP_ACTIONS, the onDaemonRun of an Environment entered after the wrapping
+# environment runs as its onWrapDaemonRun, which sees WrappedEnv.Name and
+# WrappedAction.*, and the wrapping environment's own daemon is not wrapped. The
+# hook here reports what it sees and serves in place of the inner daemon.
+# WrappedAction.Environment holds the variables of the Environments entered up to
+# and including the daemon's, and none of a later Environment's (§4.3.1).
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [WRAP_ACTIONS, ENV_DAEMON, EXPR]
+  name: DaemonWrapped
+  jobEnvironments:
+  - name: Wrapper
+    variables:
+      WORK_DIR: "{{ Session.WorkingDirectory }}"
+    healthCheck:
+      type: STDOUT
+      readinessTimeoutSeconds: 60
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "import time; print('WRAPPER_OWN_DAEMON_UNWRAPPED', flush=True); print('openjd_service_ready: wrapper', flush=True); time.sleep(600)"]
+        onWrapEnvEnter:
+          command: python
+          args: ["-c", "import subprocess,sys; sys.exit(subprocess.call([{{ repr_py(WrappedAction.Command) }}] + {{ repr_py(WrappedAction.Args) }}))"]
+        onWrapTaskRun:
+          command: python
+          args: ["-c", "import subprocess,sys; sys.exit(subprocess.call([{{ repr_py(WrappedAction.Command) }}] + {{ repr_py(WrappedAction.Args) }}))"]
+        onWrapEnvExit:
+          command: python
+          args: ["-c", "import subprocess,sys; sys.exit(subprocess.call([{{ repr_py(WrappedAction.Command) }}] + {{ repr_py(WrappedAction.Args) }}))"]
+        onWrapDaemonRun:
+          command: python
+          args:
+          - "-c"
+          - "import sys,time\nnames = sorted(e.split('=')[0] for e in {{ repr_py(WrappedAction.Environment) }} if e.split('=')[0] in ('FROM_DAEMON_ENV', 'FROM_LATER_ENV'))\nprint('WRAPPED_DAEMON_OF', sys.argv[1], 'SEES', ','.join(names), flush=True)\nprint('openjd_service_ready: inner', flush=True)\ntime.sleep(600)"
+          - "{{ WrappedEnv.Name }}"
+        onWrapDaemonHealthCheck:
+          command: python
+          args: ["-c", "import sys; sys.exit(0)"]
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Inner
+      variables:
+        FROM_DAEMON_ENV: daemon
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 60
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "print('INNER_UNWRAPPED')"]
+    - name: Later
+      variables:
+        FROM_LATER_ENV: later
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "print('TASK_RAN')"]
+
+expected:
+  output:
+  - WRAPPER_OWN_DAEMON_UNWRAPPED
+  - WRAPPED_DAEMON_OF Inner SEES FROM_DAEMON_ENV
+  - TASK_RAN
+  forbidden:
+  - INNER_UNWRAPPED
