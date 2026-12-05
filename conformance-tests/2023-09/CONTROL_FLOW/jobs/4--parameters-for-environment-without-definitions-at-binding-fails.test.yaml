@@ -1,0 +1,66 @@
+# RFC 0011 §<Environment> item 3 and RFC 0010's Template Schemas §3.2 constraint 5: an enabled
+# entry that supplies parameters to an Environment that declares no envParameterDefinitions is
+# rejected whatever its required says, in the Step's Environment selection. C's enableIf reads
+# P's output, so its Environment selection is made at step input binding.
+#
+# Lic is the Environment of an attached Environment Template that does not list ENV_PARAMS, so
+# it declares no parameters. C's enabled entry for it has required: false and supplies Pkg, so C
+# fails before any of its Tasks runs.
+# 4--parameters-for-environment-without-definitions-skipped-step-runs is the companion.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: P
+    outputVariables:
+    - name: Go
+      type: BOOL
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('P_' + 'RAN'); print('openjd_output_var: Go=true')
+  - name: C
+    enableIf: Steps.P.Output.Go
+    dependencies:
+    - dependsOn: P
+    - environment: Lic
+      required: false
+      parameters:
+        Pkg: a
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('C_' + 'RAN')
+environments:
+- specificationVersion: environment-2023-09
+  extensions:
+  - EXPR
+  environment:
+    name: Lic
+    script:
+      actions:
+        onEnter:
+          command: python
+          args:
+          - -c
+          - |-
+            print('L_' + 'IN')
+expected:
+  taskFailure: {}
+  output:
+  - L_IN
+  - P_RAN
+  forbidden:
+  - C_RAN

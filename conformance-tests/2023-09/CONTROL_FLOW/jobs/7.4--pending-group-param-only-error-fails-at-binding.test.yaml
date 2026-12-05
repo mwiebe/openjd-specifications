@@ -1,0 +1,55 @@
+# RFC 0011 §When groups are evaluated and Template Schemas §7.4: in a Step whose enableIf is
+# absent, every check of a group that waits for a Steps.* value is made when that group is
+# evaluated, even where everything the check itself depends on is known at Job creation. S's Task
+# enumeration group waits for A's output K. Its range for P1 reads only Param.M and fails for
+# M = -1, a value known at Job creation, so S fails at step input binding, after A has run,
+# rather than failing Job creation.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  parameterDefinitions:
+  - name: M
+    type: INT
+    default: -1
+  steps:
+  - name: A
+    outputVariables:
+    - name: K
+      type: INT
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('A_' + 'RAN'); print('openjd_output_var: K=3')
+  - name: S
+    dependencies:
+    - dependsOn: A
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: P1
+        type: INT
+        range: "{{ [1, 2] if Param.M > 0 else fail('m negative') }}"
+      - name: P2
+        type: INT
+        range: "{{ [Steps.A.Output.K] }}"
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('S_' + 'RAN')
+expected:
+  taskFailure: {}
+  output:
+  - A_RAN
+  forbidden:
+  - S_RAN

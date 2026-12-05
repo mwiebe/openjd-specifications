@@ -1,0 +1,50 @@
+# RFC 0011 §<Environment> item 3 ("Before Job creation" bullet) and Template Schemas §4
+# CONTROL_FLOW rule 3: a value that Job creation may not evaluate.
+# The companion of 4--non-literal-default-type-error-no-step-known-enabled-takes with a second
+# Step, K, which has no enableIf and also takes E's default. K is known to take it, so the
+# default is not such a value, although S, with the enableIf Param.Run, takes it too, and
+# "{{ 1 + 'a' }}" is a type error before Job creation.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+parameterDefinitions:
+- name: Run
+  type: BOOL
+  default: true
+jobEnvironments:
+- name: E
+  envParameterDefinitions:
+  - name: N
+    type: INT
+    default: "{{ 1 + 'a' }}"
+  script:
+    actions:
+      onEnter:
+        command: python
+        args:
+        - -c
+        - |-
+          print('E_' + 'IN')
+steps:
+- name: S
+  enableIf: Param.Run
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('S_' + 'RAN')
+- name: K
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('K_' + 'RAN')

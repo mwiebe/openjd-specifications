@@ -1,0 +1,44 @@
+# RFC 0011 §<Environment> item 3 ("Before Job creation" bullet) and Template Schemas §4
+# CONTROL_FLOW rule 3: a value that Job creation may not evaluate.
+# The ALWAYS form of 4--non-literal-default-type-error-no-step-known-enabled-takes. A Step's
+# Sessions are taken to enter an ALWAYS Environment, and counted as known to enter it since its
+# enableIf is absent (Template Schemas §4, the bullets on what is known before the Job is created
+# and the paragraph after them), so S, which has the
+# enableIf Param.Run and supplies no value for N, is known to take the default
+# "{{ 1 + 'a' }}", and no Step known to be enabled is. The template is valid.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+parameterDefinitions:
+- name: Run
+  type: BOOL
+  default: true
+jobEnvironments:
+- name: E
+  activation: ALWAYS
+  envParameterDefinitions:
+  - name: N
+    type: INT
+    default: "{{ 1 + 'a' }}"
+  script:
+    actions:
+      onEnter:
+        command: python
+        args:
+        - -c
+        - |-
+          print('E_' + 'IN')
+steps:
+- name: S
+  enableIf: Param.Run
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('S_' + 'RAN')

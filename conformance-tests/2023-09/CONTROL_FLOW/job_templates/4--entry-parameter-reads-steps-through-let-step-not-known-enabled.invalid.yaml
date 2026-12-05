@@ -1,0 +1,60 @@
+# RFC 0011 §<Environment> items 2 and 3 ("Before Job creation" bullet) and Template Schemas §4
+# CONTROL_FLOW rules 2 and 3: the limit on what an environment: entry's values may reference is
+# checked whatever any enableIf, also in a value that Job creation may not evaluate. This is
+# 4--entry-parameter-reads-steps-through-let with the enableIf Param.Run on C, so C is not known
+# to be enabled, and its entry's value reads Steps.* through C's let bindings.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+parameterDefinitions:
+- name: Run
+  type: BOOL
+  default: true
+jobEnvironments:
+- name: E
+  envParameterDefinitions:
+  - name: Pkg
+    type: STRING
+    default: d
+  script:
+    actions:
+      onEnter:
+        command: python
+        args:
+        - -c
+        - |-
+          print('E_' + 'IN', '{{Env.Param.Pkg}}')
+steps:
+- name: P
+  outputVariables:
+  - name: Name
+    type: STRING
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('openjd_output_var: Name="a"')
+- name: C
+  enableIf: Param.Run
+  dependencies:
+  - dependsOn: P
+  - environment: E
+    parameters:
+      Pkg: '{{n}}'
+  let:
+  - m = Steps.P.Output.Name
+  - n = m + 'x'
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('C_' + 'RAN')
