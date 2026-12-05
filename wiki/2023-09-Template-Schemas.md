@@ -2975,8 +2975,8 @@ daemon's lifecycle for template authors. The rules are:
    port conflict.
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
    Session's running Task (or, with `TASK_CHUNKING`, Chunk) or *onEnter*, which fails, and in a Service Session the
-   Service's running action is canceled as [How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart) step 2
-   says; an *onExit* or
+   Service's running action is canceled as [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint 7
+   says (*onRun* as step 2 of Service failure and restart says); an *onExit* or
    *onWrapEnvExit* that is running runs to completion, and its Environment counts as exited. The Session then fails,
    exiting every Environment it entered or attempted to enter and has not exited, this one included, as after any
    failure, or, in a Service Session, by lifecycle constraint 7 (item 11), which stops the other daemons by item 6.
@@ -3041,15 +3041,16 @@ daemon's lifecycle for template authors. The rules are:
     the same rules, and item 2's gate holds back the Service's own *onEnter* and *onRun*. While the daemon is
     relaunched, the Service's *onRun* keeps running and its health check keeps probing it, and the Service's state
     follows only its own probes. When the daemon is FAILED, the Service Session has failed: before the Service's *onRun*
-    is launched this is a start failure, and after it an instance failure, of the Service, and in both cases a relaunch
-    of the Service begins a new Service Session (see [How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart)).
-    Once the Service's scope has completed or an end of the Service Session has been decided, the Service Session has
-    begun to exit the daemon's Environment (item 6), so nothing the daemon does is a failure, of the daemon or of the
-    Service, as How Jobs Are Run says of everything observed in that Service Session. A daemon that becomes FAILED in a
-    Service Session that has already had a start failure, or in which the Service's current instance failed, before a
-    relaunch has launched *onRun* again in it, is no further failure of the Service, which uses no further restart for
-    it: a relaunch decided for that instance, if one follows, begins a new Service Session. In that new Service Session,
-    a daemon that becomes FAILED before *onRun* is launched there is a start failure, as above.
+    is launched in that Service Session this is a start failure, and after it an instance failure, of the Service, and
+    in both cases a relaunch of the Service begins a new Service Session (see [How Jobs Are
+    Run](How-Jobs-Are-Run#service-failure-and-restart)). Once the Service's scope has completed or an end of the Service
+    Session has been decided, the Service Session has begun to exit the daemon's Environment (item 6), so nothing the
+    daemon does is a failure, of the daemon or of the Service, as How Jobs Are Run says of everything observed in that
+    Service Session. A daemon that becomes FAILED in a Service Session that has already had a start failure, or in which
+    the Service's current instance failed, before a relaunch has launched *onRun* again in it, is no further failure of
+    the Service, which uses no further restart for it: a relaunch decided for that instance, if one follows, begins a
+    new Service Session. In that new Service Session, a daemon that becomes FAILED before *onRun* is launched there is a
+    start failure, as above.
 
 Constraints, each checked at template validation except where it says otherwise:
 
@@ -3153,7 +3154,8 @@ template validation when both Environments are in the Job Template and the Sessi
 then to enter both (see the bullets of [&lt;Environment&gt;](#4-environment) on what is known before the Job is
 created), and otherwise when the Job is created.
 
-A `TCP_CONNECT` *healthCheck* on an Environment whose daemon a wrapping environment wraps is an
+A `TCP_CONNECT` *healthCheck* on an Environment whose daemon a wrapping environment wraps, in a Session of a Step or
+of a Service with a non-empty scope, is an
 error, since the probe connects from the Worker Host and the wrapper may run the daemon where the host's loopback
 interface does not reach it ([Wrap hook template variables](#431-wrap-hook-template-variables)). It is reported at the
 same stage as the check above, naming both Environments. A daemon that a wrapper may wrap gives a `STDOUT` or `COMMAND`
@@ -4554,15 +4556,16 @@ scope that run on that host in place of the scope's Tasks, except where [How Job
 Run](How-Jobs-Are-Run#services-placed-with-their-consumers) says otherwise. Whether the scope has work, and when it
 completes, are judged over the whole scope, not per host. In a Session on a host, and in a Service Session of a
 `WITH_CONSUMERS` Service on that host, `Service.<name>.<port>.*` of a `WITH_CONSUMERS` Service `<name>` are the values
-of its host instance on that host. Its `connectAddress` and `port` need reach the service process only from the Sessions
-on that host, including from inside the wrapping Environments they run in ([How Jobs Are
-Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 3). The scope of a `WITH_CONSUMERS` Service is
-determined by [Service scope](#91-service-scope) as for any Service. Its host instances run on the hosts of its scope's
-Sessions, so when the Job is created, for each Step, the attribute requirements of the Step's combined host requirements
-and of the combined host requirements of every `WITH_CONSUMERS` Service whose scope includes the Step are checked
-together, as one conjunction, as [Combined Host Requirements](#333-combined-host-requirements) checks one entity's. A
-conflict rejects the Job, naming the Step and the requirements that conflict. Amounts are reserved separately for the
-Step's Sessions and each Service's host instance, and are not combined.
+of its host instance on that host. Its `connectAddress` and `port` need reach the service process only from the
+Sessions, the Service Sessions of its `WITH_CONSUMERS` dependents included, on that host, including from inside the
+wrapping Environments they run in ([How Jobs Are Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 3).
+The scope of a `WITH_CONSUMERS` Service is determined by [Service scope](#91-service-scope) as for any Service. Its host
+instances run on the hosts of its scope's Sessions, so when the Job is created, for each Step, the attribute
+requirements of the Step's combined host requirements and of the combined host requirements of every `WITH_CONSUMERS`
+Service whose scope includes the Step are checked together, as one conjunction, as [Combined Host
+Requirements](#333-combined-host-requirements) checks one entity's. A conflict rejects the Job, naming the Step and the
+requirements that conflict. Amounts are reserved separately for the Step's Sessions and each Service's host instance,
+and are not combined.
 
 [&lt;ServiceRestartPolicy&gt;](#95-servicerestartpolicy) bounds how often `RERUN` returns a Task by the Service's
 *maxRestarts*. Of the returns that a `WITH_CONSUMERS` Service's own host instances cause, a Task is returned directly
