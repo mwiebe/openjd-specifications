@@ -3060,11 +3060,11 @@ daemon's lifecycle for template authors. The rules are:
     of the Service begins a new Service Session (see [How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart)).
     Once the Service's scope has completed or an end of the Service Session has been decided, the Service Session has
     begun to exit the daemon's Environment (item 6), so nothing the daemon does is a failure, of the daemon or of the
-    Service, as How Jobs Are Run says of everything observed in that Service Session. A daemon that becomes FAILED in
-    the Service Session in which the Service's current instance failed, before a relaunch has launched *onRun* again in
-    it, is no further failure of the Service, which uses no further restart for it: a relaunch decided for that
-    instance, if one follows, begins a new Service Session. In that new Service Session, a daemon that becomes FAILED
-    before *onRun* is launched there is a start failure, as above.
+    Service, as How Jobs Are Run says of everything observed in that Service Session. A daemon that becomes FAILED in a
+    Service Session that has already had a start failure, or in which the Service's current instance failed, before a
+    relaunch has launched *onRun* again in it, is no further failure of the Service, which uses no further restart for
+    it: a relaunch decided for that instance, if one follows, begins a new Service Session. In that new Service Session,
+    a daemon that becomes FAILED before *onRun* is launched there is a start failure, as above.
 
 Constraints, each checked at template validation except where it says otherwise:
 
@@ -3107,7 +3107,13 @@ Session exits the Environment, across relaunches of *onDaemonRun* ([Environment
 daemons](#46-environment-daemons-extension-env_daemon) item 4). For a daemon that a wrapper wraps, the number is chosen
 on the Worker Host, and may be in use in the context the wrapper runs the daemon in, such as a container or another
 host. A daemon that cannot bind it before it has been READY since the Session entered the Environment may be re-entered
-with new numbers by item 4, which uses a restart. The daemon binds `127.0.0.1` and the number, and its clients connect
+with new numbers by item 4, which uses a restart. With the `SERVICE` extension the scheduler allocates a Service
+Session's ports ([&lt;ServicePort&gt;](#93-serviceport)) while the runtime allocates a daemon's, so on a host that runs
+both they should allocate from one record of the numbers in use there, or the scheduler should not give a Service
+Session a number that the runtime has allocated to a daemon on that host; the runtime avoids a Service Session's numbers
+as far as it knows them. Where they cannot share that knowledge, a collision is a port conflict, which item 4's
+re-entry or a new Service Session ([How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart) step 3) resolves.
+The daemon binds `127.0.0.1` and the number, and its clients connect
 to the same address. A port has no fixed number: a daemon that must use a number of its own chooses it itself and
 declares no port for it, at the risk that another Session on the host uses the same number.
 
@@ -4614,7 +4620,7 @@ conflict rejects the Job, naming the Step and the requirements that conflict. Am
 Step's Sessions and each Service's host instance, and are not combined.
 
 [&lt;ServiceRestartPolicy&gt;](#95-servicerestartpolicy) bounds how often `RERUN` returns a Task by the Service's
-*maxRestarts*. Of the returns that a `WITH_CONSUMERS` Service's own *maxRestarts* bounds, a Task is returned directly
+*maxRestarts*. Of the returns that a `WITH_CONSUMERS` Service's own host instances cause, a Task is returned directly
 only by a restart of the host instance on a host where it completed or was running, so it is returned directly up to
 *maxRestarts* times for each host it ran on, plus once for each loss of such a host, which uses no restart ([How Jobs
 Are Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 7). A Task that [How Jobs Are

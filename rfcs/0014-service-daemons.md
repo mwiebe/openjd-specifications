@@ -411,10 +411,11 @@ Both extensions are additive and gated by their names under RFC 0002. No existin
 combinations of documents are newly rejected:
 
 - A wrapping Environment (RFC 0008) without the `onWrapDaemonRun` and `onWrapDaemonHealthCheck` hooks, entered by a
-  Session that enters, after it, an Environment with a daemon. The daemon would otherwise run outside the container
-  that runs the Tasks, so the Job is rejected rather than run that way (see [Wrap hooks](#wrap-hooks)). A wrapper
-  written before `ENV_DAEMON` keeps working for every combined Job whose Sessions enter no daemon's Environment after
-  it, which includes every Job whose documents were all written before `ENV_DAEMON`.
+  Session (of a Step, or of a Service with a non-empty scope) that enters, after it, an Environment with a daemon. The
+  daemon would otherwise run outside the container that runs the Tasks, so the Job is rejected rather than run that way
+  (see [Wrap hooks](#wrap-hooks)). A wrapper written before `ENV_DAEMON` keeps working for every combined Job whose
+  Sessions enter no daemon's Environment after it, which includes every Job whose documents were all written before
+  `ENV_DAEMON`.
 - An Environment Template that supplies a `WITH_CONSUMERS` Service with a `BY_DEFAULT` client Environment, attached to a
   Job Template, or followed by a later Environment Template, with an RFC 0009 Service with a non-empty scope that does
   not decline that Environment. That Service enters the client Environment, and so depends on the `WITH_CONSUMERS`
@@ -764,8 +765,8 @@ was not added, because a daemon that is never checked is the problem this RFC se
 ### A daemon in a Service Session
 
 A Service Session chooses its Environments by RFC 0010's rules, so it may enter one with a daemon, and the daemon then
-runs there by the same rules. The alternative, a rule that keeps Service Sessions out of such Environments, would make
-a Service's Sessions differ from a Step's for a reason the template does not state, as RFC 0009 found for its client
+runs there by the same rules. The alternative, a rule that keeps Service Sessions out of such Environments, would make a
+Service's Sessions differ from a Step's for a reason the template does not state, as RFC 0009 found for its client
 Environments. A FAILED daemon fails the Service's Session: a start failure before `onRun`, an instance failure after.
 The relaunch must begin a new Service Session, since the Session's Environment has failed. RFC 0009 counts nothing
 observed in a Service Session as a failure once the Service's scope has completed or the scheduler has decided to end
@@ -773,16 +774,16 @@ that Service Session, and stops probing then. A daemon there follows the same mo
 exit the daemon's Environment, so the daemon is no longer probed or relaunched, and its failure is not the Service's.
 Supervising the daemon until RFC 0009's lifecycle constraint 7 begins, which can be later, while client Sessions exit,
 was rejected, for parity with RFC 0009, which stops probing the Service at the same moment and counts nothing observed
-in that Service Session as a failure.
-The cost is the one RFC 0009 accepts there: a daemon that is not READY at that moment is canceled, while the `onExit`
-of a client Environment may still be reaching the Service. A daemon that becomes FAILED in the Service Session where
-the Service's current instance failed, before a relaunch launches `onRun` again there, is no further failure of the
-Service: the failure was
-already counted for that instance, and a relaunch decided for it, if one follows, begins a new Service Session.
+in that Service Session as a failure. The cost is the one RFC 0009 accepts there: a daemon that is not READY at that
+moment is canceled, while the `onExit` of a client Environment may still be reaching the Service. A daemon that becomes
+FAILED in a Service Session that has already had a start failure, or where the Service's current instance failed, before
+a relaunch launches `onRun` again there, is no further failure of the Service: the failure was already counted for that
+instance, and a relaunch decided for it, if one follows, begins a new Service Session.
 
 ### The wrapper check is over the Environments entered
 
-RFC 0009 requires a wrapper's `onWrapService*` hooks whenever a Service Session may enter it, because a Service Session
+RFC 0009 requires a wrapper's `onWrapService*` hooks whenever the Service Session of a Service with a non-empty scope
+may enter it, because a Service Session
 is a kind of Session that can be known from the template. A daemon is not a kind of Session: any Session may enter an
 Environment with one. Requiring the daemon hooks of every wrapper would reject every Job on a queue whose Docker
 Environment was written before `ENV_DAEMON`. The check is therefore over what a Session enters: a wrapper needs the
@@ -953,7 +954,7 @@ single-host scheduler. This section will say what it taught and which parts of t
   cancelation and log attribution, a probe loop that outlives readiness, and the restart logic. RFC 0009's prototype
   added a second action slot for a Service's `onHealthCheck`, which this can build on. For `COLOCATED_SERVICE`, a
   single-host runner such as `openjd run` has one host, so a `WITH_CONSUMERS` Service behaves as an `ANY_HOST` one
-  that binds loopback; the model needs the new field and the constraint of §9.10.
+  that binds loopback; the model needs the new field and the checks of §9.10.
 - **Python (openjd-model-for-python, openjd-sessions-for-python)**: As for RFC 0009 and RFC 0010, the Python packages
   would get both extensions through their Rust-backed bindings to openjd-rs, extended to the new model fields and the
   daemon's Session behavior. The pure-Python pydantic model would need the same model changes as `openjd-model`.
