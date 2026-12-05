@@ -1,0 +1,30 @@
+# Template Schemas §4.6 item 2 with a STDOUT healthCheck: the daemon writes a
+# file a second after it starts and only then prints openjd_service_ready. The
+# Task starts only once the daemon is READY, so it always finds the file.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonStdoutGate
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Warm
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 60
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,sys,time\ntime.sleep(1)\nopen(os.path.join(sys.argv[1], 'warm.txt'), 'w').write('warm')\nprint('openjd_service_ready: warmed up', flush=True)\ntime.sleep(600)", "{{ Session.WorkingDirectory }}"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import os,sys; print('TASK_SEES_WARM', os.path.exists(os.path.join(sys.argv[1], 'warm.txt')))", "{{ Session.WorkingDirectory }}"]
+
+expected:
+  output:
+  - TASK_SEES_WARM True
+  forbidden:
+  - TASK_SEES_WARM False

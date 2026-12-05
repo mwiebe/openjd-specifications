@@ -1,0 +1,134 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+#
+# ----
+# Demonstrates
+# ----
+# The ENV_DAEMON extension (RFC 0014): a long-lived process that runs beside
+# the Tasks of each Session, on the same host, started after its Environment's
+# onEnter and stopped before its onExit.
+#
+# The "Fetch" Step's Step Environment "AssetCache" runs a daemon: a Python
+# http.server that serves a cache directory in the Session working directory.
+# The Environment:
+#   - declares one port ("http"); the runtime chooses a free number on
+#     127.0.0.1 when the Session enters the Environment, before it sets the
+#     variables, and the Environment reads it as Env.Port.http;
+#   - passes the cache's URL to the Tasks in its variables, since no other
+#     Environment, and no Step, can read Env.Port.http;
+#   - fills the cache once per Session in onEnter;
+#   - uses a STDOUT health check: the daemon prints openjd_service_ready once
+#     it is listening, and no Task starts before that. A STDOUT or COMMAND check
+#     also works when a queue's container Environment wraps the daemon, where a
+#     TCP_CONNECT probe from the host could not reach it;
+#   - may be relaunched once if it exits (restartPolicy.maxRestarts: 1), with
+#     the same port number; a Task running then keeps running.
+#
+# Each Task downloads one asset from the cache and prints it. Every Task of a
+# Session shares the one daemon, so the cache is filled once per Session rather
+# than once per Task.
+#
+# Run it locally with the openjd CLI:
+#
+#   openjd run daemon-asset-cache.yaml
+#
+# Reference:
+#   https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0014-service-daemons.md
+#   https://github.com/OpenJobDescription/openjd-specifications/wiki/2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon
+#   https://github.com/OpenJobDescription/openjd-specifications/wiki/How-Jobs-Are-Run#daemons
+#
+# ----
+# Requirements
+# ----
+# - python3 (available as `python3` on the host)
+# - An implementation supporting the ENV_DAEMON and EXPR extensions
+#
+# -----
+# Contributors to this template:
+#   Open Job Description contributors
+
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_DAEMON
+- EXPR
+name: DaemonAssetCache
+
+parameterDefinitions:
+- name: AssetCount
+  type: INT
+  description: How many assets the cache holds and the Tasks fetch.
+  default: 3
+  minValue: 1
+  maxValue: 50
+
+steps:
+- name: Fetch
+  parameterSpace:
+    taskParameterDefinitions:
+    - name: Asset
+      type: INT
+      range: "1-{{ Param.AssetCount }}"
+  stepEnvironments:
+  - name: AssetCache
+    description: Serves the Session's cached assets over HTTP on a loopback port.
+    ports:
+    - name: http
+    variables:
+      ASSET_CACHE_DIR: "{{ Session.WorkingDirectory }}/asset-cache"
+      ASSET_CACHE_URL: "http://127.0.0.1:{{ Env.Port.http }}"
+    healthCheck:
+      type: STDOUT
+      readinessTimeoutSeconds: 60
+    restartPolicy:
+      maxRestarts: 1
+    script:
+      actions:
+        # onEnter runs once per Session, before the daemon is launched.
+        onEnter:
+          command: python3
+          args: ["{{ Env.File.Fill }}", "{{ Param.AssetCount }}"]
+        # onDaemonRun *is* the daemon: it runs until the Session exits the
+        # Environment and cancels it. Exiting on its own is a failure,
+        # governed by restartPolicy.
+        onDaemonRun:
+          command: python3
+          args: ["{{ Env.File.Serve }}", "{{ Env.Port.http }}"]
+          cancelation:
+            mode: TERMINATE
+      embeddedFiles:
+      - name: Fill
+        type: TEXT
+        data: |
+          import os, sys
+          count = int(sys.argv[1])
+          cache = os.environ["ASSET_CACHE_DIR"]
+          os.makedirs(cache, exist_ok=True)
+          for i in range(1, count + 1):
+              with open(os.path.join(cache, f"asset-{i}.txt"), "w") as f:
+                  f.write(f"asset {i} of {count}, from the Session's cache\n")
+          print(f"filled {cache} with {count} assets")
+      - name: Serve
+        type: TEXT
+        data: |
+          import os, sys
+          from functools import partial
+          from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+          port = int(sys.argv[1])
+          handler = partial(SimpleHTTPRequestHandler, directory=os.environ["ASSET_CACHE_DIR"])
+          server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+          # The STDOUT health check: READY once this line is printed.
+          print(f"openjd_service_ready: serving on 127.0.0.1:{port}", flush=True)
+          server.serve_forever()
+  script:
+    actions:
+      onRun:
+        command: python3
+        args: ["{{ Task.File.Get }}", "{{ Task.Param.Asset }}"]
+    embeddedFiles:
+    - name: Get
+      type: TEXT
+      data: |
+        import os, sys, urllib.request
+        url = f"{os.environ['ASSET_CACHE_URL']}/asset-{sys.argv[1]}.txt"
+        with urllib.request.urlopen(url, timeout=30) as response:
+            print(response.read().decode().strip())

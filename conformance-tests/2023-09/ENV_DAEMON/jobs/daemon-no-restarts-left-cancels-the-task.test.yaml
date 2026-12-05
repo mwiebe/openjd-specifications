@@ -1,0 +1,40 @@
+# Template Schemas §4.6 item 5 (D2): with maxRestarts 0, a daemon that exits
+# while a Task runs is FAILED, so the Environment has failed: the running Task
+# is canceled and fails, the Session fails, and the daemon's Environment's
+# onExit still runs. The Task tells the daemon to exit and then waits far longer
+# than the run takes, so its last line appears only if it is not canceled.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonNoRestartsLeft
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Fragile
+      variables:
+        FRAGILE_DIR: "{{ Session.WorkingDirectory }}"
+      healthCheck:
+        type: STDOUT
+      restartPolicy:
+        maxRestarts: 0
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,time\nprint('openjd_service_ready: up', flush=True)\nwhile not os.path.exists(os.path.join(os.environ['FRAGILE_DIR'], 'exit-now')):\n    time.sleep(0.2)\nraise SystemExit(3)"]
+          onExit:
+            command: python
+            args: ["-c", "print('FRAGILE_ONEXIT_RAN')"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import os,time\nopen(os.path.join(os.environ['FRAGILE_DIR'], 'exit-now'), 'w').close()\nprint('TASK_STARTED', flush=True)\ntime.sleep(120)\nprint('TASK_FINISHED')"]
+
+expected:
+  taskFailure: {}
+  output:
+  - TASK_STARTED
+  - FRAGILE_ONEXIT_RAN
+  forbidden:
+  - TASK_FINISHED

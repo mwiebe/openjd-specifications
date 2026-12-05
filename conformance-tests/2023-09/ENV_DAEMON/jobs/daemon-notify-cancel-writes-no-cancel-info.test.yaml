@@ -1,0 +1,62 @@
+# Template Schemas §4.6 item 8: a daemon canceled with NOTIFY_THEN_TERMINATE is
+# told only by the signal; the runtime writes no cancel_info.json, which the
+# Session's Tasks may read for their own cancelation. While the Task runs, the
+# daemon fails its COMMAND probe twice, so the runtime cancels it; on SIGTERM it
+# records whether cancel_info.json exists, and is relaunched in place. POSIX
+# only: the notify is SIGTERM.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonNotifyNoCancelInfo
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Notified
+      variables:
+        WORK_DIR: "{{ Session.WorkingDirectory }}"
+      healthCheck:
+        type: COMMAND
+        readinessIntervalSeconds: 1
+        healthIntervalSeconds: 1
+        failureThreshold: 2
+        readinessTimeoutSeconds: 60
+      restartPolicy:
+        maxRestarts: 1
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["{{ Env.File.Serve }}"]
+            cancelation:
+              mode: NOTIFY_THEN_TERMINATE
+              notifyPeriodInSeconds: 10
+          onDaemonHealthCheck:
+            command: python
+            args: ["-c", "import os,sys; sys.exit(0 if os.path.exists(os.path.join(os.environ['WORK_DIR'], 'healthy')) else 1)"]
+        embeddedFiles:
+        - name: Serve
+          type: TEXT
+          data: |
+            import os, signal, sys, time
+            d = os.environ["WORK_DIR"]
+            def on_term(signum, frame):
+                exists = os.path.exists(os.path.join(d, "cancel_info.json"))
+                with open(os.path.join(d, "notified.txt"), "w") as f:
+                    f.write("CANCEL_INFO_WRITTEN " + str(exists))
+                sys.exit(0)
+            signal.signal(signal.SIGTERM, on_term)
+            with open(os.path.join(d, "instances.txt"), "a") as f:
+                f.write("x\n")
+            open(os.path.join(d, "healthy"), "w").close()
+            while True:
+                time.sleep(0.1)
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import os,time\nd = os.environ['WORK_DIR']\nos.remove(os.path.join(d, 'healthy'))\nend = time.time() + 60\nwhile time.time() < end and not (os.path.exists(os.path.join(d, 'notified.txt')) and len(open(os.path.join(d, 'instances.txt')).read().split()) >= 2):\n    time.sleep(0.1)\nprint(open(os.path.join(d, 'notified.txt')).read())"]
+runOn: [posix]
+
+expected:
+  output:
+  - CANCEL_INFO_WRITTEN False

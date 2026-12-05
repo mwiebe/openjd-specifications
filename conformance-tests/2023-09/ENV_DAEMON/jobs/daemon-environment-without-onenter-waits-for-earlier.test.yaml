@@ -1,0 +1,46 @@
+# Template Schemas §4.6 items 1 and 2: an Environment with a daemon and no
+# onEnter, entered after an Environment whose daemon is not yet READY, is
+# entered, from allocating its ports and setting its variables on, and its daemon
+# launched, only once the earlier daemon is READY. Slow writes a file a second
+# after it starts and then becomes READY; Quick's daemon records whether the
+# file exists when it starts.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonNoOnEnterWaits
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Slow
+      variables:
+        WORK_DIR: "{{ Session.WorkingDirectory }}"
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 60
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,time\ntime.sleep(1)\nopen(os.path.join(os.environ['WORK_DIR'], 'slow-ready'), 'w').close()\nprint('openjd_service_ready: up', flush=True)\ntime.sleep(600)"]
+    - name: Quick
+      ports:
+      - name: main
+      variables:
+        QUICK_PORT: "{{ Env.Port.main }}"
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 60
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,time\nopen(os.path.join(os.environ['WORK_DIR'], 'quick.txt'), 'w').write(str(os.path.exists(os.path.join(os.environ['WORK_DIR'], 'slow-ready'))))\nprint('openjd_service_ready: up', flush=True)\ntime.sleep(600)"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import os; print('QUICK_LAUNCHED_AFTER_SLOW_READY', open(os.path.join(os.environ['WORK_DIR'], 'quick.txt')).read())"]
+
+expected:
+  output:
+  - QUICK_LAUNCHED_AFTER_SLOW_READY True

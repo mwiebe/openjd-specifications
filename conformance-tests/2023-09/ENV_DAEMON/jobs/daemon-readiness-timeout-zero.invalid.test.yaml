@@ -1,0 +1,28 @@
+# Template Schemas §4.6.2 and §9.5.1: a daemon's health check number given as a
+# format string is resolved when the Job is created and must be positive; a
+# readinessTimeoutSeconds that resolves to 0 is rejected.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: ReadinessTimeoutZero
+  parameterDefinitions:
+  - name: Timeout
+    type: INT
+    default: 0
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Cache
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: "{{ Param.Timeout }}"
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import time; print('openjd_service_ready: up', flush=True); time.sleep(600)"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "print('TASK_RAN')"]

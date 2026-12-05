@@ -1,0 +1,68 @@
+# Template Schemas §4.6 item 4 and §4.6.1: a daemon that exits before it has
+# been READY since the Session entered its Environment, which declares ports,
+# is re-entered, as item 4 says a runtime should: the Session runs the
+# Environment's onExit and onEnter again, allocates new numbers, and resolves
+# its variables and embedded files again, and the re-entry uses one restart.
+# The first instance exits at once. Each onEnter records Env.Port.main and the
+# number its embedded file holds; the last onExit checks that each pair agrees
+# and that the variables hold the last one. The second instance serves the Task.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonReEnter
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Cache
+      ports:
+      - name: main
+      variables:
+        CACHE_PORT: "{{ Env.Port.main }}"
+        CACHE_DIR: "{{ Session.WorkingDirectory }}"
+      healthCheck:
+        type: TCP_CONNECT
+        readinessIntervalSeconds: 1
+        readinessTimeoutSeconds: 60
+      restartPolicy:
+        maxRestarts: 1
+      script:
+        actions:
+          onEnter:
+            command: python
+            args: ["-c", "import os,sys; open(os.path.join(os.environ['CACHE_DIR'], 'record.txt'), 'a').write('enter:' + sys.argv[1] + ':' + open(sys.argv[2]).read() + '\\n')", "{{ Env.Port.main }}", "{{ Env.File.Port }}"]
+          onDaemonRun:
+            command: python
+            args: ["{{ Env.File.Serve }}"]
+          onExit:
+            command: python
+            args: ["-c", "import os\nd = os.environ['CACHE_DIR']\nenters = [l.split(':')[1:] for l in open(os.path.join(d, 'record.txt')).read().split()]\nok = all(p == f for p, f in enters) and enters[-1][0] == os.environ['CACHE_PORT']\nprint('ENTERS', len(enters), 'CONSISTENT', ok)"]
+        embeddedFiles:
+        - name: Port
+          type: TEXT
+          data: "{{ Env.Port.main }}"
+        - name: Serve
+          type: TEXT
+          data: |
+            import os, socket
+            d, port = os.environ["CACHE_DIR"], int(os.environ["CACHE_PORT"])
+            marker = os.path.join(d, "first-instance-done")
+            if not os.path.exists(marker):
+                open(marker, "w").close()
+                raise SystemExit(1)
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.bind(("127.0.0.1", port))
+            s.listen(16)
+            while True:
+                c, _ = s.accept()
+                c.sendall(b"served")
+                c.close()
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import os,socket; c = socket.create_connection(('127.0.0.1', int(os.environ['CACHE_PORT'])), timeout=10); print('TASK_GOT', c.recv(16).decode())"]
+
+expected:
+  output:
+  - TASK_GOT served
+  - ENTERS 2 CONSISTENT True

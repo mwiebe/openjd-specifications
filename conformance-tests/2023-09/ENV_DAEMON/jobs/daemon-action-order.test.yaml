@@ -1,0 +1,76 @@
+# Template Schemas §4.6 items 1, 2 and 6, How Jobs Are Run "Daemons": the
+# Session runs onEnter, launches onDaemonRun, and enters the next Environment
+# and runs the Task only once the daemon is READY; on the way out it exits the
+# later Environment first, while the daemon still runs, then cancels the daemon,
+# and only then runs the daemon's Environment's onExit. Each action appends its
+# name to a file in the Session working directory, with whether the daemon
+# answers on its port; the Job Environment's onExit prints the record.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonActionOrder
+  jobEnvironments:
+  - name: Outer
+    script:
+      actions:
+        onEnter:
+          command: python
+          args: ["-c", &record "import os,socket,sys\nw,n=sys.argv[1],sys.argv[2]\np=os.environ.get('CACHE_PORT')\nif p:\n    try:\n        socket.create_connection(('127.0.0.1',int(p)),timeout=2).close(); n+='(daemon-up)'\n    except OSError:\n        n+='(daemon-down)'\nopen(os.path.join(w,'order.txt'),'a').write(n+'\\n')", "{{ Session.WorkingDirectory }}", "Outer.onEnter"]
+        onExit:
+          command: python
+          args: ["-c", "import os,sys; print('ORDER: ' + ','.join(open(os.path.join(sys.argv[1], 'order.txt')).read().split()))", "{{ Session.WorkingDirectory }}"]
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Cache
+      ports:
+      - name: main
+      variables:
+        CACHE_PORT: "{{ Env.Port.main }}"
+      healthCheck:
+        type: TCP_CONNECT
+        readinessIntervalSeconds: 1
+      script:
+        actions:
+          onEnter:
+            command: python
+            args: ["-c", *record, "{{ Session.WorkingDirectory }}", "Cache.onEnter"]
+          onDaemonRun:
+            command: python
+            args: ["{{ Env.File.Serve }}", "{{ Session.WorkingDirectory }}", "{{ Env.Port.main }}"]
+          onExit:
+            command: python
+            args: ["-c", *record, "{{ Session.WorkingDirectory }}", "Cache.onExit"]
+        embeddedFiles:
+        - name: Serve
+          type: TEXT
+          data: |
+            import os, socket, sys, time
+            wd, port = sys.argv[1], int(sys.argv[2])
+            with open(os.path.join(wd, "order.txt"), "a") as f:
+                f.write("Cache.onDaemonRun\n")
+            time.sleep(1)
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.bind(("127.0.0.1", port))
+            s.listen(16)
+            while True:
+                c, _ = s.accept()
+                c.close()
+    - name: Later
+      script:
+        actions:
+          onEnter:
+            command: python
+            args: ["-c", *record, "{{ Session.WorkingDirectory }}", "Later.onEnter"]
+          onExit:
+            command: python
+            args: ["-c", *record, "{{ Session.WorkingDirectory }}", "Later.onExit"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", *record, "{{ Session.WorkingDirectory }}", "Task"]
+
+expected:
+  output:
+  - "ORDER: Outer.onEnter,Cache.onEnter(daemon-down),Cache.onDaemonRun,Later.onEnter(daemon-up),Task(daemon-up),Later.onExit(daemon-up),Cache.onExit(daemon-down)"

@@ -1,0 +1,33 @@
+# Template Schemas §4.6 item 7: openjd_env, openjd_unset_env, openjd_progress
+# and openjd_status from onDaemonRun are ignored. The daemon sets FROM_DAEMON and
+# unsets FROM_ENTER, which its Environment's onEnter set; the Task sees neither
+# change. openjd_progress and openjd_status do not fail the daemon either.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonIgnoredMessages
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Chatty
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 60
+      script:
+        actions:
+          onEnter:
+            command: python
+            args: ["-c", "print('openjd_env: FROM_ENTER=entered')"]
+          onDaemonRun:
+            command: python
+            args: ["-c", "import time\nprint('openjd_progress: 50', flush=True)\nprint('openjd_status: warming', flush=True)\nprint('openjd_env: FROM_DAEMON=daemon', flush=True)\nprint('openjd_unset_env: FROM_ENTER', flush=True)\ntime.sleep(0.5)\nprint('openjd_service_ready: up', flush=True)\ntime.sleep(600)"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import os; print('FROM_DAEMON=' + os.environ.get('FROM_DAEMON', 'unset')); print('FROM_ENTER=' + os.environ.get('FROM_ENTER', 'unset'))"]
+
+expected:
+  output:
+  - FROM_DAEMON=unset
+  - FROM_ENTER=entered

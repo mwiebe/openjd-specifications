@@ -134,50 +134,40 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 | [`1.2--environment-template-daemon.yaml`](env_templates/1.2--environment-template-daemon.yaml) | valid | Section 1.2 / Section 4.6 (RFC 0014): an Environment Template whose Environment runs a license proxy daemon for every Session of every Job it is attached to. It lists ENV_DAEMON and EXPR; the Job Templates need not. |
 | [`1.2--wrapper-with-daemon-hooks.yaml`](env_templates/1.2--wrapper-with-daemon-hooks.yaml) | valid | Section 4.3 items 2 to 5 and 9 (RFC 0014): a wrapping Environment Template that defines all nine hooks, so it may be attached to any queue. |
 
-## Job-run fixtures to add with the prototype
+### `jobs/`
 
-No job-run fixtures yet: they need an implementation that runs daemons. These are the ones to add under `jobs/`:
+Run with `openjd run`. The Service Session fixtures use a PATH parameter whose default, `.`, the openjd CLI resolves to
+the template's directory, as a directory every Session of the Job can write.
 
-- the order of actions: `onEnter`, `onDaemonRun` launched, READY, later Environments and Tasks, then the daemon
-  canceled after the later Environments' `onExit` and before its own `onExit`;
-- no later Environment is entered and no Task runs before READY, for each of `STDOUT`, `TCP_CONNECT`, and `COMMAND`,
-  and a readiness timeout is a failure;
-- a daemon that exits while a Task runs is relaunched in place with the same `Env.Port` values, without `onEnter`,
-  and the running Task completes;
-- a daemon with `maxRestarts: 0` that exits fails the Session, cancels the running Task, and still runs its
-  Environment's `onExit`;
-- `openjd_fail` from `onDaemonRun` is a failure; `openjd_progress`, `openjd_status`, and `openjd_env` from it are
-  ignored;
-- after READY, a `STDOUT` heartbeat or a `COMMAND` probe that fails `failureThreshold` times makes the daemon
-  UNHEALTHY and relaunches it;
-- two daemons in one Session start in entry order and stop in reverse;
-- `Env.Port` values reach a Task through `variables`, and a `TCP_CONNECT` probe of `127.0.0.1` succeeds;
-- an exit of the daemon after the Session has begun to exit is not a failure, and a Session canceled while its daemon
-  is not READY exits at once without waiting for it;
-- a daemon that exits before it has been READY since the Session entered its Environment may be re-entered with new
-  port numbers, using one restart, and its `variables` and embedded files then hold the new numbers;
-- an earlier daemon that fails while a later one is not READY is relaunched, and the later one's probes go on;
-- a later daemon that fails while an earlier one is not READY is relaunched only once the earlier one is READY, and
-  the wait uses none of its restarts;
-- a daemon canceled with `NOTIFY_THEN_TERMINATE` while a Task runs writes no `cancel_info.json`, and a wrapped
-  daemon's `WrappedAction.Environment` holds none of a later Environment's variables;
-- a daemon's Environment without `onEnter`, entered after a daemon that is not yet READY, is entered, and its daemon
-  launched, only once the earlier daemon is READY;
-- the daemon's process environment has the variables of earlier Environments and of its own `onEnter`, not of later
-  ones;
-- with `WRAP_ACTIONS`, an inner daemon runs as `onWrapDaemonRun` and the wrapper's own daemon is not wrapped;
-- with `ENV_PARAMS`, an `ON_REQUEST` daemon runs only in the Sessions of the Steps that request it;
-- a Session that exits only Environments entered after the daemon's keeps the daemon supervised;
-- a FAILED daemon in a Service Session after `onRun` launched is an instance failure of the Service, and a relaunch, if
-  restarts remain, begins a new Service Session;
-- in a Service Session, a daemon that exits after the Service's scope has completed is not relaunched, and the exit is
-  not a failure of the daemon or of the Service;
-- in a Service Session, a daemon that becomes FAILED after the Service's current instance has failed, while a relaunch
-  of `onRun` in the same Service Session is pending, uses no further restart of the Service, and the relaunch begins a
-  new Service Session;
-- in a Service Session whose Service's `onEnter` failed, a daemon that then becomes FAILED is not a second start
-  failure and uses no further restart.
-
-Job creation fixtures to add, with Environment Templates: a wrapper from a document without `ENV_DAEMON`, attached
-before a daemon's Environment, is rejected; a format string `maxRestarts` that resolves below 0 is rejected, and so is a health check number, such as
-`readinessTimeoutSeconds`, given as a format string that resolves to 0.
+| Fixture | Expect | What it checks |
+|---|---|---|
+| [`daemon-action-order.test.yaml`](jobs/daemon-action-order.test.yaml) | runs | §4.6 items 1, 2, 6: onEnter, the daemon launched, READY, then the later Environment and the Task; on the way out the later Environment exits while the daemon runs, then the daemon is canceled, then its Environment's onExit runs. |
+| [`daemon-stdout-readiness-gates-the-task.test.yaml`](jobs/daemon-stdout-readiness-gates-the-task.test.yaml) | runs | §4.6 item 2, `STDOUT`: no Task runs before the daemon prints `openjd_service_ready`. |
+| [`daemon-command-readiness-gates-the-task.test.yaml`](jobs/daemon-command-readiness-gates-the-task.test.yaml) | runs | §4.6 item 2, `COMMAND`: no Task runs before a probe of `onDaemonHealthCheck` succeeds. |
+| [`daemon-tcp-connect-port-reaches-the-task.test.yaml`](jobs/daemon-tcp-connect-port-reaches-the-task.test.yaml) | runs | §4.6 items 1 and 2, §4.6.1, §4 scope item 10: the port is allocated before the variables resolve, a `TCP_CONNECT` probe of `127.0.0.1` makes the daemon READY, and the number reaches the Task through `variables`. |
+| [`daemon-readiness-timeout-fails-the-session.test.yaml`](jobs/daemon-readiness-timeout-fails-the-session.test.yaml) | runs | §4.6 items 3 and 5: a readiness timeout with no restarts left fails the Session before any Task; `onExit` runs. |
+| [`daemon-relaunch-in-place-keeps-ports.test.yaml`](jobs/daemon-relaunch-in-place-keeps-ports.test.yaml) | runs | §4.6 items 3 and 4 (D2): a daemon that exits while a Task runs is relaunched in place, without `onEnter` and with the same port, and the Task completes. |
+| [`daemon-no-restarts-left-cancels-the-task.test.yaml`](jobs/daemon-no-restarts-left-cancels-the-task.test.yaml) | runs | §4.6 item 5: with `maxRestarts: 0`, a daemon that exits while a Task runs cancels the Task, which fails, fails the Session, and its Environment's `onExit` still runs. |
+| [`daemon-openjd-fail-is-a-failure.test.yaml`](jobs/daemon-openjd-fail-is-a-failure.test.yaml) | runs | §4.6 items 3, 5, 7: `openjd_fail` from `onDaemonRun` is a failure, even after `openjd_service_ready`. |
+| [`daemon-ignores-env-progress-and-status-messages.test.yaml`](jobs/daemon-ignores-env-progress-and-status-messages.test.yaml) | runs | §4.6 item 7: `openjd_env`, `openjd_unset_env`, `openjd_progress` and `openjd_status` from `onDaemonRun` are ignored. |
+| [`daemon-unhealthy-command-probe-relaunches.test.yaml`](jobs/daemon-unhealthy-command-probe-relaunches.test.yaml) | runs | §4.6 items 2 to 4, `COMMAND`: `failureThreshold` failed probes after READY make the daemon UNHEALTHY, and it is relaunched. |
+| [`daemon-missed-stdout-heartbeat-relaunches.test.yaml`](jobs/daemon-missed-stdout-heartbeat-relaunches.test.yaml) | runs | §4.6 items 2 to 4, `STDOUT` with `healthIntervalSeconds`: missed heartbeats make the daemon UNHEALTHY, and it is relaunched. |
+| [`daemon-two-daemons-start-in-order-and-stop-in-reverse.test.yaml`](jobs/daemon-two-daemons-start-in-order-and-stop-in-reverse.test.yaml) | runs | §4.6 items 2, 6, 9: the second daemon launches once the first is READY; they stop in reverse order. |
+| [`daemon-exit-while-the-session-exits-is-not-a-failure.test.yaml`](jobs/daemon-exit-while-the-session-exits-is-not-a-failure.test.yaml) | runs | §4.6 items 3 and 6: a daemon that exits after the Session has begun to exit its Environment is no failure, and the next Step runs. |
+| [`daemon-not-ready-is-canceled-at-once-when-the-session-fails.test.yaml`](jobs/daemon-not-ready-is-canceled-at-once-when-the-session-fails.test.yaml) | runs | §4.6 items 5 and 6: when the Session fails, a daemon that is not READY is canceled at once, without waiting for its readiness timeout. |
+| [`daemon-exit-before-ready-re-enters-with-new-ports.test.yaml`](jobs/daemon-exit-before-ready-re-enters-with-new-ports.test.yaml) | runs | §4.6 item 4, §4.6.1: a daemon that exits before it has been READY is re-entered: `onExit` and `onEnter` run again, and the variables and embedded files hold the new numbers. |
+| [`daemon-earlier-relaunch-while-later-not-ready.test.yaml`](jobs/daemon-earlier-relaunch-while-later-not-ready.test.yaml) | runs | §4.6 item 2: an earlier daemon that fails while a later one is not READY is relaunched, and the later one's probes go on. |
+| [`daemon-later-relaunch-waits-for-earlier.test.yaml`](jobs/daemon-later-relaunch-waits-for-earlier.test.yaml) | runs | §4.6 item 2: a later daemon that fails while an earlier one is not READY is relaunched only once the earlier one is READY, using none of its restarts for the wait. |
+| [`daemon-notify-cancel-writes-no-cancel-info.test.yaml`](jobs/daemon-notify-cancel-writes-no-cancel-info.test.yaml) | runs | §4.6 item 8 (POSIX): a daemon canceled with `NOTIFY_THEN_TERMINATE` while a Task runs sees no `cancel_info.json`. |
+| [`daemon-environment-without-onenter-waits-for-earlier.test.yaml`](jobs/daemon-environment-without-onenter-waits-for-earlier.test.yaml) | runs | §4.6 items 1 and 2: an Environment with a daemon and no `onEnter`, entered after a daemon that is not READY, launches its daemon only once the earlier one is READY. |
+| [`daemon-process-environment.test.yaml`](jobs/daemon-process-environment.test.yaml) | runs | §4.6 item 1: the daemon's process environment has the variables of earlier Environments and of its own `onEnter`, not of later ones. |
+| [`daemon-wrapped-by-a-wrapping-environment.test.yaml`](jobs/daemon-wrapped-by-a-wrapping-environment.test.yaml) | runs | §4.6 item 10, §4.3.1: with `WRAP_ACTIONS` an inner daemon runs as `onWrapDaemonRun`, whose `WrappedAction.Environment` holds none of a later Environment's variables; the wrapper's own daemon is not wrapped. |
+| [`daemon-on-request-environment-runs-only-where-requested.test.yaml`](jobs/daemon-on-request-environment-runs-only-where-requested.test.yaml) | runs | §4.6 with `ENV_PARAMS`: an `ON_REQUEST` daemon runs only in the Sessions of the Steps that request it. |
+| [`daemon-stays-supervised-while-later-environments-change.test.yaml`](jobs/daemon-stays-supervised-while-later-environments-change.test.yaml) | runs | §4.6 item 6: a Session that exits only Environments entered after a daemon's keeps the daemon supervised, and relaunches it. |
+| [`daemon-failed-in-a-service-session-is-an-instance-failure.test.yaml`](jobs/daemon-failed-in-a-service-session-is-an-instance-failure.test.yaml) | runs | §4.6 item 11: a FAILED daemon in a Service Session after `onRun` is launched is an instance failure, and the relaunch begins a new Service Session. |
+| [`daemon-exit-after-the-service-scope-completes-is-not-a-failure.test.yaml`](jobs/daemon-exit-after-the-service-scope-completes-is-not-a-failure.test.yaml) | runs | §4.6 items 6 and 11: a daemon that exits after the Service's scope completed is not relaunched, and no failure. |
+| [`daemon-failed-after-the-instance-failed-uses-no-restart.test.yaml`](jobs/daemon-failed-after-the-instance-failed-uses-no-restart.test.yaml) | runs | §4.6 item 11: a daemon that becomes FAILED after the Service's current instance failed, while its relaunch waits, uses no further restart, and the relaunch begins a new Service Session. |
+| [`daemon-failed-after-a-start-failure-is-no-second-failure.test.yaml`](jobs/daemon-failed-after-a-start-failure-is-no-second-failure.test.yaml) | runs | §4.6 item 11: after the Service's `onEnter` failed, a daemon that then fails is not a second start failure. |
+| [`daemon-wrapper-without-env-daemon-attached-before-a-daemon.invalid.test.yaml`](jobs/daemon-wrapper-without-env-daemon-attached-before-a-daemon.invalid.test.yaml) | fails | §4.6.3, §4.3 `WRAP_ACTIONS` constraint 6, at Job creation: an attached wrapper whose document does not list `ENV_DAEMON` is rejected when a Step's Sessions enter a daemon's Environment after it. |
+| [`daemon-max-restarts-below-zero.invalid.test.yaml`](jobs/daemon-max-restarts-below-zero.invalid.test.yaml) | fails | §4.6.2, at Job creation: a format string `maxRestarts` that resolves to -1 is rejected. |
+| [`daemon-readiness-timeout-zero.invalid.test.yaml`](jobs/daemon-readiness-timeout-zero.invalid.test.yaml) | fails | §4.6.2, §9.5.1, at Job creation: a `readinessTimeoutSeconds` format string that resolves to 0 is rejected. |

@@ -1,0 +1,89 @@
+# Template Schemas §4.6 items 3 and 4 (D2): a daemon that exits while a Task
+# runs is relaunched in place, without onEnter, with the same Env.Port number
+# and process environment, and the running Task carries on and completes. The
+# Task tells the first instance to exit, then waits for the second to answer on
+# the same port. Each instance records the port it bound; onExit compares them
+# and counts the onEnter runs.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonRelaunchInPlace
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Cache
+      ports:
+      - name: main
+      variables:
+        CACHE_PORT: "{{ Env.Port.main }}"
+        CACHE_DIR: "{{ Session.WorkingDirectory }}"
+      healthCheck:
+        type: TCP_CONNECT
+        readinessIntervalSeconds: 1
+        readinessTimeoutSeconds: 60
+      restartPolicy:
+        maxRestarts: 1
+      script:
+        actions:
+          onEnter:
+            command: python
+            args: ["-c", "import os; open(os.path.join(os.environ['CACHE_DIR'], 'enters.txt'), 'a').write('enter\\n')"]
+          onDaemonRun:
+            command: python
+            args: ["{{ Env.File.Serve }}"]
+          onExit:
+            command: python
+            args: ["-c", "import os\nd = os.environ['CACHE_DIR']\nports = open(os.path.join(d, 'instances.txt')).read().split()\nprint('INSTANCES', len(ports), 'SAME_PORT', len(set(ports)) == 1)\nprint('ONENTER_RUNS', len(open(os.path.join(d, 'enters.txt')).read().split()))"]
+        embeddedFiles:
+        - name: Serve
+          type: TEXT
+          data: |
+            import os, socket, time
+            d, port = os.environ["CACHE_DIR"], int(os.environ["CACHE_PORT"])
+            with open(os.path.join(d, "instances.txt"), "a") as f:
+                f.write(f"{port}\n")
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind(("127.0.0.1", port))
+            s.listen(16)
+            s.settimeout(0.2)
+            while not os.path.exists(os.path.join(d, "exit-now")):
+                try:
+                    c, _ = s.accept()
+                    c.close()
+                except OSError:
+                    pass
+            # The first instance exits when told to; the next one serves.
+            os.remove(os.path.join(d, "exit-now"))
+            raise SystemExit(1)
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["{{ Task.File.Use }}"]
+      embeddedFiles:
+      - name: Use
+        type: TEXT
+        data: |
+          import os, socket, time
+          d, port = os.environ["CACHE_DIR"], int(os.environ["CACHE_PORT"])
+          open(os.path.join(d, "exit-now"), "w").close()
+          deadline = time.time() + 60
+          while time.time() < deadline:
+              count = len(open(os.path.join(d, "instances.txt")).read().split())
+              if count >= 2:
+                  try:
+                      socket.create_connection(("127.0.0.1", port), timeout=1).close()
+                      print("TASK_REACHED_RELAUNCHED_DAEMON", flush=True)
+                      break
+                  except OSError:
+                      pass
+              time.sleep(0.2)
+          print("TASK_COMPLETED")
+
+expected:
+  output:
+  - TASK_REACHED_RELAUNCHED_DAEMON
+  - TASK_COMPLETED
+  - INSTANCES 2 SAME_PORT True
+  - ONENTER_RUNS 1
