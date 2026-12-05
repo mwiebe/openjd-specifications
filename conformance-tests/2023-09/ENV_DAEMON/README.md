@@ -179,4 +179,5 @@ No job-run fixtures yet: they need an implementation that runs daemons. These ar
   failure and uses no further restart.
 
 Job creation fixtures to add, with Environment Templates: a wrapper from a document without `ENV_DAEMON`, attached
-before a daemon's Environment, is rejected; a format string `maxRestarts` that resolves below 0 is rejected.
+before a daemon's Environment, is rejected; a format string `maxRestarts` that resolves below 0 is rejected, and so is a health check number, such as
+`readinessTimeoutSeconds`, given as a format string that resolves to 0.
