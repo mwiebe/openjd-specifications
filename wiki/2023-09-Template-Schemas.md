@@ -2958,7 +2958,8 @@ daemon's lifecycle for template authors. The rules are:
    the same `Env.Port.*` values and process environment, without running *onEnter* again, and probes the new instance as
    in item 2. A runtime may wait a short time before a relaunch; *readinessTimeoutSeconds* is measured from the launch,
    so the wait does not count against it. A Task or other action that is running continues, and item 2's gate holds
-   again until the daemon is READY. A relaunch never changes the result of a Task. After the daemon has been READY, a
+   again until the daemon is READY. A relaunch never changes the result of a Task. After the daemon has been READY since
+   the Session entered the Environment, a
    relaunch keeps the port numbers, and a daemon that cannot bind one has failed again.
 
    Before the daemon has first become READY after the Session entered the Environment, the runtime may instead exit the
@@ -4295,7 +4296,8 @@ Where:
    *maxRestarts* bounds: this Service; a Service it depends on, directly or transitively, whose new Service Session
    forces one on this Service; or a `RERUN` Service whose returned Steps reach this Service through the handling of [How
    Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart) step 7, directly or through the Services that handling
-   stops in turn.
+   stops in turn. With `COLOCATED_SERVICE`, [§9.10](#910-serviceplacement-extension-colocated_service) gives the
+   per-host form of this bound for a `WITH_CONSUMERS` Service, whose host losses return Tasks without using a restart.
 
    If *maxRestarts* is greater than 0, *completedTasks* must be provided (for a *maxRestarts* given as a format string,
    checked when it is resolved at job creation). When *maxRestarts* is 0 it may be omitted, and then matters in three
@@ -4553,16 +4555,18 @@ conflict rejects the Job, naming the Step and the requirements that conflict. Am
 Step's Sessions and each Service's host instance, and are not combined.
 
 [&lt;ServiceRestartPolicy&gt;](#95-servicerestartpolicy) bounds how often `RERUN` returns a Task by the Service's
-*maxRestarts*. For a `WITH_CONSUMERS` Service, a Task is returned directly only by a restart of the host instance on a
-host where it completed or was running, so it is returned directly up to *maxRestarts* times for each host it ran on,
-plus once for each loss of such a host, which uses no restart ([How Jobs Are
-Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 7). A Task that [How Jobs Are
+*maxRestarts*. Of the returns that a `WITH_CONSUMERS` Service's own *maxRestarts* bounds, a Task is returned directly
+only by a restart of the host instance on a host where it completed or was running, so it is returned directly up to
+*maxRestarts* times for each host it ran on, plus once for each loss of such a host, which uses no restart ([How Jobs
+Are Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 7). A Task that [How Jobs Are
 Run](How-Jobs-Are-Run#service-failure-and-restart) step 7 returns, because its Step depends on a returned Step, can be
 returned by a restart or a host loss on any host that runs Tasks of the scope: up to *maxRestarts* times for each such
-host, plus once for each loss of one. Repeated host losses can therefore return a Task without limit, as repeated losses
-of the hosts that run Tasks already can. Amounts are not checked against any host when the Job is created: a Job whose
-Step's amounts and a `WITH_CONSUMERS` Service's together exceed every host is accepted and not scheduled, unless a
-scheduler that knows its hosts rejects it.
+host, plus once for each loss of one. Returns that another Service causes, under step 8 or under step 7 through a Step
+this Service lists, are bounded by that Service's restarts, as §9.5 says, per host where that Service is
+`WITH_CONSUMERS`. Repeated host losses can therefore return a Task without limit, as repeated losses of the hosts that
+run Tasks already can. Amounts are not checked against any host when the Job is created: a Job whose Step's amounts and
+a `WITH_CONSUMERS` Service's together exceed every host is accepted and not scheduled, unless a scheduler that knows its
+hosts rejects it.
 
 Constraints:
 

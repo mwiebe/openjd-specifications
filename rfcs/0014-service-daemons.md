@@ -548,8 +548,8 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
    for a suspension: `completedTasks: KEEP`, and no dependent with a Service Session there. As before a suspension, the
    scheduler first ends each Session on that host that holds the host instance's endpoint. A `RERUN` host instance
    stays until the scope completes, it fails, it is stopped under RFC 0009's steps 7 or 8, or the host is lost.
-5. **Relaunch.** A relaunch is on the same host, and under `RERUN` returns only the Tasks that ran or completed on that
-   host, with RFC 0009's exceptions for failed Steps and the scopes of FAILED Services. A Step that depends on a
+5. **Relaunch.** A relaunch is on the same host, and under `RERUN` returns only the Tasks that were running or completed
+   on that host, with RFC 0009's exceptions for failed Steps and the scopes of FAILED Services. A Step that depends on a
    returned Step still returns on every host, by RFC 0009's step 7.
 6. **Failed.** Each host has its own count of restarts, and when one host's instance fails with no restarts left the
    Service is FAILED and its scope fails on every host, as in RFC 0009 (see [Each host has its own restarts, and one
@@ -772,7 +772,8 @@ observed in a Service Session as a failure once the Service's scope has complete
 that Service Session, and stops probing then. A daemon there follows the same moment: the Service Session has begun to
 exit the daemon's Environment, so the daemon is no longer probed or relaunched, and its failure is not the Service's.
 Supervising the daemon until RFC 0009's lifecycle constraint 7 begins, which can be later, while client Sessions exit,
-was rejected, for parity with RFC 0009, which stops probing and relaunching the Service itself at the same moment.
+was rejected, for parity with RFC 0009, which stops probing the Service at the same moment and counts nothing observed
+in that Service Session as a failure.
 The cost is the one RFC 0009 accepts there: a daemon that is not READY at that moment is canceled, while the `onExit`
 of a client Environment may still be reaching the Service. A daemon that becomes FAILED in the Service Session where
 the Service's current instance failed, before a relaunch launches `onRun` again there, is no further failure of the
