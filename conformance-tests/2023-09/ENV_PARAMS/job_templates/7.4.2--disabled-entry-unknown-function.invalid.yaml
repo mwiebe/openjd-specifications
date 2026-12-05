@@ -1,0 +1,30 @@
+# Template Schemas §7.4.2 (RFC 0010): a disabled entry supplies no values and Job creation never evaluates them,
+# but a name that resolves nowhere in one is still reported at template validation. Rejected.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_PARAMS
+- EXPR
+name: TestJob
+jobEnvironments:
+- name: Lic
+  envParameterDefinitions:
+  - name: N
+    type: INT
+    default: 1
+  script:
+    actions:
+      onEnter:
+        command: echo
+        args: ["{{Env.Param.N}}"]
+steps:
+- name: Render
+  dependencies:
+  - environment: Lic
+    enableIf: false
+    parameters:
+      N: "{{ nosuchfn(1) }}"
+  script:
+    actions:
+      onRun:
+        command: echo
+        args: ["render"]

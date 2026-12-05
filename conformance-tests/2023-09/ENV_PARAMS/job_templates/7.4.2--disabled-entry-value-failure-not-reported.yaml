@@ -1,0 +1,31 @@
+# Template Schemas §7.4.2 (RFC 0010): in a disabled entry, a failure other than a parse error, a name that
+# resolves nowhere or an exceeded budget is not reported. "{{ int('x') }}" for the INT parameter N fails to convert,
+# but the entry has enableIf: false, so the template is valid.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- ENV_PARAMS
+- EXPR
+name: TestJob
+jobEnvironments:
+- name: Lic
+  envParameterDefinitions:
+  - name: N
+    type: INT
+    default: 1
+  script:
+    actions:
+      onEnter:
+        command: echo
+        args: ["{{Env.Param.N}}"]
+steps:
+- name: Render
+  dependencies:
+  - environment: Lic
+    enableIf: false
+    parameters:
+      N: "{{ int('x') }}"
+  script:
+    actions:
+      onRun:
+        command: echo
+        args: ["render"]
