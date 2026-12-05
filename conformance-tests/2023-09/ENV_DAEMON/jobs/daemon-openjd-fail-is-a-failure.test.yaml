@@ -1,0 +1,35 @@
+# Template Schemas §4.6 items 3, 5 and 7: an openjd_fail line on the stdout of
+# onDaemonRun is a failure of the daemon, which the runtime cancels at once,
+# even though it keeps running and has printed openjd_service_ready. With no
+# restarts left the Environment has failed, and no Task runs.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonOpenjdFail
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Broken
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 60
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import time\nprint('openjd_fail: the cache directory is not writable', flush=True)\ntime.sleep(600)"]
+          onExit:
+            command: python
+            args: ["-c", "print('BROKEN_ONEXIT_RAN')"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "print('TASK_RAN')"]
+
+expected:
+  taskFailure: {}
+  output:
+  - BROKEN_ONEXIT_RAN
+  forbidden:
+  - TASK_RAN

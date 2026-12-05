@@ -1,0 +1,40 @@
+# Template Schemas §4.6 items 2 to 4 with a COMMAND healthCheck: after READY,
+# failureThreshold consecutive failed onDaemonHealthCheck probes make the daemon
+# UNHEALTHY, a failure: the runtime cancels it and, with a restart left,
+# relaunches it in place. The Task removes the file the probe checks, then waits
+# for the second instance, which writes the file again.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonUnhealthyCommand
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Checked
+      variables:
+        CHECKED_DIR: "{{ Session.WorkingDirectory }}"
+      healthCheck:
+        type: COMMAND
+        readinessIntervalSeconds: 1
+        healthIntervalSeconds: 1
+        failureThreshold: 2
+        readinessTimeoutSeconds: 60
+      restartPolicy:
+        maxRestarts: 1
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,time\nd = os.environ['CHECKED_DIR']\nopen(os.path.join(d, 'instances.txt'), 'a').write('x\\n')\nopen(os.path.join(d, 'healthy'), 'w').close()\ntime.sleep(600)"]
+          onDaemonHealthCheck:
+            command: python
+            args: ["-c", "import os,sys; sys.exit(0 if os.path.exists(os.path.join(os.environ['CHECKED_DIR'], 'healthy')) else 1)"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import os,time\nd = os.environ['CHECKED_DIR']\nos.remove(os.path.join(d, 'healthy'))\nend = time.time() + 60\nwhile time.time() < end and len(open(os.path.join(d, 'instances.txt')).read().split()) < 2:\n    time.sleep(0.2)\nprint('INSTANCES', len(open(os.path.join(d, 'instances.txt')).read().split()))"]
+
+expected:
+  output:
+  - INSTANCES 2

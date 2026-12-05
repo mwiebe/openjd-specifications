@@ -1,0 +1,47 @@
+# Template Schemas §4.6 items 3 and 6: once the Session has begun to exit a
+# daemon's Environment, nothing the daemon does is a failure. At the end of Step
+# Prepare the Session exits its Step Environments, Later first, and Later's
+# onExit tells the daemon to exit with status 1. That is not a failure, so the
+# Session does not fail, and Step Finish, which depends on Prepare, runs.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonExitDuringExit
+  steps:
+  - name: Prepare
+    stepEnvironments:
+    - name: Cache
+      variables:
+        CACHE_DIR: "{{ Session.WorkingDirectory }}"
+      healthCheck:
+        type: STDOUT
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,time\nprint('openjd_service_ready: up', flush=True)\nwhile not os.path.exists(os.path.join(os.environ['CACHE_DIR'], 'exit-now')):\n    time.sleep(0.1)\nraise SystemExit(1)"]
+    - name: Later
+      script:
+        actions:
+          onExit:
+            command: python
+            args: ["-c", "import os,time\nopen(os.path.join(os.environ['CACHE_DIR'], 'exit-now'), 'w').close()\ntime.sleep(2)\nprint('LATER_ONEXIT_DONE')"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "print('PREPARE_RAN')"]
+  - name: Finish
+    dependencies:
+    - dependsOn: Prepare
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "print('FINISH_RAN')"]
+
+expected:
+  output:
+  - PREPARE_RAN
+  - LATER_ONEXIT_DONE
+  - FINISH_RAN

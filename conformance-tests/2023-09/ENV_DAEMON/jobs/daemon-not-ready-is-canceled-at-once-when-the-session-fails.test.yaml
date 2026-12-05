@@ -1,0 +1,46 @@
+# Template Schemas §4.6 items 5 and 6: when the earlier daemon fails with no
+# restarts left while the later one is not READY, the Session fails, and the
+# later daemon, not READY when the exit begins, is canceled at once: the exit
+# does not wait for its readinessTimeoutSeconds of 120. Later's onExit, which
+# runs after its daemon is canceled, checks how long the daemon had run.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonNotReadyCanceledAtOnce
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Earlier
+      variables:
+        WORK_DIR: "{{ Session.WorkingDirectory }}"
+      healthCheck:
+        type: STDOUT
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,time\nprint('openjd_service_ready: up', flush=True)\nwhile not os.path.exists(os.path.join(os.environ['WORK_DIR'], 'later-started')):\n    time.sleep(0.1)\nraise SystemExit(1)"]
+    - name: Later
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 120
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,time\nopen(os.path.join(os.environ['WORK_DIR'], 'later-started'), 'w').write(str(time.time()))\ntime.sleep(600)"]
+          onExit:
+            command: python
+            args: ["-c", "import os,time\nstarted = float(open(os.path.join(os.environ['WORK_DIR'], 'later-started')).read())\nprint('LATER_CANCELED_PROMPTLY', time.time() - started < 60)"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "print('TASK_RAN')"]
+
+expected:
+  taskFailure: {}
+  output:
+  - LATER_CANCELED_PROMPTLY True
+  forbidden:
+  - TASK_RAN

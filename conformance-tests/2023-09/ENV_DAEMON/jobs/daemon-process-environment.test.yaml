@@ -1,0 +1,41 @@
+# Template Schemas §4.6 item 1: the process environment of onDaemonRun is that
+# of an action run with its Environment active when it is launched: the
+# variables of the Environments entered before it and of its own, including those
+# its onEnter set with openjd_env, and none of an Environment entered after it.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonProcessEnvironment
+  jobEnvironments:
+  - name: Before
+    variables:
+      FROM_BEFORE: before
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Daemon
+      variables:
+        FROM_OWN: own
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 60
+      script:
+        actions:
+          onEnter:
+            command: python
+            args: ["-c", "print('openjd_env: FROM_ONENTER=onenter')"]
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,sys,time\nnames = ['FROM_BEFORE', 'FROM_OWN', 'FROM_ONENTER', 'FROM_AFTER']\nopen(os.path.join(sys.argv[1], 'daemon-env.txt'), 'w').write(' '.join(n + '=' + os.environ.get(n, 'unset') for n in names))\nprint('openjd_service_ready: up', flush=True)\ntime.sleep(600)", "{{ Session.WorkingDirectory }}"]
+    - name: After
+      variables:
+        FROM_AFTER: after
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import os,sys; print('DAEMON_ENV', open(os.path.join(sys.argv[1], 'daemon-env.txt')).read())", "{{ Session.WorkingDirectory }}"]
+
+expected:
+  output:
+  - DAEMON_ENV FROM_BEFORE=before FROM_OWN=own FROM_ONENTER=onenter FROM_AFTER=unset

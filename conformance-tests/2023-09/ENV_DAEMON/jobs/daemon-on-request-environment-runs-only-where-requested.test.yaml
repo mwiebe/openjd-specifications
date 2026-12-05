@@ -1,0 +1,40 @@
+# Template Schemas §4.6 with ENV_PARAMS: an ON_REQUEST Job Environment with a
+# daemon is entered, and its daemon run, only in the Sessions of the Steps that
+# request it. The daemon writes a file each time it starts; the Step that does
+# not request it runs first, and sees no file.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, ENV_PARAMS, EXPR]
+  name: DaemonOnRequest
+  jobEnvironments:
+  - name: Cache
+    activation: ON_REQUEST
+    healthCheck:
+      type: STDOUT
+      readinessTimeoutSeconds: 60
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "import os,sys,time; open(os.path.join(sys.argv[1], 'cache-started'), 'a').write('x\\n'); print('openjd_service_ready: up', flush=True); time.sleep(600)", "{{ Session.WorkingDirectory }}"]
+  steps:
+  - name: NoCache
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import os,sys; print('NO_CACHE_SEES_DAEMON', os.path.exists(os.path.join(sys.argv[1], 'cache-started')))", "{{ Session.WorkingDirectory }}"]
+  - name: UsesCache
+    dependencies:
+    - dependsOn: NoCache
+    - environment: Cache
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import os,sys; print('USES_CACHE_SEES_DAEMON', os.path.exists(os.path.join(sys.argv[1], 'cache-started')))", "{{ Session.WorkingDirectory }}"]
+
+expected:
+  output:
+  - NO_CACHE_SEES_DAEMON False
+  - USES_CACHE_SEES_DAEMON True
