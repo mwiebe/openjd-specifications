@@ -170,7 +170,9 @@ No job-run fixtures yet: they need an implementation that runs daemons. These ar
 - a Session that exits only Environments entered after the daemon's keeps the daemon supervised;
 - a FAILED daemon in a Service Session after `onRun` launched begins a new Service Session;
 - in a Service Session, a daemon that exits after the Service's scope has completed is not relaunched, and the exit is
-  not a failure of the daemon or of the Service.
+  not a failure of the daemon or of the Service;
+- in a Service Session, a daemon that becomes FAILED while a relaunch of the Service's `onRun` in the same Service
+  Session is pending moves that relaunch to a new Service Session and uses no further restart of the Service.
 
 Job creation fixtures to add, with Environment Templates: a wrapper from a document without `ENV_DAEMON`, attached
 before a daemon's Environment, is rejected; a format string `maxRestarts` that resolves below 0 is rejected.
