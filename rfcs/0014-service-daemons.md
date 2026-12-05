@@ -453,7 +453,12 @@ daemons in one Session, wrapping, and a daemon in a Service Session. It ends wit
 [§4.6.3](../wiki/2023-09-Template-Schemas.md#463-wrapped-daemons) gives the wrapper check, which applies whatever the
 wrapper's document declares, and the rule that a wrapped daemon has no `TCP_CONNECT` probe.
 [§9.7.1](../wiki/2023-09-Template-Schemas.md#971-concurrency-of-onhealthcheck-with-onrun) now says that a daemon's
-actions also run beside others. The new [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section of How Jobs Are Run
+actions also run beside others. For a daemon in a Service Session, How Jobs Are Run's [Service
+lifecycle](../wiki/How-Jobs-Are-Run.md#service-lifecycle) constraint 7 and [Service failure and
+restart](../wiki/How-Jobs-Are-Run.md#service-failure-and-restart)'s failure definitions and steps 2, 3, and 8 name a
+daemon that fails for good, and §4.6 items 2, 6, and 11 read RFC 0009's end of probing, once a Service's scope has
+completed or the end of its Service Session has been decided, as the Service Session's exit of the daemon's
+Environment. The new [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section of How Jobs Are Run
 explains the same for template authors, with the order of actions in a Session, and the
 [Sessions](../wiki/How-Jobs-Are-Run.md#sessions) section points to it.
 
@@ -503,11 +508,12 @@ probe](#a-wrapped-daemon-has-no-tcp_connect-probe)). §4's list of format string
 ### Messages
 
 The [Stdout/Stderr Messages](../wiki/How-Jobs-Are-Run.md#stdoutstderr-messages) section of How Jobs Are Run says that
-`openjd_fail` from `onDaemonRun` is a failure of the daemon, that `openjd_service_ready` from `onDaemonRun` makes the
-daemon READY or is its heartbeat when its health check has type `STDOUT`, without the `SERVICE` extension, and that
-`openjd_progress`, `openjd_status`, `openjd_env`, and `openjd_unset_env` are ignored from it, while an
-`openjd_redacted_env` value is still redacted. Progress and status would describe the Task that is running, and only an
-`onEnter` sets variables. It adds `onWrapDaemonRun` to the wrap scripts whose stdout is scanned.
+`openjd_fail` from `onDaemonRun` is a failure of the daemon unless the Session has begun to exit its Environment, that
+`openjd_service_ready` from `onDaemonRun` makes the daemon READY or is its heartbeat when its health check has type
+`STDOUT`, without the `SERVICE` extension, and that `openjd_progress`, `openjd_status`, `openjd_env`, and
+`openjd_unset_env` are ignored from it, while an `openjd_redacted_env` value is still redacted. Progress and status
+would describe the Task that is running, and only an `onEnter` sets variables. It adds `onWrapDaemonRun` to the wrap
+scripts whose stdout is scanned.
 
 ### Form B: a Service placed with its consumers
 
@@ -537,7 +543,8 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
    Step that lists it, in Sessions on that host, wait for its host instance.
 3. **Endpoint.** `connectAddress` need reach the service process only from the Sessions on its host, but from inside
    their wrapping Environments, so a loopback address does only where neither side has a network namespace of its own.
-4. **Ending early.** A host instance may end when its host gets no more Tasks of the scope, on RFC 0009's conditions
+4. **Ending early.** A host instance may end when no Task of the scope is running on its host and the host gets no
+   more, on RFC 0009's conditions
    for a suspension: `completedTasks: KEEP`, and no dependent with a Service Session there. As before a suspension, the
    scheduler first ends each Session on that host that holds the host instance's endpoint. A `RERUN` host instance
    stays until the scope completes, it fails, it is stopped under RFC 0009's steps 7 or 8, or the host is lost.
@@ -762,7 +769,11 @@ observed in a Service Session as a failure once the Service's scope has complete
 that Service Session, and stops probing then. A daemon there follows the same moment: the Service Session has begun to
 exit the daemon's Environment, so the daemon is no longer probed or relaunched, and its failure is not the Service's.
 Supervising the daemon until RFC 0009's lifecycle constraint 7 begins, which can be later, while client Sessions exit,
-was rejected, since a failure in that window could not fail the Service, and a relaunch would only delay the end.
+was rejected, for parity with RFC 0009, which stops probing and relaunching the Service itself at the same moment.
+The cost is the one RFC 0009 accepts there: a daemon that is not READY at that moment is canceled, while the `onExit`
+of a client Environment may still be reaching the Service. A daemon that becomes FAILED while a relaunch of the
+Service's `onRun` in the same Service Session is pending turns that relaunch into one in a new Service Session, with no
+further restart, since the restart was already counted for the Service's failed instance.
 
 ### The wrapper check is over the Environments entered
 
