@@ -464,6 +464,9 @@ At each stage, known values are evaluated concretely while unresolved values pro
    that is not unresolved, by the rules for unknown operands ([§2.1.6](#216-logical-operators))
    and for conditionals with unknown conditions (above), as [Template Schemas
    §7.6](2023-09-Template-Schemas#76-expression-fields) rule 5 describes.
+   With the `CONTROL_FLOW` extension, which errors this stage reports in a Step that may be skipped, a Step Environment
+   that may be disabled, a loop that may run no iteration, or a value that Job creation may not evaluate is in the
+   template validation row of [Template Schemas §7.4](2023-09-Template-Schemas#74-template-processing-stages).
 
    The worker host is not known yet either, so neither is its path format (see
    [Path Format](#path-format)). In host-context scopes (SESSION/TASK), `path()` evaluates to
@@ -496,6 +499,11 @@ At each stage, known values are evaluated concretely while unresolved values pro
    §4](2023-09-Template-Schemas#4-environment) *enableIf* and *exclusiveGroup*). The same holds for the format strings
    of an Environment's *hostRequirements*, which are resolved for each Step whose Sessions enter it, and, for a
    superseded Environment, only where its *enableIf* is not `false` for the Step.
+   With the `CONTROL_FLOW` extension, some expressions in TEMPLATE scope are evaluated after this stage, at step input
+   binding, within a loop's iteration, or at a loop's iteration boundary, such as those that read outputs of other Steps
+   (`Steps.*`) and an Environment's *enableIf* for a Step whose Environment selection is made then; the Job creation row
+   of [Template Schemas §7.4](2023-09-Template-Schemas#74-template-processing-stages) and the rows after it say which,
+   and which values are `unresolved[T]` when an Environment's *enableIf* is evaluated once for the Job at this stage.
 
 3. **Worker host execution**. All symbols are known — `Task.Param.*`, `Session.*`, file paths,
    path mapping rules, and the host's path format are all concrete. Every expression is fully
@@ -1513,7 +1521,9 @@ includes `int`, so `float? | int | list[float]`: an `int` result is kept as writ
 the `<floatstring>` it stands for would be, while the members of a list result are converted to `float`.
 
 The list's minimum and maximum number of elements apply to the list as written, and again to the list after
-this resolution, since dropped and flattened elements change its length.
+this resolution, since dropped and flattened elements change its length. With the `CONTROL_FLOW` extension, the resolved
+list may be empty and is not held to the maximum; see [Template Schemas
+§3.4](2023-09-Template-Schemas#34-stepparameterspacedefinition) `CONTROL_FLOW` items 2 and 3.
 
 An element with text around its expressions, or with more than one expression, resolves to a string, as every
 element does in a template without EXPR, where each element is a `<TaskParameterStringValue>`.
