@@ -43,8 +43,9 @@ extensions: [ <ExtensionName>, ... ] # @optional
 name: <JobName> # @fmtstring
 description: <Description> # @optional
 parameterDefinitions:  [ <JobParameterDefinition>, ... ] # @optional
+jobOutputDefinitions: [ <JobOutputDefinition>, ... ] # @optional @extension CONTROL_FLOW
 jobEnvironments: [ <Environment>, ... ] # @optional
-steps: [<StepTemplate>, ...]
+steps: [ <StepTemplate> | <StepLoop>, ... ] # <StepLoop> @extension CONTROL_FLOW
 ```
 
 Where:
@@ -57,8 +58,14 @@ Where:
          [FEATURE_BUNDLE_1](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0004-enhanced-limits-and-capabilities.md),
          [EXPR](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0005-expression-language.md),
          [WRAP_ACTIONS](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0008-environment-wrap-actions.md),
-         [ENV_PARAMS](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0010-environment-parameters.md)
+         [ENV_PARAMS](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0010-environment-parameters.md),
+         [CONTROL_FLOW](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0011-control-flow.md) (draft;
+         specified in RFCs 0011, [0012](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0012-step-output-variables.md), and [0013](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0013-step-loops.md))
       * A document that lists `ENV_PARAMS` without `EXPR` must be rejected.
+      * A Job Template that lists `CONTROL_FLOW` must also list `ENV_PARAMS` and `EXPR`. Schedulers and validators must
+        reject Job Templates that list `CONTROL_FLOW` but not both `ENV_PARAMS` and `EXPR`. `CONTROL_FLOW` applies to
+        Job Templates only: an Environment Template that lists it must be rejected
+        ([1.2](#12-environment-template) item 3).
 4. *name* — The name to give to a Job that is created from the template. See: [&lt;JobName&gt;](#111-jobname).
 5. *description* — A description to apply to all Jobs that are created from the template. It has no functional purpose,
    but may appear in UI elements. See: [&lt;Description&gt;](#72-description).
@@ -69,7 +76,13 @@ Where:
       * Minimum number of elements: If provided, then this list must contain at least one element.
       * Maximum number of elements: The list must not contain more than 50
       elements or 200 elements with the `FEATURE_BUNDLE_1` extension.
-7. *jobEnvironments* — An ordered list of the environments that are required to run Tasks in the Jobs created by this
+7. *jobOutputDefinitions* — `@extension CONTROL_FLOW`. A list of the Job's outputs: typed values computed from the
+   Job Parameters and the Steps' output variables, which the render management system reports to the Job's
+   submitter and other callers. See: [&lt;JobOutputDefinition&gt;](#217-joboutputdefinition-extension-control_flow).
+      * Minimum number of elements: If provided, then this list must contain at least one element.
+      * Maximum number of elements: The list must not contain more than 50 elements.
+      * No two elements in this list may have the same value for the `name` property.
+8. *jobEnvironments* — An ordered list of the environments that are required to run Tasks in the Jobs created by this
    Job Template. These are entered in the order provided at the start of every Session for Tasks in the Job, and exited
    in the reverse order at the end of those Sessions. The Environments that a render management system attaches to the
    Job from Environment Templates come before these, in the order they are attached. A Session enters them in that
@@ -80,7 +93,11 @@ Where:
       1. No two Environments in this list may have the same value for the `name` property.
       2. The Environments defined in this list must not have the same `name` as an Environment
          defined in any Step within the same Job Template.
-8. *steps* — A list of the Steps in the Job. See: [&lt;StepTemplate&gt;](#3-steptemplate).
+9. *steps* — A list of the Steps in the Job. See: [&lt;StepTemplate&gt;](#3-steptemplate).
+      * With the `CONTROL_FLOW` extension, an element that has a `loop` property is a loop: see
+        [&lt;StepLoop&gt;](#38-steploop-extension-control_flow). The names of all Steps of the Job Template, the Steps
+        in this list, the loops, and the Steps in every loop's body, must differ from each other, and the
+        *dependencies* of an element of this list name only elements of this list.
 
 #### 1.1.1. `<JobName>`
 
@@ -111,7 +128,8 @@ environment: <Environment>
 3. *extensions* — If provided, is a non-empty list of extensions that this document uses, with the same available
    names and prerequisites as the Job Template. An extension listed here applies to the content of this document only.
    A Job Template does not need to list the extensions used by the Environment Templates a scheduler applies to it, and
-   vice versa.
+   vice versa. The `CONTROL_FLOW` extension is available only to a Job Template: an Environment Template that lists it
+   must be rejected.
 4. *parameterDefinitions* — A list of the Job Parameters that are available within the Environment Template. Values
    for Job Parameters are defined when submitting a Job Template to create a Job to a render management system.
    Both the Job Template and Environment Template(s) for a submission are allowed to contain definitions for the same
@@ -937,6 +955,85 @@ The value of a Job Parameter of this type is referenced in format strings as:
 4. `len(Param.<name>)` — Returns the count of outer list elements.
 5. `len(Param.<name>[i])` — Returns the count of inner list elements.
 
+### 2.17. `<JobOutputDefinition>` `@extension CONTROL_FLOW`
+
+Defines a Job output, the counterpart of a Job Parameter: a value the Job reports back to its submitter and other
+callers. Introduced in [RFC 0011](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0011-control-flow.md) (draft).
+
+```yaml
+name: <Identifier>
+type: <OutputVariableType>
+value: <FormatString> # @fmtstring
+description: <Description> # @optional
+unit: <OutputVariableUnit> # @optional
+# @optional constraint properties, as on <OutputVariableDefinition>.
+```
+
+Where:
+
+1. *name* — The name by which callers read the output. Job outputs are not available in any Format String. Job
+   output names and Job Parameter names are separate namespaces.
+2. *type* — See [&lt;OutputVariableDefinition&gt;](#37-outputvariabledefinition-extension-control_flow): the same types,
+   expression types, and constraint properties. `LIST[LIST[INT]]` is allowed.
+3. *value* — The output's value, whose target type is the expression type of *type*, made optional: a `null` result
+   means the output has no value, which is not an error. It may reference `Param.*` (except `PATH` and `LIST[PATH]`
+   parameters), `RawParam.*`, `Job.Name`, `Job.EnvNames`, and the `Steps.*` values of any Step of the Job except a Step
+   of a loop's body (see [3.8.4](#384-scopes-in-and-around-a-loop)), with values whose type is or contains `path` read
+   through `Steps.<StepName>.RawOutput.*` and `Steps.<StepName>.TaskRawParam.*`. It may not reference `Step.Name`,
+   `Task.*`, `Session.*`, or names bound by `let`.
+4. *description*, *unit* — For display only, as on `<OutputVariableDefinition>`.
+5. Constraint properties — Checked against the value when it is evaluated. A `null` value is not checked. A *value* with
+   no `{{ }}` is a literal: template validation converts it to *type* and checks it against these properties, and the
+   Job Template is invalid if that fails. Such an output fails Job creation for every input, so
+   [7.6](#76-expression-fields) rule 6 recommends reporting it before the Job is created; here template validation must
+   report it.
+
+The render management system handles Job outputs as follows:
+
+1. **When an output is evaluated.** Each Job output is evaluated on its own, as soon as every `Steps.*` value its
+   *value* references is concrete (see [Value References](#731-value-references)). An output that references no
+   `Steps.*` value, or only Task parameters of Steps whose Tasks are known at Job creation, is evaluated at Job
+   creation. An output that reads `Output` or `RawOutput` of a Step is evaluated when that Step succeeds or is
+   skipped. It does not need the referenced Steps to be dependencies of anything. A Job does not succeed until every
+   Job output whose inputs are concrete has been evaluated.
+2. **Commit and display.** An evaluated output is committed at once and kept for the life of the Job. The render
+   management system should make Job outputs visible to users and return them to callers, using *description* and
+   *unit*, and should show an output that is not yet evaluated as pending and name what it waits for.
+3. **Failure.** If evaluating an output fails, including a `fail(...)` call, a value that doesn't convert to *type*, a
+   violated constraint property, or a size over the limit of item 7, the Job fails: it is marked failed with a message
+   that names the output, the expression, and the problem, no further Tasks are dispatched, and Tasks that are running
+   should be canceled. An output evaluated at Job creation that fails makes Job creation fail; a literal *value* is
+   checked earlier, at template validation (Constraint properties, item 5 of the list under the schema above).
+4. **Missing producers.** A Step's Task parameters are concrete once its Tasks are known, which can be before the Step
+   can run, and an output evaluated then stays committed even if that Step later fails; the Job then fails as it
+   otherwise would. If a Step that an output not yet evaluated references fails, or can never run because one of its
+   dependencies failed, the output is not evaluated while that remains so (if a requeue later makes the Step succeed,
+   it is evaluated then), and it should be shown as unavailable, naming the Step, rather than as pending. If the Step
+   is skipped, its values are `null` and the output is evaluated with them. A Step with zero Tasks gives empty lists, so
+   `min(Steps.P.Output.X)` fails the Job when the parameter space is empty; write
+   `min(Steps.P.Output.X) if len(Steps.P.Output.X) > 0 else null` where emptiness is expected.
+5. **Re-runs.** Job outputs do not count as consumers for the re-run rules of
+   [How Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding). When a re-run of a Task commits new values,
+   every Job output that references its Step is evaluated again and its value replaced. If that fails, the re-run's
+   values stay committed, the output keeps its earlier value, marked stale, and the Job fails as in item 3, even if it
+   had already succeeded.
+6. **Paths.** A `PATH` or `LIST[PATH]` Job output built from `PATH` values is in the submission path context. A value
+   built from a `STRING` is whatever that string holds.
+7. **Limits.** An implementation must accept Job output values totaling at least 1 MiB (1,048,576 bytes) per Job,
+   measured as their JSON serialization (see below), and may accept more. The total counts each Job output's current
+   value, and an output with no value counts nothing.
+8. **Secrets.** Job outputs are stored and displayed, so they are not redacted and must not be used to pass secrets.
+
+**Measuring a value's size.** Where this specification measures a value by its *JSON serialization* (Job outputs in
+item 7, the stored form of a `PATH` output value in [3.7.1](#371-reporting-output-values), and loop values in
+[3.8.5](#385-running-a-loop)), its size is the number of bytes of its serialization under the JSON Canonicalization
+Scheme ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785)): no whitespace, a `string` or `path` as a UTF-8 JSON string
+with that scheme's escapes, and a `float` in its ECMAScript number form (`2`, `1.5e-7`, `1e+300`). An `int` is written
+in plain decimal instead, and a `range_expr` as a JSON string of its canonical form, the text the Expression Language's
+`string()` gives it (`1-5`). An implementation may store values in any form, but measures them this way. A Task's own
+output values are otherwise measured by the bytes that reported them (see [3.7.1](#371-reporting-output-values)), so a
+value built from a Task output can measure differently here: a `FLOAT` reported as `1.50` counts as `1.5`.
+
 ## 3. `<StepTemplate>`
 
 A `<StepTemplate>` defines a single Step in the Job; the action(s) that it takes, its dependencies, the parameter space
@@ -947,24 +1044,51 @@ A `<StepTemplate>` is the object:
 ```yaml
 name: <StepName>
 description: <Description> # @optional
+enableIf: <Expression> # @optional @expr bool @extension CONTROL_FLOW
 let: <LetBindings> # @optional @extension EXPR
 dependencies: [ <StepDependency>, ... ] # @optional
 stepEnvironments: [ <Environment>, ... ] # @optional
 hostRequirements: <HostRequirements> # @optional
 parameterSpace: <StepParameterSpaceDefinition> # @optional
+outputVariables: [ <OutputVariableDefinition>, ... ] # @optional @extension CONTROL_FLOW
 script: <StepScript>
 ```
 
 Where:
 
 1. *name* — The name to identify the Step within the Job. Each Step within a Job Template must have name that differs from
-   the names of all other Steps in the same Job Template. See: [&lt;StepName&gt;](#31-stepname).
+   the names of all other Steps in the same Job Template. See: [&lt;StepName&gt;](#31-stepname). With the `CONTROL_FLOW`
+   extension this includes loops and the Steps in their bodies (see [&lt;StepLoop&gt;](#38-steploop-extension-control_flow)).
 2. *description* — A description to apply to the step. It has no functional purpose, but may appear in UI elements.
    See: [&lt;Description&gt;](#72-description).
-3. *let* — An ordered list of expression bindings evaluated once per step. Bound names are available in
+3. *enableIf* — `@extension CONTROL_FLOW`. Whether the Step runs. An [expression field](#76-expression-fields) of type
+   `bool`, written without `{{ }}`, as in `enableIf: "Param.Run"`. It is the same kind of field as the *enableIf* of an
+   Environment and of an *environment* dependency entry (`ENV_PARAMS`), with the same form, and `false` means in each
+   case that the entity is not in effect. For an Environment and an entry, `false` has the further consequences that
+   [3.2](#32-stepdependency) and [4](#4-environment) *activation* give, including the error for an `ALWAYS` Environment.
+   A `null` result is an error rather than an omitted field. If it evaluates to `false`, the Step is *skipped*: none of
+   its Tasks runs, its Step Environments are not entered, and every `Steps.<name>.*` value of the Step (see [Value
+   References](#731-value-references)) is `null`. A skipped Step satisfies the dependencies of the Steps that depend on
+   it once its own dependencies are satisfied. If omitted, the Step is always enabled, and where this document says a
+   Step's *enableIf* is `true`, that includes a Step without one. It is evaluated in template scope, without a host, so
+   `path` values have POSIX semantics and no path mapping applies. Constraints:
+    1. It may reference `Param.*` (except `PATH` and `LIST[PATH]` parameters), `RawParam.*`, `Job.Name`, `Job.EnvNames`,
+       `Step.Name`, and the `Steps.*` values of the Step's direct dependencies. In a Step of a loop's body, it may also
+       reference `Loop.*`, `RawLoop.*`, and the `Steps.*` values that [3.8.4](#384-scopes-in-and-around-a-loop) allows.
+       It may not reference names bound by the Step's own *let*, `Task.*`, or `Session.*`.
+    2. For a Step outside a loop's body, if every value it references is concrete at Job creation (it references no
+       `Steps.*` value, or only values concrete then, such as those of a Step skipped at Job creation), it is evaluated
+       at Job creation. A Step disabled at Job creation is still part of the Job and is shown as skipped, so every Job
+       created from a template has the same Steps, whatever its parameter values. Otherwise it is evaluated at step
+       input binding (see [Template Processing Stages](#74-template-processing-stages)) once those values are concrete.
+       In a Step of a loop's body it is evaluated for each instance, within the instance's iteration (see
+       [3.8.5](#385-running-a-loop)). Either way it is decided before the Step's *let* and every other materialization
+       expression of the Step is evaluated, and if it is `false` none of them is: the Step has no Tasks, and its
+       `Steps.*` values are `null`, not `[]`.
+4. *let* — An ordered list of expression bindings evaluated once per step. Bound names are available in
    *stepEnvironments*, *hostRequirements*, *parameterSpace*, and *script* fields, and with the `ENV_PARAMS` extension in
    the *parameters* values and *enableIf* of *dependencies* entries. See: [&lt;LetBindings&gt;](#36-letbindings).
-4. *dependencies* — A list of the dependencies of this Step. These dependencies must be resolved before the Tasks of the
+5. *dependencies* — A list of the dependencies of this Step. These dependencies must be resolved before the Tasks of the
    Step run. A dependency on a Step is resolved before the Tasks are scheduled. With the `ENV_PARAMS` extension, an
    entry may instead name an Environment for the Step's Sessions to enter, with the Step's parameter values for it,
    before they run the Step's Tasks. Such an entry is resolved in each Session, so it does not delay scheduling.
@@ -973,7 +1097,10 @@ Where:
     * Maximum number of elements: There is no maximum defined, though implementations may choose to constrain the number of
     dependencies. With the `ENV_PARAMS` extension, an implementation that constrains it must accept a Step with at
     least 50 *environment* entries, besides its entries that name Steps.
-5. *stepEnvironments* — An ordered list of the environments that are required to run Tasks in this Step.
+    * With the `CONTROL_FLOW` extension, listing a Step here is also what makes its `Steps.*` values available to this
+      Step. In a Step of a loop's body, the entries of this list that name a Step name only Steps of the same body (see
+      [&lt;StepLoop&gt;](#38-steploop-extension-control_flow)).
+6. *stepEnvironments* — An ordered list of the environments that are required to run Tasks in this Step.
   These are entered in the order provided at the start of every Session for Tasks in the Step, and exited in the reverse
   order at the end of those Sessions. With the `ENV_PARAMS` extension, one whose *enableIf* is `false` for the Step is
   not entered.
@@ -985,12 +1112,69 @@ Where:
     * Note: The scope of a Step Environment's `name` is the Step that defines it. Different Steps may each define a
       Step Environment with the same `name`; a Session only ever contains the Step Environments of a single Step, so
       these names never collide.
-6. *hostRequirements* — Describes the requirements on Worker host's capabilities that must be satisfied for the Task(s) of
+7. *hostRequirements* — Describes the requirements on Worker host's capabilities that must be satisfied for the Task(s) of
    the Step to be scheduled to the host. See: [&lt;HostRequirements&gt;](#33-hostrequirements).
-7. *parameterSpace* — Defines the parameterization of the Step's action; the available parameters, the values that they
+8. *parameterSpace* — Defines the parameterization of the Step's action; the available parameters, the values that they
    take on, and how those parameters' values are combined to produce the Tasks of the Step. Absent this property the Step
    is run a single time.
-8. *script* — The action that is taken by this Step's Tasks when they are run on a Worker host.
+9. *outputVariables* — `@extension CONTROL_FLOW`. The output variables that every Task of the Step reports with
+   `openjd_output_var:` directives. See: [&lt;OutputVariableDefinition&gt;](#37-outputvariabledefinition-extension-control_flow).
+    * Minimum number of elements: If provided, then this list must contain at least one element.
+    * Maximum number of elements: 32.
+    * No two elements in this list may have the same value for the `name` property.
+10. *script* — The action that is taken by this Step's Tasks when they are run on a Worker host.
+
+With the `CONTROL_FLOW` extension, the Step's *enableIf*, its format strings that are resolved at Job creation (those
+not annotated `@fmtstring[host]`, in *let*, *hostRequirements*, *parameterSpace*, *stepEnvironments*, and *script*), the
+*enableIf* of its *stepEnvironments*, and the fields of its Environment selection (see
+[&lt;Environment&gt;](#4-environment)), are the Step's *materialization expressions*. They may reference the `Steps.*`
+values of the Step's direct dependencies, except the fields of its Environment selection (see the `CONTROL_FLOW` rules 1
+and 2 of [4](#4-environment)). They are divided into *materialization groups*. *enableIf* is decided first; after it is
+`true` (or if it is absent), each other group can be evaluated as soon as the `Steps.*` values it reads (directly or
+through the *let* bindings it uses) are concrete, and should be evaluated then. At Job creation, every group whose
+`Steps.*` values are concrete is evaluated, but only in a Step outside a loop's body whose *enableIf* is absent or
+decided `true` then. Template validation reports an error that it can compute in them, such as an action *timeout* of
+`"{{1 - 1}}"` with the `FEATURE_BUNDLE_1` extension, whatever the Step's *enableIf*, a Step Environment's *enableIf*,
+and for a Step of a loop's body the loop's *enableIf* and *while*. At template validation none of those fields is
+counted among what such a check depends on, since the value is wrong wherever it is evaluated. That is in place of the
+sentence of [7.4](#74-template-processing-stages) that what a check depends on includes what decides whether it applies,
+and an exception to [7.6](#76-expression-fields) rule 6, which would otherwise forbid reporting an error that some input
+the Job could be created with avoids: Job Parameter values, or attached Environment Templates through `Job.EnvNames`,
+that skip the Step, disable the Step Environment, or run no iteration of the loop. Where only values that Steps report
+decide that, rule 6 does not forbid the report. From Job creation on, the Step's *enableIf* decides whether its fields
+are evaluated at all: a skipped Step's materialization expressions are not evaluated, and no error in them is reported,
+apart from the evaluation once for the Job of a Step Environment's *enableIf* (`CONTROL_FLOW` rules 1 and 3 of
+[4](#4-environment)), which is not part of any of the Step's groups.
+The exception to rule 6 does not cover the checks of the `ENV_PARAMS` extension that depend on whether a Step runs or on
+which Environments its Sessions enter, such as constraints 5 to 7 of [&lt;StepDependency&gt;](#32-stepdependency) (which
+include an *environment* value or a non-literal `default` that fails to resolve or convert) and an Environment's
+*hostRequirements* resolved for the Step: before the Job is created they are made only for a Step known to be enabled,
+except an error in them that holds whatever the Environment's values, which [7.6](#76-expression-fields) rule 6 decides
+whatever any *enableIf* (`CONTROL_FLOW` rule 3 of [4](#4-environment)). Nor does it
+cover a value that Job creation may not evaluate, such as an *environment* value in a Step not known to be enabled,
+which before the Job is created is checked only as `CONTROL_FLOW` rule 3 of [4](#4-environment) says. An *anyOf* or
+*allOf* of the Step's own *hostRequirements* that resolves to no values is an error in the Step's own field, and is
+reported; a conflict in its combined host requirements is excepted. The groups are listed below. When more than one
+group can be evaluated at the same moment, they are evaluated in this order:
+
+1. *enableIf*, which is decided before any other group is evaluated, followed, once it is `true`, by the Step's
+   Environment selection (see [&lt;Environment&gt;](#4-environment));
+2. *parameterSpace* (the `range` of each Task parameter in declaration order, then its other format strings, such as
+   the `chunks` fields of `TASK_CHUNKING`); once it is evaluated, the Step's Tasks are known;
+3. *hostRequirements*, and the forming and checking of the Step's combined host requirements; once it is evaluated,
+   the Step's host requirements are known;
+4. with a future task-task dependencies extension (`TASK_DEPENDENCIES`) only, the subspace ranges of its
+   *dependencies* and the checks of the Task-level dependency graph built from them, evaluated once the Step's Tasks,
+   and the Tasks of every Step those dependencies name, are known;
+5. every other materialization expression: for each of its *stepEnvironments*, in order, its *enableIf* and then, unless
+   that is `false`, its format strings; and the format strings of its *script*, such as an action's `timeout` and
+   `cancelation` fields.
+
+A *let* binding is evaluated with the first group that uses it, and the last group uses every *let* binding. An
+evaluation error in any group fails the Step as soon as that group is evaluated (or Job creation, for a group
+evaluated then), with a message that names the field and the expression, and no Task of the Step is dispatched until every group has been evaluated. See
+[Template Processing Stages](#74-template-processing-stages) and
+[How Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding).
 
 ### 3.1. `<StepName>`
 
@@ -1158,6 +1342,18 @@ that [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) lists. A valida
 Templates a scheduler will attach can resolve the entry as [§3.2.1](#321-resolving-external-environments) describes. It
 can then check constraints 5–7 before the Job is created.
 
+With the `CONTROL_FLOW` extension, the work this section does for a Step when the Job is created is part of the Step's
+Environment selection: evaluating its entries' *enableIf*, checking constraints 5 to 7 and *required* for it, rejecting
+an enabled entry whose name two or more attached Environments share (§3.2.1 item 3), and rejecting a disabled entry for
+an Environment whose *activation* is `ALWAYS` as written in its document. It is done once the Step's own *enableIf* is
+absent or decided `true`, which may be after the Job is created, and not at all for a skipped Step, except the
+rejection of §3.2.1 item 4, which is not part of it. Resolving every
+entry that names no Job Environment against the attached Environments, enabled or disabled, stays at Job creation, so
+names are resolved before the entries' *enableIf* is evaluated rather than after. The result is the same, because a
+disabled entry's name is resolved too, and a disabled entry that resolves to several Environments applies to each.
+Which of the checks of this section are made before the Job is created only for a Step known to be enabled, and which
+whatever any Step's *enableIf*, is in `CONTROL_FLOW` rule 3 of [&lt;Environment&gt;](#4-environment).
+
 > **NOTE:** Instead of two entries for one Environment with complementary *enableIf* conditions, write one entry whose
 > values are conditional.
 
@@ -1188,6 +1384,13 @@ are resolved too (see *enableIf* in [&lt;StepDependency&gt;](#32-stepdependency)
    With `activation: ON_REQUEST`, it applies to no Step.
 5. Likewise, an attached Environment with the same name as a *stepEnvironments* entry of a Step is not reachable by name
    from that Step (constraint 2). Other Steps of the Job reach it as usual.
+
+With the `CONTROL_FLOW` extension, the checks of items 1 to 3 that apply only to an enabled entry, and item 3's error
+for a disabled entry that names an `ALWAYS` Environment, are made in the Step's Environment selection: an error found
+after the Job is created fails only that Step, none is made for a skipped Step, and before the Job is created they are
+made only for a Step known to be enabled. So is the check of constraint 7 over the combined Job (next paragraph),
+except for the Environment of item 4. Resolving the names, and the rejection of item 4, are not part of Environment
+selection (`CONTROL_FLOW` rule 3 of [&lt;Environment&gt;](#4-environment)).
 
 Each enabled entry that resolves applies independently of the others. When the scheduler attaches several of the
 Environments a Step requests, the Step's Sessions enter all of them, each with the values its own entry supplies. The
@@ -1306,6 +1509,25 @@ Session exits Environments, in the reverse of the order it entered them, and ent
 Environment again with that Step's values; or the render management system runs the Step in another Session (see
 [How Jobs Are Run](How-Jobs-Are-Run#environment-parameters)).
 
+With the `CONTROL_FLOW` extension, a Step's effective values, and whether each Job Environment and attached Environment
+that applies to it is disabled for it, are determined, and the per-Step checks of this section other than the rule that
+each value is one of the forms of an `<EnvironmentParameterValue>` (item 4), which `CONTROL_FLOW` rule 3 makes whatever
+any Step's *enableIf*, are made when the Step's Environment selection is made, which may be after the Job is created;
+before the Job is created they are made only for a Step known to be enabled (`CONTROL_FLOW` rule 3 of
+[&lt;Environment&gt;](#4-environment)). These values and decisions depend only on values known when the Job is created
+and the Step's `Step.Name`, as `ENV_PARAMS` says, so they are the same whenever they are determined. For a Step of a
+loop's body, `Step.Name` is that Step's `name` in every iteration ([7.3.1](#731-value-references)), so they are also the
+same for every instance of it. A Step Environment's *enableIf* is evaluated later, with the Step's other Step
+Environment fields, and may read `Steps.*` and `Loop.*` values, so whether a Step Environment is disabled can differ
+between instances (`CONTROL_FLOW` rule 1). A skipped Step has no effective values, and none of these checks is made for
+it. A disabled Step Environment's format strings that are resolved before its Sessions run are not resolved
+(`CONTROL_FLOW` rule 1). That is an exception to the paragraph after item 6, which still applies to Job Environments and
+attached Environments. No Task of a Step is dispatched before all of this is decided for it.
+
+With the `CONTROL_FLOW` extension, a dependency is also satisfied by a depended-upon Step that completed with zero
+Tasks, or that was skipped by its *enableIf*, once that Step's own dependencies are satisfied. A Step that failed, or
+that can never run because one of its own dependencies failed, never satisfies a dependency.
+
 ### 3.3. `<HostRequirements>`
 
 This entity is used by the template author to describe the requirements on Worker host and/or render manager's available
@@ -1376,6 +1598,11 @@ Constraints 3 and 4 apply to the requirements left after discarding. A discarded
 *amounts* entry written with neither *min* nor *max*, and an *anyOf* or *allOf* written as an empty list, are rejected
 at template validation. The exception to constraint 1 covers only an empty object and empty *amounts* and *attributes*
 lists.
+
+With the `CONTROL_FLOW` extension, a Step's own requirements are resolved when its *hostRequirements* are evaluated, and
+an Environment's for a Step when the Step's Environment selection is made, either of which may be after the Job is
+created (`CONTROL_FLOW` rules 3 and 4 of [&lt;Environment&gt;](#4-environment)). The rules above then apply at that
+point, and an error found after the Job is created fails only that Step, and for a Step of a loop's body the loop.
 
 #### 3.3.1. `<AmountRequirement>`
 
@@ -1516,6 +1743,14 @@ elements may resolve to `null` and be skipped ([Expression Language
 §1.3.2](2026-02-Expression-Language#132-evaluation-within-template-schemas)), and, with the `ENV_PARAMS` extension, an
 *allOf* written as a `<ListExpressionString>`. A custom attribute capability may have several values.
 
+With the `CONTROL_FLOW` extension, a list of more than one element, none of which contains `{{ }}`, is still an error at
+template validation whatever any *enableIf*. Otherwise the number of elements is checked when the requirements are
+resolved for the Step: for the Step's own requirements, when its *hostRequirements* group is evaluated, which may be
+after the Job is created, and at template validation where the value can be computed (see [3](#3-steptemplate)); for an
+Environment's, in the Step's Environment selection, and before the Job is created only for a Step known to be enabled
+([4](#4-environment) `CONTROL_FLOW` rule 3); and, from the Job's creation on, never for a skipped Step (see
+[3](#3-steptemplate)).
+
 ##### 3.3.2.2. `<AttributeCapabilityValue>`
 
 A [Format String](#73-format-strings) subject to the following constraints:
@@ -1580,6 +1815,13 @@ false` entry resolved to nothing. Requirements resolved only to report their err
 Environment is superseded or once for the Job ([§3.3](#33-hostrequirements)), take no part in the combined set, so they
 cannot conflict with any other source.
 
+With the `CONTROL_FLOW` extension, a Step's combined requirements are computed in two parts, either of which may be
+after the Job is created: its Environments' requirements are combined with each other when its Environment selection is
+made, and a conflict among them is found then, and the Step's own requirements are combined with the result when its
+*hostRequirements* are evaluated (`CONTROL_FLOW` rules 3 and 4 of [&lt;Environment&gt;](#4-environment)). A conflict, or
+combined requirements over the implementation's limit, found after the Job is created fails only that Step, and for a
+Step of a loop's body the loop, rather than rejecting the submission.
+
 ### 3.4. `<StepParameterSpaceDefinition>`
 
 The step parameter space defines the task parameters that are substituted into the `<StepScript>`
@@ -1600,6 +1842,33 @@ Where:
 2. *combination* — An expression that defines how the task parameters are combined to produce the parameter space that
    maps a Step to a set of Tasks. Each Task has a single value for each task parameter that specifies its coordinates in
    the defined space. If not provided, then the default is all possible combinations of task parameter values.
+
+With the `CONTROL_FLOW` extension:
+
+1. A task parameter `range` given as a Format String, and the other format strings of the *parameterSpace* (such as
+   the `chunks` fields of `TASK_CHUNKING`), may reference the `Steps.*` values of the Step's direct dependencies. The
+   *combination* may not. A `PATH` Task parameter whose `range` comes from `Steps.*.RawOutput.*` or
+   `Steps.*.TaskRawParam.*` holds values in the submission path context, and its `Task.Param.*` is mapped forward on
+   the worker host, as a range from `RawParam.*` is. Expressions over output values are evaluated under the Expression
+   Language's existing memory and operation limits.
+2. A task parameter `range` given as a Format String may evaluate to an empty list, for any Task parameter type.
+   Combined by product, it makes the parameter space empty; associated with a non-empty range, it is an error when
+   that range is evaluated, and associated empty ranges give an empty space. A Step with an empty parameter space has
+   zero Tasks and completes successfully once its dependencies are satisfied, and its `Steps.*.Output` and
+   `Steps.*.TaskParam` lists are `[]`. A range expression string such as `"1-{{N}}"` cannot be empty (with `N = 0` it
+   is `1-0`); write `"{{range(1, N + 1)}}"` for zero Tasks when `N = 0`. A `range` written as a list literal must have
+   at least one item as written; after its items are evaluated (where the Expression Language flattens a list-valued
+   item), it follows the same rules as a `range` given as a Format String, and so may be empty.
+3. The maximum of 1024 elements on a task parameter range list applies to the items of a list literal, counted as
+   written. The number of values a `range` given as a Format String evaluates to is not constrained by this
+   specification, as for [&lt;IntRangeExpr&gt;](#34111-intrangeexpr). An implementation may impose a maximum number
+   of Tasks per Step, and a maximum total number of Tasks per Job. A materialized parameter space that exceeds the Step
+   limit, or that would take the Job's total over the Job limit, is an error when the Step's *parameterSpace* is
+   evaluated, before any of its Tasks runs, with a message that names the limit: it fails Job creation if that happens
+   then, and the Step otherwise. The Job's total is the sum of the Task counts of every Step, and of every instance of
+   a Step of a loop's body (see [3.8.5](#385-running-a-loop)), whose Tasks are known, whatever its state. Retries and
+   re-runs add no Tasks to it, and with `TASK_CHUNKING` Tasks are counted, not chunks. When two Steps' Tasks become
+   known after Job creation, which of them exceeds the Job limit can depend on the order in which they are evaluated.
 
 #### 3.4.1. `<TaskParameterDefinition>`
 
@@ -1975,6 +2244,12 @@ The format string scopes available to format strings within a `<StepScript>` are
 2. `Session.*` — Values such as the Session's working directory.
 3. `Task.*` — Values of embedded file locations defined within the `<StepScript>`, and Task Parameters.
 4. Names bound by `let` in the enclosing `<StepTemplate>` and `<StepScript>`. Available with the `EXPR` extension.
+5. `Steps.*` — Output variables and Task parameter values of the Step's direct dependencies. Available with the
+   `CONTROL_FLOW` extension.
+   See [Value References](#731-value-references).
+6. `Loop.*` and `RawLoop.*` — In a Step of a loop's body, the loop variables and `Loop.Iteration` for the iteration
+   that the Step instance belongs to. Available with the `CONTROL_FLOW` extension. In a Step of a loop's body, the
+   `Steps.*` values of item 5 are those that [3.8.4](#384-scopes-in-and-around-a-loop) allows.
 
 #### 3.5.1. `<StepActions>`
 
@@ -2056,6 +2331,17 @@ and where the bound names are available:
 Note: `Task.Param.*` and `Task.RawParam.*` are only available in `<StepScript>` and `<SimpleAction>` contexts because task parameter
 values are not known until task execution time.
 
+Note: With the `CONTROL_FLOW` extension, `<StepTemplate>.let`, `<StepScript>.let`, `<SimpleAction>.let`, and the
+`<EnvironmentScript>.let` of a Step Environment may also reference the `Steps.*` values of the Step's direct
+dependencies, and in a Step of a loop's body, the `Loop.*` and `RawLoop.*` values and the `Steps.*` values that
+[&lt;StepLoop&gt;](#38-steploop-extension-control_flow) makes available there (see
+[3.8.4](#384-scopes-in-and-around-a-loop)). The `<EnvironmentScript>.let` of a Job Environment may not. A `<StepTemplate>.let` binding, whether or not it references
+`Steps.*`, is evaluated with the first materialization group of the Step that uses it, and not at all if the Step is
+skipped, at Job creation or at step input binding (see
+[&lt;StepTemplate&gt;](#3-steptemplate)). A group evaluates the bindings it uses in declaration order, so a binding
+is never evaluated before one it reads, but a later binding may be evaluated before an earlier one that it doesn't
+read.
+
 Note: `Task.File.*` symbols in `<StepScript>.let` and `Env.File.*` symbols in `<EnvironmentScript>.let` refer to
 embedded files defined in the same script. The file path is determined before evaluation, so `let` bindings can
 reference the path where the file will be written, even though the file content (which may also contain format
@@ -2065,6 +2351,474 @@ Note: `Job.Name` is concrete at job creation, so it is available in every `let` 
 Step Template (see [7.3.1](#731-value-references)), so it is available in the Step-side `let` scopes but not in
 `<EnvironmentScript>.let`, which may also appear in a Job-level environment or a standalone environment template where
 no enclosing Step exists.
+
+### 3.7. `<OutputVariableDefinition>` `@extension CONTROL_FLOW`
+
+Defines a value that every Task of a Step reports, for the Steps that depend on it to read and for the render
+management system to store and display. A metric, such as an error score or a frame rate, is an output variable that
+no Step reads. Introduced in [RFC 0012](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0012-step-output-variables.md) (draft).
+
+An `<OutputVariableDefinition>` is the object:
+
+```yaml
+name: <Identifier>
+type: <OutputVariableType>
+collect: <OutputCollectMode> # @optional
+description: <Description> # @optional
+unit: <OutputVariableUnit> # @optional
+# @optional constraint properties: see the table below.
+```
+
+```bnf
+<OutputVariableType> ::= "INT" | "FLOAT" | "STRING" | "PATH" | "BOOL" | "RANGE_EXPR" |
+                         "LIST[INT]" | "LIST[FLOAT]" | "LIST[STRING]" | "LIST[PATH]" | "LIST[BOOL]" |
+                         "LIST[LIST[INT]]"
+<OutputCollectMode>  ::= "ONCE" | "LAST" | "APPEND"
+```
+
+Where:
+
+1. *name* — The name by which the value is reported in an `openjd_output_var:` directive and referenced as
+   `Steps.<StepName>.Output.<name>`. See: [&lt;Identifier&gt;](#71-identifier).
+2. *type* — The type of the value each Task reports. Type names are case-insensitive. Each type maps to the expression
+   type of the job parameter type of the same name, and accepts that job parameter definition's constraint properties
+   with the same meaning:
+
+   | `<OutputVariableType>` | Expression type of one Task's value | Constraint properties, as on |
+   |---|---|---|
+   | `INT` | `int` | [§2.3](#23-jobintparameterdefinition): `allowedValues`, `minValue`, `maxValue` |
+   | `FLOAT` | `float` | [§2.4](#24-jobfloatparameterdefinition): `allowedValues`, `minValue`, `maxValue` |
+   | `STRING` | `string` | [§2.1](#21-jobstringparameterdefinition): `allowedValues`, `minLength`, `maxLength` |
+   | `PATH` | `path` | [§2.2](#22-jobpathparameterdefinition): `allowedValues`, `minLength`, `maxLength`, `objectType` |
+   | `BOOL` | `bool` | [§2.9](#29-jobboolparameterdefinition-extension-expr): none |
+   | `RANGE_EXPR` | `range_expr` | [§2.10](#210-jobrangeexprparameterdefinition-extension-expr): `minLength`, `maxLength` |
+   | `LIST[INT]` | `list[int]` | [§2.13](#213-joblistintparameterdefinition-extension-expr): `minLength`, `maxLength`, `item` |
+   | `LIST[FLOAT]` | `list[float]` | [§2.14](#214-joblistfloatparameterdefinition-extension-expr): `minLength`, `maxLength`, `item` |
+   | `LIST[STRING]` | `list[string]` | [§2.11](#211-jobliststringparameterdefinition-extension-expr): `minLength`, `maxLength`, `item` |
+   | `LIST[PATH]` | `list[path]` | [§2.12](#212-joblistpathparameterdefinition-extension-expr): `minLength`, `maxLength`, `item`, `objectType` |
+   | `LIST[BOOL]` | `list[bool]` | [§2.15](#215-joblistboolparameterdefinition-extension-expr): `minLength`, `maxLength` |
+   | `LIST[LIST[INT]]` | `list[list[int]]` | [§2.16](#216-joblistlistintparameterdefinition-extension-expr): `minLength`, `maxLength`, `item` |
+
+3. *collect* — How the directives a Task prints for this output become the Task's value. Default `ONCE`.
+    1. `ONCE` — Exactly one directive. A second directive, or none, fails the Task.
+    2. `LAST` — One or more directives. The last one is the value. None fails the Task.
+    3. `APPEND` — Zero or more directives. The *type* must be a `LIST[...]` type, each directive supplies one element,
+       and the value is the list of elements in the order the directives were read. With none, the value is `[]`.
+       A runtime that reads stdout and stderr separately does not define their relative order, so a Task should
+       print all the directives for an `APPEND` or `LAST` output on one stream.
+4. *description* — A description of the value. It has no functional purpose, but may appear in UI elements.
+   See: [&lt;Description&gt;](#72-description).
+5. *unit* — The unit of the values, such as `mm`, `%`, or `frames/s`, for display. It has no functional purpose, and
+   values are not converted. Allowed characters: any Unicode character except those in the Cc category. Length: 1 to
+   32 characters.
+6. Constraint properties — Checked against each value as the Task reports it, so under `collect: LAST` every reported
+   value must satisfy them. A value that violates one fails the Task. For `collect: APPEND`, `item` constraints and
+   `maxLength` are checked as each element is reported, and `minLength` when the Task's action exits. Only the
+   properties the definition declares are checked: a default implied by a job parameter definition, such as the
+   1024-character `maxLength` of a `RANGE_EXPR` parameter, does not apply. The `default` and `userInterface` properties
+   of job parameter definitions are not available. A `RANGE_EXPR` value's *minLength* and *maxLength* are checked
+   against both the value as reported and its canonical form, the rule that
+   [§2.10](#210-jobrangeexprparameterdefinition-extension-expr) gives a `RANGE_EXPR` Job Parameter in a document that
+   lists `ENV_PARAMS`, which a Job Template that lists `CONTROL_FLOW` does. The same holds for the values of Job outputs
+   ([2.17](#217-joboutputdefinition-extension-control_flow)) and of loop variables and loop outputs
+   ([3.8.2](#382-loopvariabledefinition), [3.8.3](#383-loopoutputvariabledefinition)), whose value as written is the
+   string their format string resolves to, except that a single `{{ }}` expression whose result is a `range_expr` has
+   only its canonical form, as [§4.5](#45-environmentparameterdefinition-extension-env_params) item 4 says for a
+   computed value.
+
+Constraints:
+
+1. `LIST[LIST[INT]]` may only be declared by a Step without a *parameterSpace*.
+2. A constraint property must be valid for the declared type, with the same rules as on the job parameter definition
+   of that type.
+3. `collect: APPEND` requires a `LIST[...]` *type*.
+
+A `PATH` or `LIST[PATH]` value is stored in the submission path context (see
+[3.7.1](#371-reporting-output-values)), and its constraint properties are checked against that stored form.
+`objectType` describes the value and is not checked; `dataFlow` is not available.
+
+#### 3.7.1. Reporting output values
+
+A Task reports a value by printing one of these lines to stdout or stderr from its `onRun` action (see
+[How Jobs Are Run](How-Jobs-Are-Run#stdoutstderr-messages)):
+
+```
+openjd_output_var: <Name>=<JSON>
+openjd_output_var: <Name>=@<FilePath>
+openjd_output_var: <Name>[<Int>]=<JSON>        # either form, in a Step with a CHUNK[INT] parameter
+openjd_output_var: <Name>[<Int>]=@<FilePath>
+```
+
+A *directive* is a line that begins with `openjd_output_var:`. The text after that prefix has the grammar:
+
+```bnf
+<Directive>    ::= <WS>* <Identifier> <TaskSelector>? "=" <WS>* ( <JSON> | "@" <FilePath> ) <WS>*
+<TaskSelector> ::= "[" <Int> "]"
+<WS>           ::= " " | "\t"
+```
+
+Where:
+
+* The line terminator (`\n` or `\r\n`) is not part of the directive, and the line must be valid UTF-8.
+* `<Identifier>` is the output's name, matched case-sensitively against the Step's declared outputs. There is no
+  whitespace between it, the `<TaskSelector>`, and the `=`.
+* `<Int>` is a decimal integer, an optional `-` then digits, with no whitespace inside the brackets.
+* `<JSON>` is one JSON value on the rest of the line. A string that contains a line break is written with the escape
+  `\n`. `NaN`, `Infinity`, and `-Infinity` are not JSON.
+* `<FilePath>` is the rest of the line after `@`, with trailing spaces and tabs removed. It must not be empty.
+
+The runtime recognizes a directive only in a Session running a Job whose Job Template lists `CONTROL_FLOW`; in any other
+Session the line is ordinary output. For example:
+
+```bash
+echo "openjd_output_var: FrameCount=$count"
+echo "openjd_output_var: Keys=@keys.json"
+echo "openjd_output_var: RenderTimeS[$frame]=$seconds"   # in a Step with a CHUNK[INT] parameter
+```
+
+In a Step with a `CHUNK[INT]` Task parameter, one action runs a chunk of Tasks, and every directive must have a
+`<TaskSelector>`: the decimal value of the `CHUNK[INT]` parameter for the Task it reports for, which must be a value in
+the chunk being run, not merely of the parameter's whole range. In a Step that declares *outputVariables*, the
+`CHUNK[INT]` parameter's values must be distinct, so that a value names exactly one Task. When its `range` is a list
+literal, its integer elements are checked at template validation (a range expression cannot repeat a value); format
+string elements and computed ranges are checked when the parameter space is materialized, where a duplicate fails the
+Step (or fails Job creation, if that is when it is materialized). In any other Step a `<TaskSelector>` is not allowed. Collect modes, constraint properties, and the
+size limit apply to each Task of the chunk separately, and when the action exits successfully each Task must have its
+required values; if any Task doesn't, or the action fails, the whole chunk fails and no Task of it commits any
+output; a Task of the chunk that had already succeeded keeps its earlier state and values. The selector is matched by integer value and is required even in a chunk of one Task.
+
+A relative `<FilePath>` is resolved against the Session's Working Directory; an absolute one is used as written. Either
+way, the file the runtime opens must be a regular file inside the Session's Working Directory, after following symbolic links, and the runtime must read it
+with no more access than the user that runs the action. A runtime should open the path without blocking and check
+that it is a regular file before reading, because opening a FIFO for reading blocks. The file holds exactly
+one UTF-8 JSON value, which may span lines and be preceded by a byte order mark. The runtime does not modify or delete
+the file. The runtime reads the file when it reads the directive, so the action must finish writing the file before it
+prints the directive.
+
+The runtime processes each directive as it reads it. Each JSON value is given its natural expression type (a number
+without a fraction or exponent that fits in a signed 64-bit integer is an `int`; any other number a `float`; a string
+a `string`; `true`/`false` a `bool`; an array a list, whose elements are typed by the same rule and which is inferred
+as a list literal with the target type, as in
+[List Literal Type Inference](2026-02-Expression-Language#126-list-literal-type-inference)) and is converted to the declared type, or for `collect: APPEND`
+to its element type, with the [implicit type coercion](2026-02-Expression-Language#123-implicit-type-coercion) rules of
+the Expression Language. `null` and objects are not accepted anywhere in a value, and a number too large to represent
+as a `float`, or nesting deeper than the target type, does not convert.
+
+A directive is invalid, and cancels and fails the action it is attributed to as soon as it is read, whatever the exit
+code, using the action's normal cancelation, with a message that names the output, the problem, and the offending text,
+if it: does not match the grammar or is not valid JSON; names an undeclared output; has a value that
+is `null`, an object, or does not convert; violates a constraint property; repeats a `collect: ONCE` output (for the
+same Task, in a chunk); lacks a required `<TaskSelector>`, has one where none is allowed, or names a value not in the
+chunk; names a file that is not a regular file inside the Session's Working Directory, is unreadable, or is not UTF-8,
+contains NUL, or is not exactly one JSON value; is on a line that is not valid UTF-8; is on a line longer than the
+runtime's line limit, which must be at least 64 KiB (65,536 bytes of UTF-8, not counting the line terminator; an
+over-long directive is never truncated and parsed, and its discarded remainder is never recognized as a directive); has
+a `PATH` value that is not a URI and not absolute, or has no submission-context form (see below); or takes the size of
+the values the Task holds over the runtime's limit. That limit must be at least 1 MiB (1,048,576 bytes) per Task
+attempt, per Task of a chunk. The size counted is that of the values the Task currently holds, as the bytes that
+reported them (the inline `<JSON>` text without the whitespace around it, or the whole content of an `@` file): the
+`ONCE` value, the current `LAST` value (a value it replaces stops counting), and every `APPEND` element. For a `PATH` or
+`LIST[PATH]` value, or a `PATH` element under `APPEND`, the larger of its reported bytes and the [JSON
+serialization](#217-joboutputdefinition-extension-control_flow) of its stored form counts. When reading an `@` file, the
+runtime reads at most as many bytes as remain of that limit (not counting the current value of a `LAST` output that the
+directive replaces), plus one to detect a file that exceeds it. The render management system should encourage authors to
+declare `maxLength` on list outputs that feed a parameter space, and on `APPEND` outputs. The Task also fails if, when
+the action exits, a `ONCE` or `LAST` output has no value or an `APPEND` output has fewer elements than its *minLength*.
+In a Job that lists `CONTROL_FLOW`, a directive printed by any action of the Job Template other than the `onRun` of a
+Task of a Step that declares *outputVariables* cancels and fails that action. Under `WRAP_ACTIONS`, a line from a wrap
+hook counts as output of the action it runs in place of, so `onWrapTaskRun` reports the Task's outputs whichever
+template defines it. For an action of an Environment Template, a directive is ordinary output. If the attempt fails for
+any reason, it has no outputs. Like the other messages, a directive line appears in the action's log by default. A
+runtime option to hide recognized messages may hide a valid directive, but an invalid one always stays in the log with
+the error.
+
+A `PATH` value, or each element of a `LIST[PATH]` value, is stored in the **submission path context**, the form in which
+`PATH` Job Parameter values are given, by applying the Session's path mapping rules in reverse. A value that is not a
+URI and is not absolute in the worker host's path format, as [path mapping](How-Jobs-Are-Run#path-mapping) rule 1
+defines it for a `source_path` (on Windows, a drive and separator or a UNC share), is invalid. A URI is stored
+unchanged, and so is any absolute value when the Session has no path mapping rules (before any filtering by source
+format). Otherwise the stored value must map forward, with the producing Session's rules, back to the reported path
+(compared after lexical normalization, which removes `.` components and the empty components of repeated or trailing
+separators, keeps a root such as `/`, `C:\`, or a UNC share whole, and keeps `..` components, not collapsed, as [path
+mapping](How-Jobs-Are-Run#path-mapping) does, under the rules of the worker host's path format: Windows paths
+case-insensitively the way Windows compares file names, with `\` or `/` separators, POSIX paths case-sensitively); if
+the runtime finds no such form, the value is invalid. A runtime may find the stored form however it likes, and one with
+more knowledge of the farm's storage may do better than the rules alone, but a runtime that has only the rules should
+use this reference inverse. It normalizes the path and each rule's `destination_path` lexically in the same way,
+compares them under the rules of the worker host's path format, and matches each rule's `destination_path` against the
+path on a component boundary. Each matching rule gives a candidate: the components of the path after `destination_path`,
+appended unchanged and joined with the separator of the rule's `source_path_format` (`/` for `URI`), then joined to
+`source_path` with one such separator unless `source_path` already ends with one; if no components remain, the candidate
+is `source_path`. The candidates are tried longest `destination_path` first and then in the order the rules are listed,
+and the first that maps forward back to the reported path is stored; if none does, the value is invalid. A runtime that
+knows the submission path format should use only rules whose `source_path_format` is that format or `URI`.
+
+The values are committed when the Task succeeds, and are retained by the render management system for the life of the
+Job. The render management system should make each Task's committed values visible to users, for example beside the
+Task's parameters, using *unit* and *description*. They may be forwarded as soon as they are reported, and displayed before then if marked as not yet committed, but
+only committed values are visible to consumers through `Steps.*`. They are not redacted and must not be used to pass
+secrets.
+
+### 3.8. `<StepLoop>` `@extension CONTROL_FLOW`
+
+A loop: an element of the Job Template's *steps* whose *body*, a list of Steps, runs once per *iteration*, one
+iteration after another, until a condition says to stop. State passes from one iteration to the next through typed
+*loop variables*. Introduced in [RFC 0013](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0013-step-loops.md) (draft).
+
+A `<StepLoop>` is the object:
+
+```yaml
+name: <StepName>
+description: <Description> # @optional
+enableIf: <Expression> # @optional @expr bool
+dependencies: [ <StepDependency>, ... ] # @optional
+loop: <LoopDefinition>
+outputVariables: [ <LoopOutputVariableDefinition>, ... ] # @optional
+```
+
+Where:
+
+1. *name* — The loop's name. It must differ from the names of all other Steps of the Job Template, including the
+   Steps in every loop's body. See: [&lt;StepName&gt;](#31-stepname).
+2. *description* — As on [&lt;StepTemplate&gt;](#3-steptemplate).
+3. *enableIf* — Whether the loop runs. The same field as a `<StepTemplate>`'s *enableIf*, an [expression
+   field](#76-expression-fields) of type `bool`, with the same meaning and constraints; in it, `Step.Name` is the loop's
+   `name`. If it is `false`, the loop is skipped: no iteration runs, none of its other fields is evaluated, and its
+   `Steps.<name>.*` values are `null`.
+4. *dependencies* — The elements of the Job Template's *steps* that the loop depends on. Its first iteration starts
+   only when every one is satisfied, and these are the Steps whose `Steps.*` values the loop's expressions and the
+   Steps of its body may read. See: [&lt;StepDependency&gt;](#32-stepdependency).
+5. *loop* — See: [&lt;LoopDefinition&gt;](#381-loopdefinition).
+6. *outputVariables* — The loop's outputs, read by the Steps that depend on the loop and by Job outputs as
+   `Steps.<name>.Output.<VarName>`. See: [&lt;LoopOutputVariableDefinition&gt;](#383-loopoutputvariabledefinition).
+    * Minimum number of elements: If provided, then this list must contain at least one element.
+    * Maximum number of elements: 32.
+    * No two elements in this list may have the same value for the `name` property.
+
+A `<StepLoop>` has no other properties. It has no Tasks of its own. Its *dependencies* may not have an *environment*
+entry, since a loop has no Sessions; the Steps of its body may. The rules of this section on *dependencies* concern the
+entries that name a Step. Elsewhere in this specification, where a Step is named as a dependency, has a state, or is
+skipped, a loop is a Step.
+
+#### 3.8.1. `<LoopDefinition>`
+
+```yaml
+variables: [ <LoopVariableDefinition>, ... ] # @optional
+while: <Expression> # @optional @expr bool
+until: <Expression> # @optional @expr bool
+maxIterations: <int> | <FormatString> # @fmtstring
+steps: [ <StepTemplate>, ... ]
+```
+
+Where:
+
+1. *variables* — The loop variables. See: [&lt;LoopVariableDefinition&gt;](#382-loopvariabledefinition).
+    * Minimum number of elements: If provided, then this list must contain at least one element.
+    * Maximum number of elements: 32.
+    * No two elements in this list may have the same value for the `name` property.
+2. *while* — Checked before each iteration, including the first: the iteration runs only if it is `true`. If it is
+   `false` before the first iteration, the loop runs zero iterations and, once its dependencies are satisfied, succeeds
+   if every `APPEND` output's `minLength` holds for `[]`. An [expression field](#76-expression-fields) of type `bool`,
+   written without `{{ }}`, as in `while: "Loop.Iteration < Param.Passes"`; a `null` result is an error. It may
+   reference `Param.*` (except `PATH` and `LIST[PATH]` parameters), `RawParam.*`, `Job.Name`, `Job.EnvNames`, `Loop.*`
+   and `RawLoop.*`, and the `Steps.*` values of the loop's *dependencies*, but not the Steps of the loop's body,
+   `Step.Name`, `Task.*`, `Session.*`, or names bound by `let`; it reads a loop variable whose type is or contains
+   `path` only through `RawLoop.*`.
+3. *until* — Checked after each iteration: if it is `true`, it ends the loop, which succeeds if every `APPEND`
+   output's `minLength` holds. A loop with *until* runs at least once. An [expression field](#76-expression-fields) of
+   type `bool`, as *while* is. It may reference everything *while* may, and the `Steps.*` values of every Step of the
+   loop's body, for the iteration that just finished.
+4. *maxIterations* — The most iterations the loop may run, an integer from 1 to 1,000. A format string here may
+   reference only `Param.*` (except `PATH` and `LIST[PATH]` parameters), `RawParam.*`, `Job.Name`, and `Job.EnvNames`. A
+   loop that would start another iteration after running *maxIterations* iterations fails.
+5. *steps* — The loop's body: one or more `<StepTemplate>`s (see [&lt;StepTemplate&gt;](#3-steptemplate)). A
+   `<StepLoop>` may not appear here: loops do not nest. The *dependencies* of a Step of the body name only Steps of the
+   same body, and must not form a cycle.
+
+Exactly one of *while* and *until* must be provided.
+
+#### 3.8.2. `<LoopVariableDefinition>`
+
+```yaml
+name: <Identifier>
+type: <OutputVariableType>
+initial: <FormatString> # @fmtstring
+next: <FormatString> # @fmtstring
+description: <Description> # @optional
+# @optional constraint properties, as on <OutputVariableDefinition>.
+```
+
+Where:
+
+1. *name* — The name by which the variable is read, as `Loop.<name>` and `RawLoop.<name>`. It may not be
+   `Iteration`. See: [&lt;Identifier&gt;](#71-identifier).
+2. *type* — The variable's type. See: [&lt;OutputVariableDefinition&gt;](#37-outputvariabledefinition-extension-control_flow):
+   the same types, expression types, and constraint properties. `LIST[LIST[INT]]` is allowed.
+3. *initial* — The value for the first iteration. Its target type is the expression type of *type*, and a `null` result
+   is an error. It may reference `Param.*` (except `PATH` and `LIST[PATH]` parameters), `RawParam.*`, `Job.Name`,
+   `Job.EnvNames`, and the `Steps.*` values of the loop's *dependencies*. It may not reference `Loop.*` or `RawLoop.*`.
+4. *next* — The value for the next iteration, evaluated at each iteration boundary at which *until*, if present, did
+   not end the loop, before *while* and the *maxIterations* bound; so a loop with *while* evaluates it at its final
+   boundary too. Its target type and `null` rule are those of *initial*. It may reference everything *until* may.
+   Every *next* reads the values of the iteration that just finished, not another variable's new value.
+5. *description* — For display only.
+6. Constraint properties — Checked against every value the variable takes. A violation fails the loop.
+
+A loop variable's value is converted to *type* as a Job output's *value* is (see
+[2.17](#217-joboutputdefinition-extension-control_flow)), except that the type is not made optional, so a `null`
+result is an error.
+
+A `PATH` or `LIST[PATH]` variable's value is in the submission path context, because its expressions read `PATH`
+values through `RawParam.*`, `Steps.<StepName>.RawOutput.*`, `Steps.<StepName>.TaskRawParam.*`, and `RawLoop.*`.
+
+#### 3.8.3. `<LoopOutputVariableDefinition>`
+
+```yaml
+name: <Identifier>
+type: <OutputVariableType>
+collect: <LoopOutputCollectMode>
+value: <FormatString> # @fmtstring
+description: <Description> # @optional
+unit: <OutputVariableUnit> # @optional
+# @optional constraint properties, as on <OutputVariableDefinition>.
+```
+
+```bnf
+<LoopOutputCollectMode> ::= "LAST" | "APPEND"
+```
+
+Where:
+
+1. *name* — The name by which the output is read, as `Steps.<LoopName>.Output.<name>`.
+2. *type* — As on [&lt;OutputVariableDefinition&gt;](#37-outputvariabledefinition-extension-control_flow).
+   `LIST[LIST[INT]]` is allowed.
+3. *collect* — Required. `LAST`: the output is the value of the last iteration. `APPEND`: the *type* must be a
+   `LIST[...]` type, each iteration supplies one element, and the output is the list of them in iteration order.
+4. *value* — The iteration's value, evaluated after each iteration. Its target type is the expression type of *type*,
+   or under `APPEND` of its element type, and a `null` result is an error. It may reference everything *until* may.
+5. *description*, *unit* — For display only, as on `<OutputVariableDefinition>`.
+6. Constraint properties — Under `LAST`, checked against each iteration's value; under `APPEND`, `item` constraints
+   and `maxLength` as each element is added, and `minLength` when *until* or *while* ends the loop, before it
+   succeeds, including after zero iterations, but not when the loop is skipped. A violation fails the loop.
+
+The type of `Steps.<LoopName>.Output.<name>`, where `T` is the expression type of *type*:
+
+| Loop | `collect: LAST` | `collect: APPEND` |
+|---|---|---|
+| has *until*, no *enableIf* | `T` | `T` |
+| has *while*, no *enableIf* | `T?`, `null` after zero iterations | `T`, `[]` after zero iterations |
+| has *enableIf* | `T?`, also `null` when skipped | `T?`, `null` when skipped |
+
+`Steps.<LoopName>.TaskParam.*` and `Steps.<LoopName>.TaskRawParam.*` are not available: a loop has no Task
+parameters.
+
+A loop's outputs are committed, and its `Steps.<LoopName>.Output.*` and `RawOutput.*` values become concrete, when the
+loop succeeds or is skipped. A loop that fails commits no outputs. The render management system should show each
+iteration's values as they are evaluated, and may show a running loop's outputs so far if it marks them as not yet
+committed. Loop outputs and loop variables are stored and displayed, so they are not redacted and must not be used to
+pass secrets.
+
+#### 3.8.4. Scopes in and around a loop
+
+* A Step of a loop's body may reference, in the fields where `Steps.*` is available (not *combination*), `Loop.*` and
+  `RawLoop.*` (see [Value References](#731-value-references)), with a `Loop.*` value whose type is or contains `path`
+  only in format strings annotated `@fmtstring[host]` (`RawLoop.*` elsewhere), the `Steps.*` values of the Steps of the same body that it lists in its
+  own *dependencies*, which are those Steps in the same iteration, and the `Steps.*` values of the Steps that the loop
+  lists in its *dependencies*. It may not reference any other Step, including the Steps of the body in an earlier
+  iteration.
+* No element of the Job Template's *steps*, and no Job output, may reference a Step of a loop's body. They reference
+  the loop's outputs instead.
+* `Loop.*` and `RawLoop.*` are available only in the Steps of the loop's body and in the loop's *while*, *until*,
+  *next*, and output *value*s.
+* With a future task-task dependencies extension (`TASK_DEPENDENCIES`), a loop's own *dependencies* must be whole-Step
+  dependencies, an element of *steps* may not have a subspace dependency on a loop, which has no Tasks, and a Step of
+  a loop's body may have subspace dependencies only on Steps of the same body, selecting Tasks of their instances in
+  the same iteration, with subspace ranges that may reference `Loop.*` and `RawLoop.*`.
+
+#### 3.8.5. Running a loop
+
+The loop's *enableIf* is decided first, as a Step's is. Then, in this order, its *maxIterations*, each variable's
+*initial* in declaration order, and, with *while*, the first *while* are evaluated, as materialization expressions of
+the loop in two groups, each evaluated as soon as its inputs are concrete: *maxIterations*, whose inputs are concrete at
+Job creation, so that it is evaluated as soon as the *enableIf* is `true`; then the *initial*s and the first *while*,
+each *initial* value converted and checked against its variable's type and constraints. When the loop's dependencies are
+satisfied it runs its iterations in order, starting with iteration 0. Each iteration creates a new instance of every
+Step of the body, with its own Tasks, states, and output values, and the body's Steps run as the Steps of a Job do, in
+the order of their *dependencies*. `Loop.*` values are fixed for the whole iteration. The next iteration starts only
+when every Step of the current one has completed successfully or been skipped. After each iteration, in this order:
+every loop output's *value* is evaluated; *until*, if present, is checked, and if it is `true` the loop ends; every
+variable's *next* is evaluated; *while*, if present, is checked with the new values, and if it is `false` the loop ends;
+and if the loop has run *maxIterations* iterations, it fails, with a message that names *maxIterations* and its value.
+An error in any of these steps fails the loop at once, with a message that names the field, the expression, the
+iteration, and the problem, and no later step is evaluated. A loop whose first *while* is `false` ends with zero
+iterations once its dependencies are satisfied. When a loop ends, each `APPEND` output's `minLength` is checked, and
+then the loop succeeds; this check is not a materialization expression and is never part of Job creation. It is made
+only when the loop would succeed, even where everything it depends on is known at template validation or Job creation,
+in place of the first sentence under the [7.4](#74-template-processing-stages) table. Template validation reports an
+error that it can compute in a loop's own expressions whatever the loop's *enableIf*, *while*, and *until*, as it does
+for a Step (see [3](#3-steptemplate)), where the inputs that would otherwise avoid the error also include those that end
+the loop before the expression is evaluated.
+
+The limits of a loop are:
+
+1. *maxIterations* is at most 1,000, and an implementation must support every value from 1 to 1,000.
+2. An implementation's maximum number of Tasks per Step (see [3.4](#34-stepparameterspacedefinition)) applies to each
+   instance of a Step of the body. An implementation may also impose a maximum on the total number of Tasks of all
+   instances of a loop, or on the number of Step instances a loop creates. An instance whose parameter space would take
+   the loop over such a limit fails when its *parameterSpace* is evaluated, and an iteration that would take it over
+   the instance limit fails the loop when it would start; the message names the limit. The maximum total number of
+   Tasks per Job counts the Tasks of every Step instance of every iteration, and an instance that would take the Job
+   over it fails in the same way. A loop has no Tasks of its own, so it adds nothing to a Task count.
+3. A loop and each Step of its body count once each as a Step of the Job Template, as an element of *steps* does,
+   wherever this specification or an implementation counts the Steps of a Job Template. Step instances are not Steps
+   of the template, and the number of iterations does not change the count.
+4. An implementation must accept loop variable and loop output values totaling at least 1 MiB (1,048,576 bytes) per
+   loop at any moment, and may accept more. The size counted is that of the values the loop currently holds, each as
+   its [JSON serialization](#217-joboutputdefinition-extension-control_flow): the current value of each loop variable
+   (a value that *next* replaces stops counting), the current value of each `LAST` output (nothing before its first
+   iteration's value), and each element of each `APPEND` output, counted on its own, so the brackets and separators of
+   the list do not count. The total is checked after the *initial* values are evaluated (where exceeding it fails Job
+   creation if they are evaluated then), and after each iteration once the outputs and once the *next* values are
+   evaluated.
+
+A failed Step instance in the iteration in progress, or an error in any of the loop's expressions, fails the loop at
+once, and no further iteration starts. Other Step instances of the same iteration that do not depend on the failed
+one may still run, as independent Steps of a Job may after a Step fails. Only a failure of the Tasks of a Step instance
+of the iteration in progress can be recovered, as any failed Step can: a loop whose failure is recoverable is `FAILED`
+until every failed body Step instance of the iteration in progress has succeeded after a retry or requeue of its Tasks;
+it then returns to `RUNNING`, and the iteration continues to its boundary. Until then the Steps that depend on it are
+blocked, and a Job output that reads it is not evaluated. Every other failure of a loop is final: an error in a
+materialization expression of a Step instance or of the loop (its *enableIf*, *maxIterations*, an *initial*, or the
+first *while*), exceeding a limit of the list above, including an instance whose Tasks would take the loop or the Job
+over a Task limit, an error in *while*, *until*, *next*, or an output *value*, a violated constraint, including
+`minLength` when the loop ends, and reaching *maxIterations*. Once any final failure occurs, the loop cannot return to
+`RUNNING`, even if a failed Task of the iteration in progress is later retried or requeued and succeeds.
+
+Any `Steps.*` output that a loop's *while*, *until*, *next*, *initial*, or output *value* references counts as consumed
+(see [How Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding)) once that expression has been evaluated,
+so a re-run of a Task of a completed iteration that succeeds with a different value for it is reported as a failed
+attempt under the consumed-output rule, and the Task keeps its earlier values. Loop variables and
+loop outputs are never evaluated again, and an iteration is never run again. A re-run of a body Task that has already
+succeeded leaves the Task and its Step instance `SUCCEEDED`
+(see [How Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding)),
+so it never fails the loop or changes its state, variables, or outputs, and the iteration boundary does not wait for
+it. Only a failed attempt of a Task that has not yet succeeded counts as a failure of a Step instance. The loop's
+outputs are available to the Steps that depend on it when it succeeds.
+
+When each Step instance's Environment selection is made is in `CONTROL_FLOW` rule 3 of [4](#4-environment).
+
+A Step instance is a Step for Sessions: a Session that runs Tasks of two instances, of the same Step of the body in two
+iterations or of two Steps of the body, exits the first instance's Step Environments and enters the second's. A Session
+may run instances of different iterations, keeping its Job Environments entered, but need not. The instances of one Step
+of the body enter the same Job Environments and attached Environments with the same parameter values in every iteration,
+since their Environment selection reads no `Loop.*` or `Steps.*` value (see [4](#4-environment)) and their `Step.Name`
+is the Step's `name` in every iteration ([7.3.1](#731-value-references)), and their Step Environments may differ.
+
+The render management system should show each iteration with its index, the loop variable values it ran with, its
+Step instances with their states and Tasks, and the loop outputs evaluated at its boundary, and for the loop as a whole
+the iteration in progress, the number of iterations completed, and *maxIterations*. A loop's Task count is not known
+until the loop ends; it is reported as not yet known, with the Tasks of the iterations so far. See
+[How Jobs Are Run](How-Jobs-Are-Run#step-loops).
 
 ## 4. `<Environment>`
 
@@ -2244,6 +2998,199 @@ taken to be entered by the first bullet counts as known to be entered only when 
 so §7.6 rule 6 says the error should be reported before the Job is created. Constraint 7 does not use these bullets
 ([&lt;StepDependency&gt;](#32-stepdependency) constraint 7).
 
+The `ENV_PARAMS` extension decides an Environment's and an *environment* entry's *enableIf*, an Environment's
+*hostRequirements*, and a Step's effective values for each Step when the Job is created, and reports the `ALWAYS` errors
+then or, where item 4 says, at template validation (items 4 to 6 above, [&lt;StepDependency&gt;](#32-stepdependency)
+*enableIf* and the checks of its constraints, [3.2.2](#322-effective-environment-parameter-values),
+[7.3.2](#732-env_params-scope-summary), [4.5](#45-environmentparameterdefinition-extension-env_params) items 1 to 3,
+and [7.4.1](#741-job-creation-with-env_params)). A Job Template that lists `CONTROL_FLOW` also lists `ENV_PARAMS`
+([§1.1](#11-job-template) item 3), so the `ENV_PARAMS` rules apply to every submission of it, and a rule that
+`ENV_PARAMS` adds for a document's content still applies only to a document that lists it: the Environment of an
+attached Environment Template that does not list it is an Environment without `ENV_PARAMS` active, and behaves as
+*activation* (item 4 above) says for one. In a Job Template that lists `CONTROL_FLOW`, the following `CONTROL_FLOW`
+rules extend these rules, chiefly by changing when that work is done, and the `ENV_PARAMS` rules hold except where they
+say otherwise:
+
+1. The *enableIf* of a Step Environment may also reference the `Steps.*` values of the enclosing Step's direct
+   dependencies, directly or through the Step's *let* bindings. In a Step of a loop's body, it may also reference
+   `Loop.*`, `RawLoop.*`, and the `Steps.*` values that [3.8.4](#384-scopes-in-and-around-a-loop) allows. It is
+   evaluated with the last of the Step's materialization groups, which holds its *stepEnvironments* and *script* fields
+   (see [&lt;StepTemplate&gt;](#3-steptemplate)), before the Environment's format strings that are resolved before its
+   Sessions run, which with the `FEATURE_BUNDLE_1` extension are its Actions' *timeout* and *cancelation*. If it is
+   `false`, they are not evaluated. That is its evaluation for the Step. Where rule 3 says, it is also evaluated once
+   for the Job when the Job is created, whatever the Step's *enableIf*, and for a Step of a loop's body the loop's
+   *enableIf* and *while*; that evaluation is not part of any of the Step's
+   materialization groups and decides nothing for the Step. That holds only for a Step Environment: the fields of a Job
+   Environment or an attached Environment that are resolved when the Job is created are resolved and checked whether or
+   not it is disabled for any Step (see [3.2.2](#322-effective-environment-parameter-values)). Template validation still
+   reports an error in a Step Environment's format strings that it can compute, whatever the Step Environment's
+   *enableIf*, the Step's, and for a Step of a loop's body the loop's *enableIf* and *while* (see [3](#3-steptemplate)).
+   The Step's *let* bindings are still evaluated, so a binding that only a disabled Step Environment needs must allow
+   for the missing value. A failure, including a `null` result, fails the Step, or Job creation for a group evaluated
+   then. The *enableIf* of a Job Environment or an attached Environment, every Environment's *hostRequirements*, and
+   Environment parameter `default`s may not reference `Steps.*`, `Loop.*`, or `RawLoop.*`.
+2. An *environment* entry's *parameters* values and *enableIf* may not reference `Steps.*`, `Loop.*`, or `RawLoop.*`,
+   directly or through a *let* binding that does.
+3. What `ENV_PARAMS` does for one Step when the Job is created is the Step's *Environment selection*: evaluating its
+   entries' *enableIf*; checking [&lt;StepDependency&gt;](#32-stepdependency) constraint 5 for its enabled entries,
+   rejecting an enabled entry with `required: true` that resolves to no Environment (one whose Environment is disabled
+   or superseded for the Step is not an error), and rejecting an enabled entry whose name resolves to two or more
+   attached Environments; fixing which of the Job's Environments and attached Environments apply to the Step, where a
+   disabled entry whose name resolves to several applies to each ([3.2.1](#321-resolving-external-environments) item 3),
+   and rejecting a disabled entry for an Environment whose *activation* is `ALWAYS` as written in its document (a
+   disabled entry has no effect on an Environment without `ENV_PARAMS` active); resolving the Step's parameter values
+   for them, and checking constraint 7 for every one of them before any of their *enableIf* is evaluated; evaluating
+   their *enableIf* in the Job's Environment order and applying `exclusiveGroup`, which decides which of them its
+   Sessions enter; rejecting a `false` *enableIf* of an `ALWAYS` Environment; for the Environments not disabled for the
+   Step, checking the Step's effective values (see [&lt;StepDependency&gt;](#32-stepdependency) constraint 6), including
+   a non-literal `default` that the Step takes; resolving those Environments' *hostRequirements* with the Step's values,
+   discarding requirements that resolve to nothing, rejecting an *anyOf* or *allOf* that resolves to no values, and
+   checking each Environment's requirements as one source; and combining the Environments' requirements with each other
+   and checking the combination. The *enableIf* of its Step Environments (`CONTROL_FLOW` rule 1), the Step's own host
+   requirements (`CONTROL_FLOW` rule 4), and the other checks over its whole set of Environments (`CONTROL_FLOW` rule 5)
+   are not part of it. It is made once the Step's own *enableIf* is `true`, before any other materialization group of
+   the Step is evaluated: when the Job is created for a Step outside a loop's body whose *enableIf* is absent or decided
+   `true` then, when its *enableIf* is decided `true` for any other such Step, and within its iteration for each
+   instance of a Step of a loop's body, once the instance's *enableIf* is `true` or at once if it has none (see
+   [3.8.5](#385-running-a-loop)). When a Step's Environment selection has several errors, which of them an
+   implementation reports, and in what order, is not specified, as for a submission (see
+   [7.4.1](#741-job-creation-with-env_params)).
+
+   The work that does not depend on which Steps enter an Environment stays at Job creation, whatever any Step's
+   *enableIf*, and comes before any Step's Environment selection: attaching the Environment Templates and making
+   `Job.EnvNames` concrete, before any Step's *enableIf* is evaluated, resolving every *environment* entry that names no
+   Job Environment against them, rejecting an `ALWAYS` Environment whose *enableIf* is known to be `false` with the
+   values of template validation, which template validation already reports where it is given that Environment, and
+   rejecting an attached `ALWAYS` or `BY_DEFAULT` Environment with the name of a Job Environment and a parameter without
+   a `default`. The evaluation of an Environment's *enableIf*, and the resolution of its *hostRequirements*, once for
+   the Job (items 5 and 6 of this section's field list, and the ends of [§7.4.1](#741-job-creation-with-env_params)
+   steps 6 and 8) also stays at Job creation, after the Environment selections and groups that Job creation makes. It is
+   made for each Job Environment and attached Environment whose *enableIf*, or whose *hostRequirements*, no Step's
+   Environment selection made then evaluates or resolves, and for each Step Environment whose Step's group of
+   *stepEnvironments* and *script* fields is not evaluated then, which includes every Step Environment of a Step of a
+   loop's body. It is made with the values that item 6 of this section's field list gives, and with `Steps.*`, `Loop.*`,
+   and `RawLoop.*` as `unresolved[T]` of their types too. A Step whose Environment selection, or whose group of
+   *stepEnvironments* and *script* fields, comes later still evaluates them with its own values. A skipped Step has no
+   Environment selection, so no Environment is entered, no entry or Environment *enableIf* is evaluated for it (the
+   sentences before say which Environments get the evaluation once for the Job instead), and none
+   of the checks of Environment selection or of `CONTROL_FLOW` rule 5 is made for it, except that an `ALWAYS`
+   Environment whose *enableIf* is known to be `false` before the Job is created is an error then or when the Job is
+   created, as just described, and the attached Environment just described is rejected, whatever any Step's *enableIf*.
+
+   Every check that `ENV_PARAMS` makes before the Job is created is made whatever any Step's *enableIf*, and whatever a
+   loop's *enableIf* and *while*, including an `ALWAYS` Environment whose *enableIf* is known to be `false`, and the
+   checks of an entry's form ([&lt;StepDependency&gt;](#32-stepdependency) constraints 1 to 4, 8, and 9, and that each
+   value is one of the forms of an `<EnvironmentParameterValue>`), every schema check, and every parse, type, and scope
+   check of an expression that the Expression Language makes at template validation (of a value that Job creation may
+   not evaluate, only those that [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) lists), except a check whose
+   outcome depends on whether a Step runs or on which Environments its Sessions enter: the keys and values of an entry
+   (constraints 5 and 6, where constraint 6 includes a value's type, such as the rule that a value for a list-typed
+   parameter is a list literal or a single `{{ }}` expression, and a value, or a non-literal `default` that the Step
+   takes, that fails to resolve or convert), constraint 7, a disabled entry that names an Environment whose *activation*
+   is `ALWAYS` as written, an enabled `required: true` entry that resolves to no Environment, an enabled entry whose
+   name resolves to two or more attached Environments, each Environment's *hostRequirements* resolved for the Step, a
+   conflict in a Step's combined host requirements, its own together with those of the Environments its Sessions would
+   enter (see [3.3.3](#333-combined-host-requirements)), but not an *anyOf* or *allOf* of the Step's own that resolves
+   to no values (see [3](#3-steptemplate)), and the checks over a Step's whole set of Environments, wherever
+   `ENV_PARAMS` makes them before the Job is created, including for an external entry when a validator is given the
+   Environment Templates. An error in an entry's or an Environment's *enableIf* itself, such as a type error or an
+   evaluation error that holds whatever values it reads, is not excepted, nor is an error in an Environment's fields
+   that `ENV_PARAMS` checks whether or not any Step enters it, such as a literal `default`, nor an error that holds
+   whatever the Environment's values in a field that Job creation evaluates for a Step or once for the Job whatever any
+   Step's *enableIf*, which are its *enableIf* and *hostRequirements*
+   ([§7.4.2](#742-env_params-values-that-may-not-be-evaluated)). An Environment's *hostRequirements* and non-literal
+   `default`s, like an entry's values, are resolved per Step, so an error that depends on the Step's values, such as an
+   `Env.Param.*` value of the Step's that does not convert, is excepted above; an error in an Environment's form or
+   literal text (text outside `{{ }}`), such as a list `default` that is not a single `{{ }}` expression
+   ([4.5](#45-environmentparameterdefinition-extension-env_params) item 1), a literal capability name, amount, or
+   attribute value that its field rejects, or two literal requirements with the same name ([3.3](#33-hostrequirements)
+   constraints 3 and 4), is not. The attached Environment named like a Job Environment of the paragraph before is not
+   excepted: a validator given the Environment Templates rejects it whatever any Step's *enableIf*. Such a check is made
+   then only for a Step known to be enabled, in place of [7.6](#76-expression-fields) rule 6 for these checks: before
+   the Job is created they are not reported for a Step that is not known to be enabled, even where its *enableIf* is
+   `true` for every input, such as `"Param.F or not Param.F"`. For a Step known to be enabled, rule 6 is read with the
+   Step's Environment selection failing, at Job creation or later, in place of Job creation failing. A Step is known to
+   be enabled when its *enableIf* is absent or known to be `true` as [7.6](#76-expression-fields) rule 5 says, with
+   `Steps.*`, `Loop.*`, and `RawLoop.*` values not yet known, so with a BOOL Job Parameter `F`, `"true"` and `"Param.F
+   or true"` are known to be `true`; and for a Step of a loop's body, the loop's *enableIf* is too, and the loop has no
+   *while* or one known to be `true`. Otherwise it is made in the Step's Environment selection, except a check of
+   `CONTROL_FLOW` rule 5, made as that rule says, and a conflict between the Step's own host requirements and its
+   Environments', found as `CONTROL_FLOW` rule 4 says; or never if the Step is skipped. Being known to be enabled
+   decides only which checks are made before the Job is created: a Step's *enableIf* is still evaluated only once every
+   value it reads is concrete, so its Environment selection may come later. From the Job's creation on, the checks of
+   Environment selection are made when it is made, even where one would already hold, or everything it depends on would
+   be known, at an earlier stage, except the work that stays at Job creation. This is in place of the first sentence
+   under the [7.4](#74-template-processing-stages) table, which applies to them only before the Job is created, and then
+   only for a Step known to be enabled. It also replaces when the errors of *activation* `ALWAYS` (item 4 of this
+   section's field list) are reported: at template validation where this rule makes them before the Job is created; when
+   the Job is created for an `ALWAYS` Environment whose *enableIf* is known to be `false` with the values of template
+   validation, whatever any Step's *enableIf*, as the second paragraph of this rule says; and otherwise in the Step's
+   Environment selection, where an error fails that Step, or Job creation if it is made then. No other `ALWAYS` error is
+   reported for a skipped Step. Apart from the schema checks and the checks of form and literal text that this rule
+   makes whatever any *enableIf*, such as a literal *allOf* of [3.3.2.1](#3321-attributecapabilityname), and the limits
+   of `CONTROL_FLOW` rules 1 and 2 on what a value may reference, directly or through a *let* binding, which are made
+   whatever any *enableIf* too, a *value that Job creation may not evaluate* is checked before the Job is created only
+   for the errors that [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) lists, as that section says for a
+   value that may not be evaluated, where a symbol that the field's scope does not provide is undefined for it. It is
+   evaluated with the target type that §7.4.2 gives a value of the `ENV_PARAMS` extension. Such a value is one that
+   §7.4.2 lists or one of these, which with `CONTROL_FLOW` are values that may not be evaluated too, in place of
+   §7.4.2's sentence that every other value is certainly evaluated: an entry's value in a Step not known to be enabled,
+   whatever the *activation* of the Environment it names; a non-literal `default` that a Step not known to be enabled
+   may take and no Step known to be enabled is known to take, where a Step may take the `default` when its Sessions may
+   enter the Environment, defined below, and no entry of the Step for the Environment both gives the parameter a value
+   and has an *enableIf* that is absent or known to be `true`, and is known to take the `default` when the Step is known
+   to enter the Environment, as the bullets of this section on what is known before the Job is created and the paragraph
+   after them say, and none of its entries for the Environment gives the parameter a value. A Step's Sessions may enter
+   an Environment unless those bullets and that paragraph say they are known not to enter it, except that they never
+   enter an `ON_REQUEST` Environment that none of the Step's entries names, where an entry names each Environment its
+   name resolves to ([3.2.1](#321-resolving-external-environments)), so that no entry names an attached Environment that
+   has a Job Environment's name (§3.2.1 item 4). In deciding whether a Step may take or is known to take a `default`, or
+   may enter or is known to enter an Environment, the Step's own *enableIf*, and for a body Step its loop's *enableIf*
+   and *while*, do not count. Wherever those bullets are used, and in the exception just given for an `ON_REQUEST`
+   Environment that none of the Step's entries names, an entry whose *enableIf* is absent or known to be `true` and
+   whose name resolves to two or more attached Environments is read, for each of them, as if the Step had no entry for
+   it, whatever their *exclusiveGroup*: it names and requests none of them, and a `BY_DEFAULT` one is known to be
+   entered, or not, as it would be without the entry. The Step's Environment selection, if it is made, rejects such an
+   entry ([3.2.1](#321-resolving-external-environments) item 3). A `default` that §7.4.2 says a Step certainly uses for
+   the Environment's own *enableIf* is not one of these when that Step is known to be enabled, since the Step's
+   Environment selection evaluates it whatever any *enableIf* gives. A Step known to be enabled whose Sessions are known
+   to enter an `ALWAYS` Environment but for its *enableIf* is also known to enter it here, and to take its `default`
+   where none of the Step's entries for it gives the parameter a value, whatever that *enableIf*, since an `ALWAYS`
+   Environment cannot be disabled ([3.2.2](#322-effective-environment-parameter-values) item 6): the Step's values for
+   the Environment are resolved before its *enableIf* is evaluated ([§7.4.1](#741-job-creation-with-env_params) steps 5
+   and 6), and a `false` result is an error in the Step's Environment selection. This decides only whether a `default`
+   is one of the values added here: one that [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) counts as a
+   value that may not be evaluated (case 4) still is one. Every other entry value and non-literal `default`, and every
+   Environment's *hostRequirements*, is checked before the Job is created as `ENV_PARAMS` checks it, with the checks it
+   makes for each Step made, as above, only for a Step known to be enabled, so a template in which every Step is known
+   to be enabled is checked as it is without `CONTROL_FLOW`. `ENV_PARAMS` itself checks a non-literal `default`'s
+   resolved value only for the Steps that take it ([4.5](#45-environmentparameterdefinition-extension-env_params) item
+   2). An Environment's *hostRequirements* are never a value that Job creation may not evaluate, since Job creation
+   resolves them whatever any Step's *enableIf*, so `min: '{{[1]}}'` in the *hostRequirements* of an `ON_REQUEST` Job
+   Environment that only a Step with `enableIf: Param.Run` requests is reported before the Job is created, as it is when
+   no Step requests it, while an error that depends on a Step's values is made, as above, only for a Step known to be
+   enabled.
+4. A Step's combined host requirements are completed when its *hostRequirements* are evaluated: its own requirements
+   that resolve to nothing are discarded, an *anyOf* or *allOf* of its own that resolves to no values is rejected, and
+   so is an *allOf* of its own for a single-valued capability that resolves to more than one value
+   ([3.3.2.1](#3321-attributecapabilityname)), the rest are combined with the Environments' combined requirements, and
+   the result is checked. Its host requirements are known then.
+5. A check over the whole set of Environments a Step's Sessions enter, other than the value checks, such as the
+   `WRAP_ACTIONS` single-layer rule ([&lt;EnvironmentActions&gt;](#43-environmentactions)), must be made, from Job
+   creation on, no later than the group that decides it is evaluated, and should be made as soon as its outcome no
+   longer depends on an *enableIf* whose value is not yet known, the Step's own included, but not before the Step's
+   Environment selection is made. The group that decides it is the first whose evaluation determines its outcome, and at
+   the latest the Step's group of *stepEnvironments* and *script* fields (group 5). Whether an *enableIf* not yet
+   evaluated is known is decided as [7.6](#76-expression-fields) rule 5 says, with each value not yet concrete taken as
+   `unresolved`. For a Step of a loop's body, it is made for each instance in the same way, at the earliest when the
+   instance's Environment selection is made.
+
+An error in the Step's Environment selection, its combined host requirements, or a check of `CONTROL_FLOW` rule 5
+fails the Step at once, or fails Job creation if it is found then.
+
+`Job.EnvNames` may also be read by the fields that `CONTROL_FLOW` adds and that are resolved at Job creation or later: a
+Step's and a loop's *enableIf*, a loop's other expressions, and a Job output's *value*.
+
 The format string scopes available to format strings within an Environment are:
 
 1. `Param.*` and `RawParam.*` — Values of Job Parameters.
@@ -2254,12 +3201,17 @@ The format string scopes available to format strings within an Environment are:
    and *cancelation*, which are resolved when the Job is created. A Step's own script cannot reference `Env.Param.*`,
    and no Environment can reference another Environment's parameters.
 4. Names bound by `let` in the enclosing `<EnvironmentScript>`. Available with the `EXPR` extension.
-5. `WrappedAction.*` — Available within `onWrapEnvEnter`, `onWrapTaskRun`, and `onWrapEnvExit` only. Carries
+5. `Steps.*` — In a Step Environment, the `Steps.*` values of the enclosing Step's direct dependencies. Available
+   with the `CONTROL_FLOW` extension. See [Value References](#731-value-references).
+6. `Loop.*` and `RawLoop.*` — In a Step Environment of a Step of a loop's body, the loop variables and
+   `Loop.Iteration` for the iteration, and there the `Steps.*` values of item 5 are those that
+   [3.8.4](#384-scopes-in-and-around-a-loop) allows. Available with the `CONTROL_FLOW` extension.
+7. `WrappedAction.*` — Available within `onWrapEnvEnter`, `onWrapTaskRun`, and `onWrapEnvExit` only. Carries
    the wrapped `<Action>`'s fields. Available with the `WRAP_ACTIONS` extension.
    See [Wrap hook template variables](#431-wrap-hook-template-variables) for the available fields.
-6. `WrappedEnv.Name` — Available within `onWrapEnvEnter` and `onWrapEnvExit` only. The name of the inner
+8. `WrappedEnv.Name` — Available within `onWrapEnvEnter` and `onWrapEnvExit` only. The name of the inner
    environment whose action is being wrapped. Available with the `WRAP_ACTIONS` extension.
-7. `WrappedStep.Name` — Available within `onWrapTaskRun` only. The name of the step whose task is being
+9. `WrappedStep.Name` — Available within `onWrapTaskRun` only. The name of the step whose task is being
    wrapped. Available with the `WRAP_ACTIONS` extension.
 
 Templates must not reference `WrappedAction.*` outside the three wrap hooks, `WrappedEnv.*` outside
@@ -2475,6 +3427,13 @@ Job runs, and does not declare the files that the Job reads or writes.
    [&lt;JobParameterStringValue&gt;](#25-jobparameterstringvalue). This holds whether the Step supplies the value or
    it comes from the `default`, and whether the value is a literal or a resolved format string. It is one of the
    parameter's constraints (item 2), so it is not checked where the Environment is disabled for the Step.
+
+With the `CONTROL_FLOW` extension, a non-literal `default` is resolved, and a Step's effective values are checked
+against these items, in the Step's Environment selection, which may be after the Job is created and is not made for a
+skipped Step; before the Job is created, only for a Step known to be enabled (`CONTROL_FLOW` rule 3 of
+[&lt;Environment&gt;](#4-environment)). A literal `default` is still checked at template validation whatever any
+*enableIf*, and a non-literal `default` before the Job is created as `CONTROL_FLOW` rule 3 of
+[&lt;Environment&gt;](#4-environment) says.
 
 > **NOTE:** Take path values from PATH Job Parameters, through `RawParam.<name>`, so that they have the path format the
 > Job's path mapping rules expect. A literal path is portable only across submitters that use its path format. A
@@ -2807,9 +3766,16 @@ specification for the extended grammar, type system, and evaluation semantics.
 |`Session.WorkingDirectory`|The agent is expected to create a local temporary scratch directory for the duration of a Session. This builtin provides the location of that temporary directory. This is the working directory that the Worker Agent uses when running the task.|This is available within all Environment Script Actions & Embedded Files, and all Step Script Actions and Embedded Files.|
 |`Job.Name`|The resolved name of the Job. This is a `string` type. Requires the `EXPR` extension.|Available in every Format String in the Job Template, except the `name` field of the Job Template itself.|
 |`Job.EnvNames`|The `name` of each Environment of the Job, in the order a Session that entered all of them would enter them. This is a `list[string]` type. Requires the `ENV_PARAMS` extension.|See below the table.|
-|`Step.Name`|The name of the current Step. This is a `string` type. Requires the `EXPR` extension.|Available within the Step Template scope: `stepEnvironments`, `hostRequirements`, `parameterSpace`, and `script`, and with the `ENV_PARAMS` extension the *parameters* values and *enableIf* of `dependencies` entries.|
+|`Step.Name`|The name of the current Step. This is a `string` type. Requires the `EXPR` extension.|Available within the Step Template scope: `stepEnvironments`, `hostRequirements`, `parameterSpace`, and `script`, and with the `ENV_PARAMS` extension the *parameters* values and *enableIf* of `dependencies` entries; with the `CONTROL_FLOW` extension, also the Step's own *enableIf*. With the `CONTROL_FLOW` extension, in a Step of a loop's body it is that Step's `name`, the same in every iteration, and in a loop's *enableIf* it is the loop's `name`.|
 |`Session.HasPathMappingRules`|This value can be used to determine whether path mapping rules are available to the Session. Without the `EXPR` extension, it is string valued, with values "true" or "false". With the `EXPR` extension enabled, it is a `bool` type. "true"/`True` means that the path mapping JSON contains path mapping rules. "false"/`False` means that the contents of the path mapping JSON are the empty object.|This is available within all Environment Script Actions & Embedded Files, and all Step Script Actions and Embedded Files.|
 |`Session.PathMappingRulesFile`|This is a string whose value is the location of a JSON file on the worker node's local disk that contains the path mapping rule substitutions for the Session.|This is available within all Environment Script Actions & Embedded Files, and all Step Script Actions and Embedded Files.|
+|`Steps.<StepName>.Output.<VarName>`|The value of output variable `<VarName>` of Step `<StepName>`, which must declare it. If the Step has no *parameterSpace* its type is the declared type `T`; otherwise it is `list[T]`, one element per Task in parameter-space iteration order. If the Step has an *enableIf*, the type is optional (`T?` or `list[T]?`) and the value is `null` when the Step was skipped. If `<StepName>` is a loop, `<VarName>` is one of its loop outputs, and its type is given by the table in [3.8.3](#383-loopoutputvariabledefinition). A `PATH` value has the consuming Session's path mapping rules applied. `<StepName>` must be an `<Identifier>`: a Step whose name is not of that form is still valid but cannot be referenced through `Steps.`. Requires the `CONTROL_FLOW` extension.|Available in the Step Template scope (*enableIf*, *let*, *hostRequirements*, *parameterSpace* ranges and its other format strings, *stepEnvironments*, *script*) of a Step that lists `<StepName>` directly in its *dependencies* as a whole-Step dependency (with a future `TASK_DEPENDENCIES` extension, a dependency that selects a subspace of the producer's Tasks is not enough), and in the *value* of a `<JobOutputDefinition>` for any Step except a Step of a loop's body. A value whose type is or contains `path` only in format strings annotated `@fmtstring[host]`. Not available in *combination*, other job-level fields, or Environment Templates. Inside and around a loop, see [3.8.4](#384-scopes-in-and-around-a-loop): a Step of a loop's body reads its body dependencies and the loop's dependencies, a loop's *until*, *next*, and output *value*s read any Step of its body, and a Step of a loop's body is not available outside the loop.|
+|`Steps.<StepName>.RawOutput.<VarName>`|The same value as `Steps.<StepName>.Output.<VarName>` with no path mapping applied: a `PATH` value is in the submission path context. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.Output.*`, including TEMPLATE-scope fields for `PATH` values.|
+|`Steps.<StepName>.TaskParam.<ParamName>`|A `list` of the values of Task parameter `<ParamName>`, which Step `<StepName>` must have (a Step without a *parameterSpace* has none), for every Task of Step `<StepName>`, in parameter-space iteration order, aligned element-for-element with the Step's `Output` lists. The element type is the Task parameter's type (`int` for `CHUNK[INT]`). Optional, and `null` when skipped, if the Step has an *enableIf*. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.Output.*`. For a `PATH` Task parameter, only in format strings annotated `@fmtstring[host]`, with path mapping rules applied.|
+|`Steps.<StepName>.TaskRawParam.<ParamName>`|The same values as `Steps.<StepName>.TaskParam.<ParamName>` with no path mapping applied. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.RawOutput.*`.|
+|`Loop.<VarName>`|The value of loop variable `<VarName>` for the current iteration (see [3.8.2](#382-loopvariabledefinition)). Its type is the expression type of the variable's *type*. A `PATH` value has the consuming Session's path mapping rules applied. Requires the `CONTROL_FLOW` extension.|Available in a Step of the loop's body in the fields where `Steps.*` is available (*enableIf*, *let*, *hostRequirements*, *parameterSpace* ranges and its other format strings but not *combination*, *stepEnvironments*, *script*, and, with `TASK_DEPENDENCIES`, the subspace ranges of its *dependencies*), with the values of the iteration the Step instance belongs to, and in the loop's *while* (with the values of the iteration about to start) and *until*, *next*, and output *value*s (with the values of the iteration that just finished). A value whose type is or contains `path` only in format strings annotated `@fmtstring[host]`. Not available in the loop's *enableIf*, *maxIterations*, or *initial*, or anywhere outside the loop.|
+|`RawLoop.<VarName>`|The same value as `Loop.<VarName>` with no path mapping applied: a `PATH` value is in the submission path context. Requires the `CONTROL_FLOW` extension.|As for `Loop.<VarName>`, including TEMPLATE-scope fields for `PATH` values.|
+|`Loop.Iteration`|The index of the current iteration of the loop, an `int` starting at 0. Requires the `CONTROL_FLOW` extension.|As for `Loop.<VarName>`.|
 |`<name>` (let binding)|Names bound by `let` in `<StepTemplate>`, `<StepScript>`, `<SimpleAction>`, or `<EnvironmentScript>`. Names must start with a lowercase letter or underscore (see `<UserIdentifier>`). The type is determined by the expression. Available with the `EXPR` extension.|See [Let Binding Scope Summary](#362-let-binding-scope-summary) for detailed scoping rules.|
 
 `Job.EnvNames` lists the Environments attached from Environment Templates, in the order they are attached, followed by
@@ -2824,6 +3790,29 @@ creation or later. That includes an Environment's `hostRequirements` and `enable
 files of its script. It is concrete at Job creation once the attached Environments are known. It names what the Job has,
 not what a particular Step's Sessions enter, so it is the same for every Step and does not by itself affect which Steps
 may share a Session.
+
+With the `CONTROL_FLOW` extension, the `Steps.*` values become concrete as follows. Before then they are `unresolved`,
+and an expression that reads one waits (see [Template Processing Stages](#74-template-processing-stages)).
+
+* `Steps.<StepName>.Output.*` and `Steps.<StepName>.RawOutput.*` — when Step `<StepName>` is terminal and has not
+  failed: when it has succeeded, with the committed values of all of its Tasks, or when it is skipped, with the value
+  `null`. There are no partial values: a list is concrete only when every Task of the Step has succeeded, in
+  parameter-space iteration order whatever order the Tasks ran in, and only committed values are ever visible (see
+  [3.7.1](#371-reporting-output-values)). A Step with zero Tasks gives `[]`. For a loop, when the loop has succeeded,
+  with its collected outputs, or is skipped, with `null` (see [3.8.3](#383-loopoutputvariabledefinition)).
+* `Steps.<StepName>.TaskParam.*` and `Steps.<StepName>.TaskRawParam.*` — when Step `<StepName>`'s Tasks are known
+  (its *enableIf* is `true` and its *parameterSpace* has been evaluated) or it is skipped (with the value `null`),
+  which can be before the Step can run, and is at Job creation for a Step whose *enableIf* and *parameterSpace* read
+  only values concrete then.
+* A Step of a loop's body has its own values in each iteration, which become concrete by the same rules within that
+  iteration. `Loop.*` and `RawLoop.*` are concrete from the start of the iteration, and, for a loop's *while*, the
+  values of the iteration about to start are concrete once every *initial* (for iteration 0) or every *next* (for a
+  later iteration) has been evaluated.
+
+A Step's *parameter-space iteration order* is the order in which its *combination* enumerates its Tasks (or the
+default combination when it has none), flattened with the last parameter varying fastest for a product such as
+`A * B`, independent of the order in which its Tasks ran, finished, or were retried. Element `i` of every `Output` list
+and every `TaskParam` list of the same Step belongs to the same Task.
 
 #### 7.3.2. `ENV_PARAMS` Scope Summary
 
@@ -2842,6 +3831,13 @@ No other scope is available to these fields. In particular, `Task.*`, `Session.*
 Environment's parameters are not available, and an Environment's *hostRequirements* and *enableIf* in a
 *jobEnvironments* entry or an Environment Template cannot read `Step.Name` or a Step's `let` bindings.
 
+With the `CONTROL_FLOW` extension, the *enableIf* of a *stepEnvironments* entry may also reference the `Steps.*` values
+of the Step's direct dependencies, and in a Step of a loop's body `Loop.*`, `RawLoop.*`, and the `Steps.*` values that
+[3.8.4](#384-scopes-in-and-around-a-loop) allows. It is evaluated with the Step's last materialization group; the other
+fields of this table are evaluated when the Step's Environment selection is made. Either may be after the Job is created
+(see `CONTROL_FLOW` rules 1 to 3 of [&lt;Environment&gt;](#4-environment)). The other fields of this table may not
+reference `Steps.*`, `Loop.*`, or `RawLoop.*`.
+
 ### 7.4. Template Processing Stages
 
 A Job Template is processed in stages as more information becomes available. At each stage,
@@ -2849,9 +3845,13 @@ different sets of values are known, which determines which format strings can be
 
 | Stage | When | Known Values | Unknown Values | What Happens |
 |-------|------|-------------|----------------|--------------|
-| **Template validation** | `openjd check` or equivalent | Literal values, parameter type declarations, and the documents the validator is given | Every Job Parameter (`Param.*`, `RawParam.*`), `Job.Name`, `Job.EnvNames`, `Step.Name`, `Task.*`, `Session.*`, and every `Env.*` value; the value of every format string that contains a `{{ }}` expression; the documents of the submission that the validator is not given, such as the Environment Templates to be attached when it validates a Job Template; the Worker Host and its path mapping rules | Syntax validation, structural checks. With the `EXPR` extension: type checking of expressions using declared parameter types. `Job.Name` and `Step.Name` are available as `unresolved[string]`. With the `ENV_PARAMS` extension: `Env.Param.*` is type-checked against the Environment's *envParameterDefinitions* and `Job.EnvNames` is `unresolved[list[string]]`; literal Environment parameter `default`s, and literal `environment:` values for Job Environments in entries whose *enableIf* is absent or known to be `true`, for an Environment known not to be disabled for the Step ([§7.6](#76-expression-fields) rule 5, and for an Environment with an *exclusiveGroup* the bullets of [&lt;Environment&gt;](#4-environment) on what is known before the Job is created), are checked against their definitions, and PATH and LIST[PATH] Job Parameter defaults are checked as [§2.2](#22-jobpathparameterdefinition) says. A value that may not be evaluated is checked as [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) says. |
-| **Job creation** | Job submission with parameter values | Every document of the submission, `RawParam.*`, `Param.*` other than PATH and LIST[PATH], `Job.Name`, `Step.Name`, and the value of each format string not annotated `@fmtstring[host]` once it is resolved; with `ENV_PARAMS`, `Job.EnvNames` once [§7.4.1](#741-job-creation-with-env_params) step 1 determines the attached Environments, and, once [§7.4.1](#741-job-creation-with-env_params) step 5 resolves them, each Step's Environment parameter effective values (`Env.RawParam.*`, and `Env.Param.*` other than PATH and LIST[PATH]) | `Task.*`, `Session.*`, `Env.File.*`; `Param.*` and `Env.Param.*` of PATH and LIST[PATH] type; with `ENV_PARAMS`, an Environment's `Env.Param.*` and `Env.RawParam.*`, and for a Step Environment its Step's `let` bindings, where its *enableIf* or *hostRequirements* are evaluated once for the Job, and a superseded Environment's values that fail to resolve or do not convert ([§7.4.1](#741-job-creation-with-env_params) steps 6 and 8); the value of each format string annotated `@fmtstring[host]` that contains a `{{ }}` expression; the Worker Host and its path mapping rules | Parameter values are bound. Format strings not annotated `@fmtstring[host]` are resolved (e.g., `name`, `parameterSpace` ranges). PATH and `LIST[PATH]` Job Parameter defaults must be relative and are joined with the job template directory (see [§2.2](#22-jobpathparameterdefinition)); relative PATH and `LIST[PATH]` parameter values are joined with the current working directory. With the `EXPR` extension: `let` bindings in `<StepTemplate>` are evaluated; expressions in TEMPLATE scope are fully evaluated; `Job.Name` and `Step.Name` are concrete. With the `ENV_PARAMS` extension, the steps of [§7.4.1](#741-job-creation-with-env_params) are taken. |
-| **Task execution** | On the worker host | All values, including `Task.*`, `Session.*`, `Env.File.*`, `Env.Param.*`, `Env.RawParam.*`, and path mapping rules | *(none)* | Format strings annotated `@fmtstring[host]` are resolved. Path mapping rules are applied to PATH-type parameters, including PATH and LIST[PATH] Environment parameters (`ENV_PARAMS`). Embedded files are written. With the `EXPR` extension: `let` bindings in `<StepScript>` and `<EnvironmentScript>` are evaluated; all remaining expressions are fully evaluated. |
+| **Template validation** | `openjd check` or equivalent | Literal values, parameter type declarations, and the documents the validator is given | Every Job Parameter (`Param.*`, `RawParam.*`), `Job.Name`, `Job.EnvNames`, `Step.Name`, `Task.*`, `Session.*`, and every `Env.*` value; with `CONTROL_FLOW`, every `Steps.*`, `Loop.*`, and `RawLoop.*` value; the value of every format string that contains a `{{ }}` expression; the documents of the submission that the validator is not given, such as the Environment Templates to be attached when it validates a Job Template; the Worker Host and its path mapping rules | Syntax validation, structural checks. With the `EXPR` extension: type checking of expressions using declared parameter types. `Job.Name` and `Step.Name` are available as `unresolved[string]`. With the `ENV_PARAMS` extension: `Env.Param.*` is type-checked against the Environment's *envParameterDefinitions* and `Job.EnvNames` is `unresolved[list[string]]`; literal Environment parameter `default`s, and literal `environment:` values for Job Environments in entries whose *enableIf* is absent or known to be `true`, for an Environment known not to be disabled for the Step ([§7.6](#76-expression-fields) rule 5, and for an Environment with an *exclusiveGroup* the bullets of [&lt;Environment&gt;](#4-environment) on what is known before the Job is created), are checked against their definitions, and PATH and LIST[PATH] Job Parameter defaults are checked as [§2.2](#22-jobpathparameterdefinition) says. A value that may not be evaluated is checked as [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) says. With the `CONTROL_FLOW` extension: `Steps.*` values are available as `unresolved` values of the types derived from the producing Steps' *outputVariables* and Task parameters, and references to them are checked against the referencing Step's *dependencies*; `Loop.*` and `RawLoop.*` values are available as `unresolved` values of the loop variables' types (see [3.8.4](#384-scopes-in-and-around-a-loop)); the checks of the `ENV_PARAMS` extension that depend on whether a Step runs or on which Environments its Sessions enter, including those of `environment:` values, are made only for a Step known to be enabled, a value that Job creation may not evaluate is checked only as `CONTROL_FLOW` rule 3 of [4](#4-environment) says, while the errors that `CONTROL_FLOW` rule 3 of [4](#4-environment) names as made whatever any *enableIf* are reported whatever any *enableIf*, and any other error that can be computed in the Step's materialization expressions or a loop's own expressions is reported whatever the Step's, its loop's, or a Step Environment's *enableIf* and its loop's *while* and *until* ([3](#3-steptemplate), [3.8.5](#385-running-a-loop)); the `minLength` check of a loop's `APPEND` outputs is not made (see [3.8.5](#385-running-a-loop)); and a Job output's literal *value* is converted and checked ([2.17](#217-joboutputdefinition-extension-control_flow) item 5). |
+| **Job creation** | Job submission with parameter values | Every document of the submission, `RawParam.*`, `Param.*` other than PATH and LIST[PATH], `Job.Name`, `Step.Name` of each Step outside a loop's body (and, in an evaluation once for the Job of a Step Environment's *enableIf*, of its Step), and the value of each format string not annotated `@fmtstring[host]`, other than those of a Step of a loop's body, once it is resolved; with `ENV_PARAMS`, `Job.EnvNames` once [§7.4.1](#741-job-creation-with-env_params) step 1 determines the attached Environments, and, once [§7.4.1](#741-job-creation-with-env_params) step 5 resolves them, the Environment parameter effective values (`Env.RawParam.*`, and `Env.Param.*` other than PATH and LIST[PATH]) of each Step, which with `CONTROL_FLOW` is each Step whose Environment selection is made at this stage; with `CONTROL_FLOW`, the `Steps.*` values that are concrete then (see [7.3.1](#731-value-references)), other than the `Output` and `TaskParam` forms of a value whose type is or contains `path`, and, for a loop's first *while*, once every *initial* of the loop is evaluated at this stage, `Loop.*` other than a value whose type is or contains `path`, and `RawLoop.*`, for iteration 0 | `Task.*`, `Session.*`, `Env.File.*`; `Param.*` and `Env.Param.*` of PATH and LIST[PATH] type; with `ENV_PARAMS`, an Environment's `Env.Param.*` and `Env.RawParam.*`, and for a Step Environment its Step's `let` bindings, where its *enableIf* or *hostRequirements* are evaluated once for the Job, and a superseded Environment's values that fail to resolve or do not convert ([§7.4.1](#741-job-creation-with-env_params) steps 6 and 8); the value of each format string annotated `@fmtstring[host]` that contains a `{{ }}` expression; the Worker Host and its path mapping rules; with `CONTROL_FLOW`, every `Steps.*`, `Loop.*`, and `RawLoop.*` value in an evaluation once for the Job of an Environment's *enableIf* or *hostRequirements*, the `Steps.*` values that are not yet concrete, the `Output` and `TaskParam` forms of every `Steps.*` value whose type is or contains `path`, every `Loop.*` value whose type is or contains `path`, every `Loop.*` and `RawLoop.*` value other than those of a loop's first *while* for iteration 0 whose *initial* values are evaluated at this stage, every value of a Step of a loop's body until its instance is created at a loop iteration start, other than its `Step.Name` in that evaluation once for the Job, and the effective values of a Step whose Environment selection is made later | Parameter values are bound. Format strings not annotated `@fmtstring[host]` are resolved (e.g., `name`, `parameterSpace` ranges). PATH and `LIST[PATH]` Job Parameter defaults must be relative and are joined with the job template directory (see [§2.2](#22-jobpathparameterdefinition)); relative PATH and `LIST[PATH]` parameter values are joined with the current working directory. With the `EXPR` extension: `let` bindings in `<StepTemplate>` are evaluated and expressions in TEMPLATE scope are fully evaluated (with the `CONTROL_FLOW` extension, only those of the materialization groups evaluated then, and the `let` bindings those groups use); `Job.Name` and `Step.Name` are concrete (with the `CONTROL_FLOW` extension, `Step.Name` only for a Step outside a loop's body, and for a Step of a loop's body in the evaluation once for the Job of its Step Environments' *enableIf*). With the `ENV_PARAMS` extension, the steps of [§7.4.1](#741-job-creation-with-env_params) are taken. With the `CONTROL_FLOW` extension, in Step dependency order: every Step's *enableIf* whose values are all concrete is evaluated; for each Step whose *enableIf* is then absent or decided `true`, its Environment selection (see [4](#4-environment)) is made and every materialization group whose `Steps.*` values are all concrete is evaluated, and an error fails Job creation; the other groups wait for step input binding. The steps of [§7.4.1](#741-job-creation-with-env_params) that concern one Step are taken in its Environment selection, less what `CONTROL_FLOW` rules 1, 4, and 5 of [4](#4-environment) place elsewhere, so the effective values, Environment set, and Environments' host requirements of a Step are known only once that is made, which for a Step whose *enableIf* is not decided `true` at this stage is later, and for a skipped Step never (see [4](#4-environment) `CONTROL_FLOW` rule 3); the work of `ENV_PARAMS` that `CONTROL_FLOW` rule 3 of [4](#4-environment) keeps at Job creation is done here whatever any Step's *enableIf*, including the evaluation once for the Job of an Environment's *enableIf* and *hostRequirements*, after the Environment selections and groups made here. A loop is treated as a Step here; nothing of a Step of a loop's body is evaluated at Job creation other than that evaluation once for the Job, and the `minLength` check of a loop's `APPEND` outputs is never part of it (see [3.8.5](#385-running-a-loop)). |
+| **Step input binding** (`CONTROL_FLOW` only) | Per materialization group of a Step (see [3](#3-steptemplate)), as soon as every `Steps.*` value it reads is concrete, with *enableIf* first | What is known at Job creation; the referenced `Steps.*` values, other than the `Output` and `TaskParam` forms of a value whose type is or contains `path`; for a Step instance of a loop's body, its `Step.Name`, the value of each of its format strings not annotated `@fmtstring[host]` once it is resolved, and `Loop.*` other than a value whose type is or contains `path`, and `RawLoop.*`; for a loop's first *while*, the same `Loop.*` and `RawLoop.*` values for iteration 0; and, once the Step's Environment selection is made, its effective values (`Env.RawParam.*`, and `Env.Param.*` other than PATH and LIST[PATH]) | `Task.*`, `Session.*`, `Env.File.*`; `Param.*` and `Env.Param.*` of PATH and LIST[PATH] type, the `Output` and `TaskParam` forms of every `Steps.*` value whose type is or contains `path`, and every `Loop.*` value whose type is or contains `path`; every other `Steps.*`, `Loop.*`, and `RawLoop.*` value; the effective values of a Step whose Environment selection is not yet made; the value of each format string annotated `@fmtstring[host]` that contains a `{{ }}` expression; the Worker Host and its path mapping rules | The group's format strings and expression fields are evaluated. If *enableIf* is `false` the Step is skipped: it has no Tasks, its `Steps.*` values are `null`, not `[]`, and no other group is evaluated; if it is `true`, the Step's Environment selection is made at once (see [4](#4-environment)). When *parameterSpace* is evaluated the Step's Tasks are known, and when *hostRequirements* is, its host requirements are known, in either order. If any evaluation fails, or the Step's Environment selection, combined host requirements, or a check over its set of Environments fails, or, in a Step that declares *outputVariables*, its `CHUNK[INT]` parameter's values are not distinct (see [3.7.1](#371-reporting-output-values)), or the Task count exceeds the implementation's per-Step limit or would take the Job's total over its per-Job limit (see [3.4](#34-stepparameterspacedefinition)), the Step fails at once, before any of its Tasks runs. Until every group has been evaluated the Step is pending inputs, and none of its Tasks is dispatched. |
+| **Loop iteration start** (`CONTROL_FLOW` only) | When a loop starts an iteration (see [3.8.5](#385-running-a-loop)) | What is known at Job creation; for each Step instance of the iteration, its `Step.Name` and the value of each of its format strings not annotated `@fmtstring[host]` once it is resolved; `Loop.*` other than a value whose type is or contains `path`, and `RawLoop.*`, for the iteration; the `Steps.*` values of the loop's dependencies, and those of the iteration's Step instances that are concrete, other than the `Output` and `TaskParam` forms of a value whose type is or contains `path`; and, once a Step instance's Environment selection is made, its effective values (`Env.RawParam.*`, and `Env.Param.*` other than PATH and LIST[PATH]) | `Task.*`, `Session.*`, `Env.File.*`; `Param.*` and `Env.Param.*` of PATH and LIST[PATH] type, the `Output` and `TaskParam` forms of every `Steps.*` value whose type is or contains `path`, and every `Loop.*` value whose type is or contains `path`; the `Steps.*` values of the Step instances of the iteration that are not yet concrete; the effective values of a Step or Step instance whose Environment selection is not yet made; every other `Steps.*`, `Loop.*`, and `RawLoop.*` value not known at Job creation; the value of each format string annotated `@fmtstring[host]` that contains a `{{ }}` expression; the Worker Host and its path mapping rules | A new instance of every Step of the loop's body is created. Each is bound as a Step is at step input binding; a group whose values are all concrete is evaluated now. |
+| **Loop iteration boundary** (`CONTROL_FLOW` only) | When every Step instance of an iteration has completed successfully or been skipped | Every document of the submission, `RawParam.*`, `Param.*` other than PATH and LIST[PATH], `Job.Name`, `Job.EnvNames`, and the value of each format string not annotated `@fmtstring[host]` once it is resolved; `Loop.*` other than a value whose type is or contains `path`, and `RawLoop.*`, for the iteration (for *while*, for the next iteration); the `Steps.*` values of the loop's dependencies and of the iteration's Step instances, other than the `Output` and `TaskParam` forms of a value whose type is or contains `path` | `Step.Name`, `Task.*`, `Session.*`, and every `Env.*` value; every other `Steps.*`, `Loop.*`, and `RawLoop.*` value; `Param.*` of PATH and LIST[PATH] type, the `Output` and `TaskParam` forms of every `Steps.*` value whose type is or contains `path`, and every `Loop.*` value whose type is or contains `path`; the value of each format string annotated `@fmtstring[host]` that contains a `{{ }}` expression; the Worker Host and its path mapping rules | The loop outputs' *value*s, then *until*, then every *next*, then *while* with the new values, then the *maxIterations* bound. Any failure fails the loop. |
+| **Job output evaluation** (`CONTROL_FLOW` only) | Once per Job output, when every `Steps.*` value its *value* references is concrete, or at Job creation if it references none | Every document of the submission, `RawParam.*`, `Param.*` other than PATH and LIST[PATH], `Job.Name`, `Job.EnvNames`, and the value of each format string not annotated `@fmtstring[host]` once it is resolved; the referenced `Steps.*` values, other than the `Output` and `TaskParam` forms of a value whose type is or contains `path` | `Step.Name`, `Task.*`, `Session.*`, every `Env.*` value, every `Loop.*` and `RawLoop.*` value, and every other `Steps.*` value; `Param.*` of PATH and LIST[PATH] type, and the `Output` and `TaskParam` forms of every `Steps.*` value whose type is or contains `path`; the value of each format string annotated `@fmtstring[host]` that contains a `{{ }}` expression; the Worker Host and its path mapping rules | The output's *value* is evaluated, converted to its type, and checked. A failure fails the Job, or Job creation if the output is evaluated then. See [2.17](#217-joboutputdefinition-extension-control_flow). |
+| **Task execution** | On the worker host | All values, including `Task.*`, `Session.*`, `Env.File.*`, `Env.Param.*`, `Env.RawParam.*`, and path mapping rules; with `CONTROL_FLOW`, the `Steps.*` values of the Step's direct dependencies, and for a Step instance of a loop's body, `Loop.*`, `RawLoop.*`, and the `Steps.*` values of the loop's dependencies | *(none)* | Format strings annotated `@fmtstring[host]` are resolved. Path mapping rules are applied to PATH-type parameters, including PATH and LIST[PATH] Environment parameters (`ENV_PARAMS`). Embedded files are written. With the `EXPR` extension: `let` bindings in `<StepScript>` and `<EnvironmentScript>` are evaluated; all remaining expressions are fully evaluated. With the `CONTROL_FLOW` extension: the `openjd_output_var:` directives that `onRun` prints are processed as they are printed, with `PATH` values mapped back to the submission path context (see [3.7.1](#371-reporting-output-values)). |
 
 A check that depends on an [expression field](#76-expression-fields) is made, and an error it finds is reported, at the
 first stage at which everything it depends on is known. So such a check is made at template validation when everything
@@ -2866,18 +3866,47 @@ never known, where [§7.4.1](#741-job-creation-with-env_params) steps 6 and 8 sa
 errors that hold whatever those values are. [§7.4.2](#742-env_params-values-that-may-not-be-evaluated) says which
 errors template validation reports in a value of the `ENV_PARAMS` extension that Job creation may not evaluate.
 
+With the `CONTROL_FLOW` extension, a Step's *enableIf*, and for a Step of a loop's body the loop's *enableIf* and
+*while*, are among what a check of the Step's Environment selection depends on when its outcome depends on whether the
+Step runs or on which Environments its Sessions enter (`CONTROL_FLOW` rule 3 of [4](#4-environment)). Before the Job is
+created, those checks are made only for a Step known to be enabled, a value that Job creation may not evaluate is
+checked as that rule says, and the other errors that rule names are reported whatever any *enableIf* and any loop's
+*while*. From the Job's creation on, the checks of Environment selection are made when the selection is made, once the
+Step's *enableIf* is absent or decided `true`, and every other check of a Step's materialization groups is made when its
+group is evaluated: only once the Step's *enableIf* is absent or decided `true`, only once the `Steps.*` values the
+group reads are concrete, and for a Step of a loop's body only within its iteration (see [3](#3-steptemplate)). Both
+hold even where everything the check itself depends on is known at an earlier stage, in place of the first sentence
+under the table, which applies to these checks only before the Job is created, and, for the checks of Environment
+selection, then only for a Step known to be enabled. So a Step whose *enableIf* is `"Steps.A.Output.Ok or true"` is
+pending inputs at Job creation, and an error in its groups fails it at step input binding. Before the Job is created, a
+check over a Step's whole set of Environments is made as `CONTROL_FLOW` rule 3 says, only for a Step known to be
+enabled. From the Job's creation on, it is made when `CONTROL_FLOW` rule 5 of [&lt;Environment&gt;](#4-environment)
+says, which can be before an *enableIf* it depends on is known, in place of the sentence under the table that such a
+check need not be made.
+
+With the `CONTROL_FLOW` extension, template validation must also emit a warning (not an error) where the Expression
+Language discards a `null` silently: an interpolation with text around it (which becomes the empty string, so
+`"--size {{Steps.P.Output.X}}"` becomes `"--size "`), a list item such as an entry of `args` (which is dropped), and
+an optional field (which is omitted). The warning applies to every interpolated expression in one of those positions
+whose static type includes `nulltype` and that references, directly or through a `let` binding, a `Steps.*` value of
+a Step that has an *enableIf*, or a `collect: LAST` output of a loop with *while*. It names the expression and suggests
+a conditional expression or an `or` default. An expression whose type has no `nulltype`, such as
+`'frames only' if x == null else string(x)`, draws no warning, and neither does an expression field such as
+*enableIf* or a loop's *while* or *until*, which interpolates nothing and whose target type, `bool`, makes a `null`
+result an error (see [7.6](#76-expression-fields)).
+
 The `@fmtstring` and `@fmtstring[host]` annotations in this specification indicate which stage
 a format string is resolved in. An expression field, marked `@expr <type>` (see [§7.6](#76-expression-fields)),
 states its stage in its own definition. A format string annotated `@fmtstring` (without `[host]`) is
 resolved at job creation time. A format string annotated `@fmtstring[host]` is resolved at task
 execution time on the worker host.
 
-With the `EXPR` extension enabled, expressions that reference values not yet known at a given
-stage are type-checked using the declared types of those values, catching type errors as early
-as possible. That a format string's value is not known does not change which errors the Expression
-Language reports when template validation evaluates the expressions in it, except in a value that may not be
-evaluated ([§7.4.2](#742-env_params-values-that-may-not-be-evaluated)). See the
-[Expression Language](2026-02-Expression-Language) specification for details.
+With the `EXPR` extension enabled, expressions that reference values not yet known at a given stage are type-checked
+using the declared types of those values, catching type errors as early as possible. That a format string's value is not
+known does not change which errors the Expression Language reports when template validation evaluates the expressions in
+it, except in a value that may not be evaluated ([§7.4.2](#742-env_params-values-that-may-not-be-evaluated)).
+`CONTROL_FLOW` rule 3 of [4](#4-environment) adds values that Job creation may not evaluate, which are checked as that
+rule says. See the [Expression Language](2026-02-Expression-Language) specification for details.
 
 #### 7.4.1. Job Creation with `ENV_PARAMS`
 
@@ -2938,6 +3967,18 @@ which of them an implementation reports, and in what order, is not specified.
 Environment parameter PATH and LIST[PATH] values are used as given, never joined with any directory (see
 [§4.5](#45-environmentparameterdefinition-extension-env_params)), and a string that becomes such a value keeps its
 text (§4.5 item 3).
+
+With the `CONTROL_FLOW` extension, steps 1 and 3, and the other work that does not depend on which Steps enter an
+Environment, are taken when the Job is created, except the checks of step 3 that apply only to an enabled entry
+([§3.2.1](#321-resolving-external-environments) items 1 to 3). Those checks, and steps 2 and 4 to 8 other than the
+evaluation once for the Job at the ends of steps 6 and 8, are taken for each Step in its Environment selection, so step
+3 comes before step 2, which gives the same result (see [3.2](#32-stepdependency)). They are taken once the Step's own
+*enableIf* is absent or decided `true`, which may be at step input binding or, for a Step of a loop's body, within its
+iteration, and are not taken for a skipped Step. The second paragraph of `CONTROL_FLOW` rule 3 of
+[&lt;Environment&gt;](#4-environment) says what stays at Job creation whatever any Step's *enableIf*, including that
+evaluation once for the Job. A Step Environment's *enableIf*, the checks of step 7 over the Step's whole set of
+Environments other than the value checks, and the Step's own requirements in step 8 are dealt with later, as
+`CONTROL_FLOW` rules 1, 4, and 5 of [&lt;Environment&gt;](#4-environment) say.
 
 #### 7.4.2. `ENV_PARAMS` Values That May Not Be Evaluated
 
@@ -3118,6 +4159,23 @@ template scope, not in a host context. `path` values have POSIX semantics whatev
 and no path mapping applies (see [Expression Language §1.2.1](2026-02-Expression-Language#121-expression-types)). A
 `let` binding that it reads has its template-scope value. The format strings of an Environment's *hostRequirements* are
 also resolved in template scope, without a host, so they cannot read a path-mapped value.
+
+With the `CONTROL_FLOW` extension, `Steps.*`, `Loop.*`, and `RawLoop.*` values are also not known before they become
+concrete (see [7.3.1](#731-value-references)), and some expression fields may be evaluated after the Job is created: a
+Step's and a loop's *enableIf*, a loop's *while* and *until*, a Step Environment's *enableIf*, and the *enableIf* of an
+*environment* entry and of an Environment for a Step whose Environment selection is made later (see `CONTROL_FLOW` rule
+3 of [&lt;Environment&gt;](#4-environment)). Each of them is evaluated at the stage its own rule gives: at Job creation
+only where that rule places it there, as for the *enableIf* of a Step outside a loop's body, and a loop's first *while*,
+whose values are concrete then (for the *while*, once the loop's *enableIf* is absent or decided `true` and every
+*initial* is evaluated), and otherwise later. Rule 5 holds for each of them up to the stage at which it is evaluated, so
+whether an *environment* entry or an Environment whose *enableIf* is not known is enabled or disabled for a Step is not
+known until that Step's Environment selection is made, and whether a Step Environment whose *enableIf* is not known is
+enabled is not known until that *enableIf* is evaluated with the Step's group of *stepEnvironments* and *script* fields
+(group 5, see [3](#3-steptemplate)). How rule 6 applies to the checks that depend on whether a Step runs or on which
+Environments its Sessions enter, and to a value that Job creation may not evaluate, is in `CONTROL_FLOW` rule 3 of
+[4](#4-environment) and [§7.4.2](#742-env_params-values-that-may-not-be-evaluated), and how it applies to the other
+errors in a Step's materialization expressions and a loop's own expressions is in [3](#3-steptemplate) and
+[3.8.5](#385-running-a-loop).
 
 ## 8. `<SimpleAction>`
 
