@@ -298,8 +298,10 @@ Items 2 and 4, the `ENV_PARAMS` checks that need the attached Environments (made
 [&lt;EnvironmentActions&gt;](#43-environmentactions) `WRAP_ACTIONS` constraint 6 for an attached wrapping Environment, a
 Service's scope where it depends on the attached Environments, and resolving and checking an Environment Template
 Service's *environment* entries against the Environment Templates attached before its own
-([§1.2](#12-environment-template) item 6 constraint 5) are the only checks that require the combined Job; everything
-else is checked when each document is validated on its own.
+([§1.2](#12-environment-template) item 6 constraint 5) are the only checks that require the combined Job, with, under
+`ENV_DAEMON`, the checks of [Wrapped daemons](#463-wrapped-daemons) and, under `COLOCATED_SERVICE`, the combined
+attribute check and constraint 2 of [&lt;ServicePlacement&gt;](#910-serviceplacement-extension-colocated_service);
+everything else is checked when each document is validated on its own.
 
 ## 2. `<JobParameterDefinition>`
 
@@ -2962,8 +2964,9 @@ daemon's lifecycle for template authors. The rules are:
    runtime canceled it; it emits `openjd_fail`, which makes the runtime cancel it at once with its cancelation method;
    *readinessTimeoutSeconds* elapses before the instance is READY; the *timeout* of *onDaemonRun*, if it has one,
    expires; or the instance becomes UNHEALTHY. None of these is a failure once the Session has begun to exit the
-   Environment (item 6). A failure of the daemon that is relaunched in place (item 4) does not end the Session, as
-   RFC 0009's relaunch of a Service's *onRun* within its Service Session does not.
+   Environment (item 6). A failure of the daemon that is relaunched in place (item 4) does not end the Session, as the
+   relaunch of a Service's *onRun* within its Service Session does not ([How Jobs Are
+   Run](How-Jobs-Are-Run#service-failure-and-restart) step 3).
 4. **Restart.** On a failure, the runtime cancels *onDaemonRun* if it is still running and waits for it to exit. If the
    Environment's *restartPolicy* has restarts remaining, the runtime relaunches *onDaemonRun* in the same Session, with
    the same `Env.Port.*` values and process environment, without running *onEnter* again, and probes the new instance as
@@ -4588,16 +4591,17 @@ For a `WITH_CONSUMERS` Service, the instances on one Worker Host, with their Ser
 restarts, are the Service's **host instance** on that host. Every rule of this specification that speaks of a Service's
 instance, Service Session, state, or restarts applies to each host instance separately, with the Tasks of the Service's
 scope that run on that host in place of the scope's Tasks, except where [How Jobs Are
-Run](How-Jobs-Are-Run#services-placed-with-their-consumers) says otherwise. In a Session on a host, and in a Service
-Session of a `WITH_CONSUMERS` Service on that host, `Service.<name>.<port>.*` of a `WITH_CONSUMERS` Service `<name>` are
-the values of its host instance on that host. Its `connectAddress` and `port` need reach the service process only from
-the Sessions on that host, including from inside the wrapping Environments they run in ([How Jobs Are
+Run](How-Jobs-Are-Run#services-placed-with-their-consumers) says otherwise. Whether the scope has work, and when it
+completes, are judged over the whole scope, not per host. In a Session on a host, and in a Service Session of a
+`WITH_CONSUMERS` Service on that host, `Service.<name>.<port>.*` of a `WITH_CONSUMERS` Service `<name>` are the values
+of its host instance on that host. Its `connectAddress` and `port` need reach the service process only from the Sessions
+on that host, including from inside the wrapping Environments they run in ([How Jobs Are
 Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 3). The scope of a `WITH_CONSUMERS` Service is
 determined by [Service scope](#91-service-scope) as for any Service. Its host instances run on the hosts of its scope's
 Sessions, so when the Job is created, for each Step, the attribute requirements of the Step's combined host requirements
 and of the combined host requirements of every `WITH_CONSUMERS` Service whose scope includes the Step are checked
-together, as one conjunction, as [Combined Host Requirements](#333-combined-host-requirements) checks one entity's.
-A conflict rejects the Job, naming the Step and the requirements that conflict. Amounts are reserved separately for the
+together, as one conjunction, as [Combined Host Requirements](#333-combined-host-requirements) checks one entity's. A
+conflict rejects the Job, naming the Step and the requirements that conflict. Amounts are reserved separately for the
 Step's Sessions and each Service's host instance, and are not combined.
 
 [&lt;ServiceRestartPolicy&gt;](#95-servicerestartpolicy) bounds how often `RERUN` returns a Task by the Service's
@@ -4621,7 +4625,8 @@ Constraints:
    Template's `externalServices` entry names, constraint 1 is checked over the combined Job, when the Job is created,
    whatever the depending Service's document declares: a Service of a document that does not list `COLOCATED_SERVICE` is
    `ANY_HOST`. Two Services of one Environment Template are checked when that template is validated, where the
-   dependency is known then. An attached Service with an empty scope chooses no Environments
+   dependency is known then. An attached Service with an empty scope takes no part in steps 5 to 8 of
+   [§7.4.1](#741-job-creation-with-env_params), and no check over its set of Environments is made
    ([§1.2.2](#122-services-from-environment-templates)), so it is not checked through the Environments its Sessions
    would enter; since an Environment Template's Services list only Services of their own document, its *service*
    entries are checked when that template is validated.
