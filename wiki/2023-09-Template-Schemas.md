@@ -2472,7 +2472,8 @@ Where:
     how its daemon is probed (see [Wrapped daemons](#463-wrapped-daemons)). Constraints:
     1. A `TCP_CONNECT` *healthCheck* needs a TCP port in *ports*; it probes every TCP port unless it names some.
     2. The constraints of [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck) items 2, 3, and 6 apply, with the
-       Environment's *ports* in place of the Service's.
+       Environment's *ports* in place of the Service's. So a `TCP_CONNECT` check that names its ports names 1 to 10 TCP
+       ports of the Environment's *ports*, none twice, 10 being the limit on the Environment's *ports*.
 14. *restartPolicy* — How many times the runtime relaunches the Environment's daemon after it fails, each time a Session
     enters the Environment. See [&lt;EnvironmentDaemonRestartPolicy&gt;](#462-environmentdaemonrestartpolicy). If not
     provided, defaults to `{ maxRestarts: 0 }`: the daemon is not relaunched after a failure, and its failure fails the
@@ -3061,8 +3062,8 @@ Constraints, each checked at template validation except where it says otherwise:
 3. *ports* has 1 to 10 elements with distinct names, each an [&lt;EnvironmentDaemonPort&gt;](#461-environmentdaemonport)
    with no number ([&lt;Environment&gt;](#4-environment) item 12).
 4. *onDaemonHealthCheck* is defined if and only if the *healthCheck* has type `COMMAND`; a `TCP_CONNECT`
-   *healthCheck* needs a TCP port, and names only TCP ports of *ports*; and §9.4's rules for a `STDOUT` check hold
-   ([&lt;Environment&gt;](#4-environment) item 13).
+   *healthCheck* needs a TCP port, and if it names ports, it names 1 to 10 TCP ports of *ports*, none twice; and §9.4's
+   rules for a `STDOUT` check hold ([&lt;Environment&gt;](#4-environment) item 13).
 5. *restartPolicy* has only *maxRestarts*, 0 or greater; a format string *maxRestarts*, or a *healthCheck* number given
    as a format string, is checked when it is resolved, at Job creation
    ([&lt;EnvironmentDaemonRestartPolicy&gt;](#462-environmentdaemonrestartpolicy)).

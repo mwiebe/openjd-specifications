@@ -38,8 +38,8 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 - **Fields need a daemon** (§4.6 constraint 2): `ports`, `healthCheck`, `restartPolicy`, and `onDaemonHealthCheck`
   are rejected on an Environment without `onDaemonRun`, and `healthCheck` is required with it.
 - **Health check** (§4 item 13, §4.6 constraint 4, §9.4): `onDaemonHealthCheck` exactly when the type is `COMMAND`;
-  a `TCP_CONNECT` check needs a TCP port and names only TCP ports of the Environment; §9.4's `STDOUT` rules on
-  `readinessIntervalSeconds` and `failureThreshold` hold.
+  a `TCP_CONNECT` check needs a TCP port and names only TCP ports of the Environment, 1 to 10 of them and none twice
+  (§9.4 item 2's constraints); §9.4's `STDOUT` rules on `readinessIntervalSeconds` and `failureThreshold` hold.
 - **Ports** (§4 item 12, §4.6.1): 1–10, unique names, `TCP` or `UDP`, and no `port` number.
 - **Restart policy** (§4.6.2): `maxRestarts` only, 0 or more, literal or a format string; `completedTasks` is unknown.
 - **`Env.Port` scope** (§4 scope item 10, §4.6 constraint 6, §4.6.2): a declared port of the same Environment, read where the
@@ -101,9 +101,12 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 | [`4.6--stdout-failure-threshold-without-interval.invalid.yaml`](job_templates/4.6--stdout-failure-threshold-without-interval.invalid.yaml) | invalid | Section 4 item 13 constraint 2 (RFC 0014), Section 9.4 item 6: a STDOUT check that gives failureThreshold must give healthIntervalSeconds. |
 | [`4.6--stdout-readiness-interval.invalid.yaml`](job_templates/4.6--stdout-readiness-interval.invalid.yaml) | invalid | Section 4 item 13 constraint 2 (RFC 0014), Section 9.4 item 3: a STDOUT check may not give readinessIntervalSeconds. |
 | [`4.6--step-environment-daemon-stdout.yaml`](job_templates/4.6--step-environment-daemon-stdout.yaml) | valid | Section 4.3 item 7 / Section 4.6 (RFC 0014): a Step Environment that runs a daemon, with a STDOUT health check, so it needs no port. An Environment that defines onDaemonRun meets the rule that it defines onEnter or onExit. |
+| [`4.6--tcp-connect-empty-ports.invalid.yaml`](job_templates/4.6--tcp-connect-empty-ports.invalid.yaml) | invalid | Section 4 item 13 constraint 2 (RFC 0014), Section 9.4 item 2 constraint 1: a TCP_CONNECT check that gives ports names at least one. |
 | [`4.6--tcp-connect-named-ports.yaml`](job_templates/4.6--tcp-connect-named-ports.yaml) | valid | Section 4 item 13 constraint 2 (RFC 0014): a TCP_CONNECT check that names one of two TCP ports, beside a UDP port it does not probe. |
 | [`4.6--tcp-connect-names-udp-port.invalid.yaml`](job_templates/4.6--tcp-connect-names-udp-port.invalid.yaml) | invalid | Section 4 item 13 constraint 2 (RFC 0014), Section 9.4 item 2: a TCP_CONNECT check may not name a UDP port. |
 | [`4.6--tcp-connect-names-undeclared-port.invalid.yaml`](job_templates/4.6--tcp-connect-names-undeclared-port.invalid.yaml) | invalid | Section 4 item 13 constraint 2 (RFC 0014), Section 9.4 item 2: a TCP_CONNECT check names only ports of the Environment. |
+| [`4.6--tcp-connect-repeated-port.invalid.yaml`](job_templates/4.6--tcp-connect-repeated-port.invalid.yaml) | invalid | Section 4 item 13 constraint 2 (RFC 0014), Section 9.4 item 2 constraint 3: a TCP_CONNECT check names no port of the Environment twice. |
+| [`4.6--tcp-connect-too-many-ports.invalid.yaml`](job_templates/4.6--tcp-connect-too-many-ports.invalid.yaml) | invalid | Section 4 item 13 constraint 2 (RFC 0014), Section 9.4 item 2 constraint 2: a TCP_CONNECT check names at most 10 ports, the limit on the Environment's ports; 11 entries, which must repeat one. |
 | [`4.6--tcp-connect-without-ports.invalid.yaml`](job_templates/4.6--tcp-connect-without-ports.invalid.yaml) | invalid | Section 4 item 13 constraint 1, Section 4.6 constraint 4 (RFC 0014): a TCP_CONNECT check needs a TCP port; this daemon declares no ports. |
 | [`4.6--tcp-connect-without-tcp-port.invalid.yaml`](job_templates/4.6--tcp-connect-without-tcp-port.invalid.yaml) | invalid | Section 4 item 13 constraint 1, Section 4.6 constraint 4 (RFC 0014): a TCP_CONNECT check needs a TCP port; this daemon's only port is UDP. |
 | [`4.6--two-daemons-in-one-session.yaml`](job_templates/4.6--two-daemons-in-one-session.yaml) | valid | Section 4.6 item 9 (RFC 0014): a Job Environment and a Step Environment each run a daemon in the same Session. |
