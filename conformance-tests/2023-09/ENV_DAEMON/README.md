@@ -38,8 +38,9 @@ onWrapDaemonRun / onWrapDaemonHealthCheck: <Action>          # WRAP_ACTIONS and 
 - **Fields need a daemon** (§4.6 constraint 2): `ports`, `healthCheck`, `restartPolicy`, and `onDaemonHealthCheck`
   are rejected on an Environment without `onDaemonRun`, and `healthCheck` is required with it.
 - **Health check** (§4 item 13, §4.6 constraint 4, §9.4): `onDaemonHealthCheck` exactly when the type is `COMMAND`;
-  a `TCP_CONNECT` check needs a TCP port and names only TCP ports of the Environment, 1 to 10 of them and none twice
-  (§9.4 item 2's constraints); §9.4's `STDOUT` rules on `readinessIntervalSeconds` and `failureThreshold` hold.
+  a `TCP_CONNECT` check needs a TCP port and names only TCP ports of the Environment, and its `ports`, if given, has 1
+  to 10 entries and no name twice (§9.4 item 2's constraints); §9.4's `STDOUT` rules on `readinessIntervalSeconds`
+  and `failureThreshold` hold.
 - **Ports** (§4 item 12, §4.6.1): 1–10, unique names, `TCP` or `UDP`, and no `port` number.
 - **Restart policy** (§4.6.2): `maxRestarts` only, 0 or more, literal or a format string; `completedTasks` is unknown.
 - **`Env.Port` scope** (§4 scope item 10, §4.6 constraint 6, §4.6.2): a declared port of the same Environment, read where the
