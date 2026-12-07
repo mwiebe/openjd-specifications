@@ -951,11 +951,58 @@ and form B uses RFC 0009's.
 
 ## Prototype
 
-The prototype has not been started. It is planned on a branch of
-[mwiebe/openjd-rs](https://github.com/mwiebe/openjd-rs) built on the
-[`service-extension`](https://github.com/mwiebe/openjd-rs/tree/service-extension) branch, which implements RFC 0009,
-and will implement `ENV_DAEMON` in `openjd-model` and `openjd-sessions` and `COLOCATED_SERVICE` in `openjd-cli`'s
-single-host scheduler. This section will say what it taught and which parts of the proposal changed because of it.
+The prototype is the `service-daemons-prototype` branch of [mwiebe/openjd-rs](https://github.com/mwiebe/openjd-rs),
+developed alongside this RFC. It is built on the
+[`service-extension`](https://github.com/mwiebe/openjd-rs/tree/service-extension) branch, which implements RFC 0009
+(see [its Prototype section](0009-service.md#prototype)). It implements `ENV_DAEMON` in `openjd-model`,
+`openjd-sessions`, and `openjd-cli`: template validation and Job creation of §4.6 to §4.6.3, and daemons in Task
+Sessions and Service Sessions, which `openjd run` runs. At this RFC's head, on Linux, its `openjd check` and
+`openjd run` pass all 100 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment templates,
+and 30 jobs), and still pass all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under
+`conformance-tests/2023-09/ENV_PARAMS` that run there. `COLOCATED_SERVICE` is not started: the prototype does not know
+the `placement` field, so the 8 valid templates among the 17 tests under `conformance-tests/2023-09/COLOCATED_SERVICE`
+fail.
+
+These parts of the proposal changed while the prototype was developed alongside it:
+
+1. **A limit on a `TCP_CONNECT` check's `ports`.** The prototype's audit found that nothing bounded the list a health
+   check probes. RFC 0009 then limited a Service's to 1 to 10 entries with no name repeated, and a daemon's check
+   follows the same rule ([§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon)
+   constraint 4).
+2. **Job-run fixtures and a sample.** The 30 job fixtures under `conformance-tests/2023-09/ENV_DAEMON/jobs`, which the
+   first draft listed as fixtures to add, and the asset-cache sample
+   `samples/v2023-09/job_templates/daemon-asset-cache.yaml` were written against the prototype.
+
+These were hard to implement or are left open:
+
+1. **A daemon beside the Session's actions.** The existing Session runs one action at a time. Each daemon instance, and
+   each invocation of its `onDaemonHealthCheck`, runs with its own cancelation and log tag, so it runs while the Session
+   enters later Environments and runs Tasks. A value a daemon redacts with `openjd_redacted_env` goes on one list for
+   the Session, which every running action reads line by line, so it is redacted from the next line any of them prints.
+2. **A daemon's exit is not the end of its output.** A daemon may redirect its output and go on running, and a child it
+   starts may hold its output open after it exits. The prototype watches the daemon's process apart from its output and
+   ends the daemon's run when the process exits: the probes stop, the Session starts no Task until a relaunch is READY,
+   and a daemon with no restarts left fails the running Task. A decision that holds only while the daemon runs, such as
+   a readiness timeout or the start of its Environment's exit, first asks the operating system whether the process has
+   exited, since the two events can reach the runtime together; two places, the wait before a Task and the cancel of the
+   whole Session, do not yet, so there an exit that reaches a slow runtime together with them can be ordered either way.
+   Output a child still holds is read for one more
+   second and logged, and the only message honored in it is `openjd_redacted_env`, whose value is still redacted
+   ([§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 2); a relaunch waits
+   for it. When a daemon exits, the rest of its process group is killed.
+3. **The cancel of every action.** Making a daemon's cancel follow its cancelation method changed how `openjd-sessions`
+   cancels any action: after a `NOTIFY_THEN_TERMINATE` cancel the action's output is read until the end of its notify
+   period rather than for a few seconds, a later and shorter cancel still applies, the process is waited for after a
+   cancel, a line of output is cut to its 64 KB limit while it is read rather than after, and an action whose output
+   floods yields to the rest of the runtime line by line, so a chatty daemon does not hold up a Task's timeout.
+4. **Processes left behind.** Cleaning up a Session kills each daemon's process group, including when the Session is
+   dropped without cleanup, but a child that leaves the group, such as one started with `setsid`, is not killed. A
+   daemon that runs as another user, and the same paths on Windows and macOS, are not yet tested.
+5. **Choices the specification leaves to implementations.** The prototype waits 250 ms before a relaunch, which item 4
+   allows. One record of the port numbers in use on the host is shared by `openjd run`'s Service ports and the daemons'
+   ports, so a daemon is never given a number a Service holds or has released (§4.6.1). The prototype still redacts an
+   `openjd_redacted_env` value that `onDaemonHealthCheck` prints, though item 7 honors no message from it; which of the
+   two the specification means is open.
 
 ## Implementation Impact
 
