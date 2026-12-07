@@ -440,8 +440,8 @@ items 12 to 14 add three fields to `<Environment>`, each permitted only with `on
   check is RFC 0009's](#the-health-check-is-rfc-0009s)). §9.4 gains a note that a later change to it applies to
   daemons unless it says otherwise. Unlike a Service's, it is required and has no default (see
   [A daemon's health check is required](#a-daemons-health-check-is-required)), and a `TCP_CONNECT` check needs a TCP
-  port. §9.4's limits on the ports a `TCP_CONNECT` check names, 1 to 10 and none twice, hold with the Environment's
-  *ports* in place of the Service's.
+  port. §9.4's limits on a `TCP_CONNECT` check's *ports*, 1 to 10 entries if given and no name twice, hold with the
+  Environment's *ports* in place of the Service's.
 * *restartPolicy*, [§4.6.2](../wiki/2023-09-Template-Schemas.md#462-environmentdaemonrestartpolicy)
   `<EnvironmentDaemonRestartPolicy>`: `maxRestarts` alone, with no `completedTasks` (see [A relaunch does not fail
   the running Task](#a-relaunch-does-not-fail-the-running-task)).
