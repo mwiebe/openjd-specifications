@@ -295,10 +295,10 @@ This example runs a simulator built like [AlpaSim](https://github.com/NVlabs/alp
 [Motivation](#motivation)): one runtime per Task, which is a client of five gRPC servers. The servers' compute needs
 differ widely, so the Job places them in three ways:
 
-* The **controller** and **physics** servers are cheap and, in this example, installed in the runtime's image, so each
+* The **controller** and **physics** servers are, in this example, cheap and installed in the runtime's image, so each
   is a form A daemon in a Step Environment of `Simulate`, one per Session, in the runtime's container.
-* The **traffic** server is also cheap but has an image of its own, so it is a form B Service with `placement:
-  WITH_CONSUMERS`, one instance on each host that runs `Simulate` Tasks.
+* The **traffic** server is, in this example, also cheap but has an image of its own, so it is a form B Service with
+  `placement: WITH_CONSUMERS`, one instance on each host that runs `Simulate` Tasks.
 * The **renderer** and the **policy** (AlpaSim's driver) each need a GPU, so they are RFC 0009 Services with the
   default `ANY_HOST` placement: one instance each, on a GPU host the scheduler chooses, which every runtime of the Job
   reaches over the network.
@@ -462,32 +462,36 @@ steps:
             - "{{ join_host_port(Service.Policy.grpc.connectAddress, Service.Policy.grpc.port) }}"
 ```
 
-The dependencies point one way: from the runtime's side to the servers. `Simulate` lists all three Services, which puts
-it in each one's scope, and a Session's Tasks wait until the Renderer and the Policy are READY, the Traffic instance on
-their own host is READY, and both daemons in their Session are READY. This RFC also lets a `WITH_CONSUMERS` Service
-depend on an `ANY_HOST` one, so a traffic server that called the renderer could list `Renderer` itself. The reverse is
-rejected: an `ANY_HOST` Service may not depend on a `WITH_CONSUMERS` one, because the host the scheduler chooses for
-it need run no instance (see [An `ANY_HOST` Service does not depend on a `WITH_CONSUMERS`
-one](#an-any_host-service-does-not-depend-on-a-with_consumers-one)). A daemon's ports are readable only in its own
-Environment, and a daemon serves only the Session it runs in, so no Service can reach the `Controller` or `Physics`
-daemon of a `Simulate` Session. Neither restriction affects this simulator, whose servers send no requests of their
-own.
+How the parts of the Job may depend on one another:
+
+1. **A Step on a Service, of either placement.** `Simulate` lists all three Services, which puts it in each one's scope.
+   A `Simulate` Session enters `Controller` and `Physics` only once the Renderer, the Policy, and the Traffic instance
+   on its host are READY, and runs Tasks only once both daemons are READY too. Every dependency in this Job is of this
+   kind, since the simulator's servers send no requests of their own.
+2. **A `WITH_CONSUMERS` Service on an `ANY_HOST` one.** This RFC allows it, so a traffic server that called the renderer
+   could list `Renderer` itself: every Step in Traffic's scope is then in Renderer's too.
+3. **An `ANY_HOST` Service on a `WITH_CONSUMERS` one.** This RFC rejects it, because the host the scheduler chooses for
+   the `ANY_HOST` Service need run no instance of the other (see [An `ANY_HOST` Service does not depend on a
+   `WITH_CONSUMERS` one](#an-any_host-service-does-not-depend-on-a-with_consumers-one)).
+4. **A Service on a form A daemon.** No Service is given the address of the `Controller` or `Physics` daemon: a
+   daemon's ports are readable only in its own Environment, here a Step Environment of `Simulate`, which hands them on
+   only to that Step's Sessions.
 
 The example needs what the detector example's Docker Environment needs, and also that it makes the Renderer's and the
-Policy's ports reachable from other hosts, since they are `ANY_HOST`. Because it wraps the two daemons, it must also
-list `ENV_DAEMON` and define the `onWrapDaemonRun` and `onWrapDaemonHealthCheck` hooks, or the Job is rejected when it
-is created. Each daemon's health check is a `COMMAND`, here a small program that waits for a gRPC channel to
-connect, because a wrapped daemon has no `TCP_CONNECT` probe (see [A wrapped daemon has no `TCP_CONNECT`
+Policy's ports reachable from other hosts, since they are `ANY_HOST`, and that it runs each Session's wrapped daemons
+and Tasks in one container, as §4.3.1 recommends, so the runtime reaches the daemons on `127.0.0.1`. Because it wraps
+the two daemons, it must also list `ENV_DAEMON` and define the `onWrapDaemonRun` and `onWrapDaemonHealthCheck` hooks, or
+the Job is rejected when it is created. Each daemon's health check is a `COMMAND`, here a small program that waits for a
+gRPC channel to connect, because a wrapped daemon has no `TCP_CONNECT` probe (see [A wrapped daemon has no `TCP_CONNECT`
 probe](#a-wrapped-daemon-has-no-tcp_connect-probe)). The Docker Environment must also make the `SceneDir` path visible
 in each container.
 
 Each Renderer and Policy instance serves every runtime of the Job at once, so each must accept several clients, while
 AlpaSim's design makes the runtime the central client of each server. Several copies of the renderer, across which a
 runtime balances its requests as AlpaSim's does, are close to RFC 0009's "Replicated Services" [Future
-Work](0009-service.md#future-work), a pool of identical daemons serving one client; a pool that many runtimes share
-would extend it. Sharing the servers across Jobs is outside both RFCs: each Job that uses a Service gets its own
-instance, even one a queue supplies (see [Services from Environment
-Templates](../wiki/How-Jobs-Are-Run.md#services-from-environment-templates)).
+Work](0009-service.md#future-work): a `replicas:` count that gives each consumer a list of `connectAddresses`. Sharing
+the servers across Jobs is outside both RFCs: each Job that uses a Service gets its own instance, even one a queue
+supplies (see [Services from Environment Templates](../wiki/How-Jobs-Are-Run.md#services-from-environment-templates)).
 
 ### Execution order
 
@@ -570,14 +574,15 @@ software. What it lacks is a placement on the consumers' host. `placement: WITH_
 
 Some applications are built from several such daemons, and need both forms and RFC 0009's Services at once.
 [AlpaSim](https://github.com/NVlabs/alpasim), an open-source autonomous-vehicle simulator, is one runtime and a set of
-gRPC server daemons (a renderer, a driver policy, a vehicle controller, a physics model, and an optional traffic
-simulator) whose only client is the runtime. The runtime drives the simulation loop over a batch of rollouts and
-balances its requests across copies of each server
+gRPC server daemons (a renderer, a driver policy, a vehicle controller, a physics model, and a traffic simulator, some
+of which a run may skip) whose only client is the runtime. The runtime drives the simulation loop over a batch of
+rollouts and balances its requests across copies of each server
 ([DESIGN.md](https://github.com/NVlabs/alpasim/blob/main/docs/DESIGN.md)). Its repository configures them to run
 together on one machine under Docker Compose, each in its own container, or on a cluster under Slurm. Its design ranks
-their compute needs as policy, then renderer, controller, traffic, and physics. On a farm, the cheap servers belong
-beside each runtime, and the policy and the renderer on GPU hosts of their own. [A driving simulator with both forms and
-RFC 0009 Services](#a-driving-simulator-with-both-forms-and-rfc-0009-services) shows such a Job.
+their compute needs, in general, as policy, then renderer, controller, traffic, and physics. On a farm, the servers low
+in that ranking belong beside each runtime, and the policy and the renderer on GPU hosts of their own. [A driving
+simulator with both forms and RFC 0009 Services](#a-driving-simulator-with-both-forms-and-rfc-0009-services) shows such
+a Job.
 
 ### How common these needs are
 
