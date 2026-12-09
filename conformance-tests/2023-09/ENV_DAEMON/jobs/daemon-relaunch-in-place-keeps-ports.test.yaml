@@ -1,4 +1,4 @@
-# Template Schemas §4.6 items 3 and 4 (D2): a daemon that exits while a Task
+# Template Schemas §4.6 items 3 and 4: a daemon that exits while a Task
 # runs is relaunched in place, without onEnter, with the same Env.Port number
 # and process environment, and the running Task carries on and completes. The
 # Task tells the first instance to exit, then waits for the second to answer on

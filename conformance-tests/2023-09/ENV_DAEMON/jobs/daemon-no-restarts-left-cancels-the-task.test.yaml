@@ -1,4 +1,4 @@
-# Template Schemas §4.6 item 5 (D2): with maxRestarts 0, a daemon that exits
+# Template Schemas §4.6 item 5: with maxRestarts 0, a daemon that exits
 # while a Task runs is FAILED, so the Environment has failed: the running Task
 # is canceled and fails, the Session fails, and the daemon's Environment's
 # onExit still runs. The Task tells the daemon to exit and then waits far longer
