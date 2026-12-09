@@ -289,6 +289,195 @@ render Session's, so each host needs two GPUs. To share one GPU, the template gi
 other reach the GPU some other way, which this specification does not provide. Each host runs two containers, and the
 scheduler gives each host's detector a `connectAddress` that the render's container reaches on that host.
 
+### A driving simulator with both forms and RFC 0009 Services
+
+This example runs a simulator built like [AlpaSim](https://github.com/NVlabs/alpasim) (see
+[Motivation](#motivation)): one runtime per Task, the only client of five gRPC servers. The servers' compute needs
+differ widely, so the Job places them in three ways:
+
+* The **controller** and **physics** servers are cheap and, in this example, installed in the runtime's image, so each
+  is a form A daemon in a Step Environment of `Simulate`, one per Session, in the runtime's container.
+* The **traffic** server is also cheap but has an image of its own, so it is a form B Service with `placement:
+  WITH_CONSUMERS`, one instance on each host that runs `Simulate` Tasks.
+* The **renderer** and the **policy** (AlpaSim's driver) each need a GPU, so they are RFC 0009 Services with the
+  default `ANY_HOST` placement: one instance each, on a GPU host the scheduler chooses, which every runtime of the Job
+  reaches over the network.
+
+The commands, image names, and flags below are illustrative, not AlpaSim's own; its wizard writes the real command
+lines and a network configuration file for the runtime.
+
+```yaml
+specificationVersion: "jobtemplate-2023-09"
+extensions: [SERVICE, COLOCATED_SERVICE, ENV_DAEMON, ENV_PARAMS, EXPR]
+name: "Driving Policy Evaluation"
+parameterDefinitions:
+  - name: SceneDir
+    type: PATH
+    objectType: DIRECTORY
+    dataFlow: IN
+  - name: ShardCount
+    type: INT
+    default: 64
+
+services:
+  # The heavy servers: ANY_HOST, one instance each for the Job, on a GPU host.
+  - name: Renderer
+    dependencies:
+      - environment: Docker
+        parameters:
+          Image: "example.com/sim-renderer:1"
+          Gpus: "all"
+    ports:
+      - name: grpc
+    healthCheck:
+      type: TCP_CONNECT
+      readinessTimeoutSeconds: 600
+    restartPolicy:
+      maxRestarts: 2
+      completedTasks: KEEP  # A finished rollout's logs stay valid.
+    script:
+      actions:
+        onRun:
+          command: renderer-server
+          args:
+            - "--listen"
+            - "{{ join_host_port(Service.Renderer.grpc.bindAddress, Service.Renderer.grpc.port) }}"
+            - "--scenes"
+            - "{{ Param.SceneDir }}"
+  - name: Policy
+    dependencies:
+      - environment: Docker
+        parameters:
+          Image: "example.com/sim-policy:1"
+          Gpus: "all"
+    ports:
+      - name: grpc
+    healthCheck:
+      type: TCP_CONNECT
+      readinessTimeoutSeconds: 600
+    restartPolicy:
+      maxRestarts: 2
+      completedTasks: KEEP
+    script:
+      actions:
+        onRun:
+          command: policy-server
+          args: ["--listen", "{{ join_host_port(Service.Policy.grpc.bindAddress, Service.Policy.grpc.port) }}"]
+  # A cheap server with an image of its own: one instance on each host that runs Simulate Tasks.
+  - name: Traffic
+    placement: WITH_CONSUMERS
+    dependencies:
+      - environment: Docker
+        parameters:
+          Image: "example.com/sim-traffic:1"
+    ports:
+      - name: grpc
+    healthCheck:
+      type: TCP_CONNECT
+    restartPolicy:
+      maxRestarts: 2
+      completedTasks: KEEP
+    script:
+      actions:
+        onRun:
+          command: traffic-server
+          args: ["--listen", "{{ join_host_port(Service.Traffic.grpc.bindAddress, Service.Traffic.grpc.port) }}"]
+
+steps:
+  - name: Simulate
+    dependencies:
+      - service: Renderer
+      - service: Policy
+      - service: Traffic
+      - environment: Docker
+        parameters:
+          Image: "example.com/sim-runtime:1"
+    parameterSpace:
+      taskParameterDefinitions:
+        - name: Shard
+          type: INT
+          range: "1-{{ Param.ShardCount }}"
+    stepEnvironments:
+      # The cheap servers that share the runtime's software: form A, one per Session, in its container.
+      - name: Controller
+        ports:
+          - name: grpc
+        variables:
+          CONTROLLER_ADDRESS: "127.0.0.1:{{ Env.Port.grpc }}"
+        healthCheck:
+          type: COMMAND  # Not TCP_CONNECT: the Docker Environment wraps this daemon.
+          readinessTimeoutSeconds: 60
+        restartPolicy:
+          maxRestarts: 2
+        script:
+          actions:
+            onDaemonRun:
+              command: controller-server
+              args: ["--listen", "127.0.0.1:{{ Env.Port.grpc }}"]
+            onDaemonHealthCheck:
+              command: grpc-ready
+              args: ["127.0.0.1:{{ Env.Port.grpc }}"]
+      - name: Physics
+        ports:
+          - name: grpc
+        variables:
+          PHYSICS_ADDRESS: "127.0.0.1:{{ Env.Port.grpc }}"
+        healthCheck:
+          type: COMMAND
+          readinessTimeoutSeconds: 60
+        restartPolicy:
+          maxRestarts: 2
+        script:
+          actions:
+            onDaemonRun:
+              command: physics-server
+              args: ["--listen", "127.0.0.1:{{ Env.Port.grpc }}", "--scenes", "{{ Param.SceneDir }}"]
+            onDaemonHealthCheck:
+              command: grpc-ready
+              args: ["127.0.0.1:{{ Env.Port.grpc }}"]
+    script:
+      actions:
+        onRun:
+          command: bash
+          args:
+            - "-c"
+            - >-
+              run-rollouts --shard "$1" --of "$2" --scenes "$3"
+              --controller "$CONTROLLER_ADDRESS" --physics "$PHYSICS_ADDRESS"
+              --traffic "$4" --renderer "$5" --policy "$6"
+            - "run-rollouts"
+            - "{{ Task.Param.Shard }}"
+            - "{{ Param.ShardCount }}"
+            - "{{ Param.SceneDir }}"
+            - "{{ join_host_port(Service.Traffic.grpc.connectAddress, Service.Traffic.grpc.port) }}"
+            - "{{ join_host_port(Service.Renderer.grpc.connectAddress, Service.Renderer.grpc.port) }}"
+            - "{{ join_host_port(Service.Policy.grpc.connectAddress, Service.Policy.grpc.port) }}"
+```
+
+The dependencies point one way: from the runtime's side to the servers. `Simulate` lists all three Services, which puts
+it in each one's scope, and a Session's Tasks wait until the Renderer and the Policy are READY, the Traffic instance on
+their own host is READY, and both daemons in their Session are READY. This RFC also lets a `WITH_CONSUMERS` Service
+depend on an `ANY_HOST` one, so a traffic server that called the renderer could list `Renderer` itself. The reverse is
+rejected: an `ANY_HOST` Service may not depend on a `WITH_CONSUMERS` one, because the host the scheduler chooses for
+it need run no instance (see [An `ANY_HOST` Service does not depend on a `WITH_CONSUMERS`
+one](#an-any_host-service-does-not-depend-on-a-with_consumers-one)). A daemon's ports are readable only in its own
+Environment, so no Service can read a form A daemon at all. Neither restriction affects this simulator, whose servers
+send no requests of their own.
+
+The example needs what the detector example's Docker Environment needs, and, because the Docker Environment wraps the
+two daemons, also `ENV_DAEMON` and its `onWrapDaemonRun` and `onWrapDaemonHealthCheck` hooks, or the Job is rejected
+when it is created. Each daemon's health check is a `COMMAND`, here a small program that waits for a gRPC channel to
+connect, because a wrapped daemon has no `TCP_CONNECT` probe (see [A wrapped daemon has no `TCP_CONNECT`
+probe](#a-wrapped-daemon-has-no-tcp_connect-probe)). The Docker Environment must also make the `SceneDir` path visible
+in each container.
+
+Each Renderer and Policy instance serves every runtime of the Job at once, so each must accept several clients, while
+AlpaSim's design describes the runtime as the one client of each server. A pool of renderer copies that the
+runtimes share, as AlpaSim's runtime balances its requests across copies of a server, is RFC 0009's "Replicated
+Services" [Future Work](0009-service.md#future-work). Sharing the servers across Jobs is outside both RFCs: each Job
+that uses a Service gets its own instance, even one a queue supplies (see [Services from Environment
+Templates](../wiki/How-Jobs-Are-Run.md#services-from-environment-templates)).
+
 ### Execution order
 
 For a Session of the asset cache example, with a queue's Conda Environment `C`, the Step Environment `AssetCache`, and
@@ -367,6 +556,17 @@ The second form is for a daemon that needs software of its own. A render and a d
 images cannot share a Session: a Docker Environment runs every action of a Session in one container. A Service Session
 already enters Environments of its own, with its own Environment parameters, as RFC 0009 lets a Service ask for its own
 software. What it lacks is a placement on the consumers' host. `placement: WITH_CONSUMERS` adds it.
+
+Some applications are built from several such daemons, and need both forms and RFC 0009's Services at once.
+[AlpaSim](https://github.com/NVlabs/alpasim), an open-source autonomous-vehicle simulator, is one runtime and a set of
+gRPC server daemons (a renderer, a driver policy, a vehicle controller, a physics model, and an optional traffic
+simulator) whose only client is the runtime. The runtime drives the simulation loop over a batch of rollouts and
+balances its requests across copies of each server
+([DESIGN.md](https://github.com/NVlabs/alpasim/blob/main/docs/DESIGN.md)). Its repository configures them to run
+together on one machine under Docker Compose, each in its own container, or on a cluster under Slurm. Its design ranks
+their compute needs as policy, then renderer, controller, traffic, and physics. On a farm, the cheap servers belong
+beside each runtime, and the policy and the renderer on GPU hosts of their own. [A driving simulator with both forms and
+RFC 0009 Services](#a-driving-simulator-with-both-forms-and-rfc-0009-services) shows such a Job.
 
 ### How common these needs are
 
