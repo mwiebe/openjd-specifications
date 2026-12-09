@@ -466,10 +466,11 @@ How the parts of the Job may depend on one another:
 
 1. **A Step on a Service, of either placement.** `Simulate` lists all three Services, which puts it in each one's scope.
    A `Simulate` Session enters `Controller` and `Physics` only once the Renderer, the Policy, and the Traffic instance
-   on its host are READY, and runs Tasks only once both daemons are READY too. Every dependency in this Job is of this
-   kind, since the simulator's servers send no requests of their own.
-2. **A `WITH_CONSUMERS` Service on an `ANY_HOST` one.** This RFC allows it, so a traffic server that called the renderer
-   could list `Renderer` itself: every Step in Traffic's scope is then in Renderer's too.
+   on its host are READY, and runs Tasks only once both daemons are READY too. Every dependency between this Job's
+   Steps and Services is of this kind, since the simulator's servers send no requests of their own.
+2. **A `WITH_CONSUMERS` Service on an `ANY_HOST` one.** This RFC allows it: if the traffic server called the renderer,
+   `Traffic` could list `Renderer` in its own `dependencies`, and §9.1 would put every Step in Traffic's scope into
+   Renderer's, so the Renderer runs wherever a Traffic host instance does.
 3. **An `ANY_HOST` Service on a `WITH_CONSUMERS` one.** This RFC rejects it, because the host the scheduler chooses for
    the `ANY_HOST` Service need run no instance of the other (see [An `ANY_HOST` Service does not depend on a
    `WITH_CONSUMERS` one](#an-any_host-service-does-not-depend-on-a-with_consumers-one)).
@@ -486,9 +487,9 @@ gRPC channel to connect, because a wrapped daemon has no `TCP_CONNECT` probe (se
 probe](#a-wrapped-daemon-has-no-tcp_connect-probe)). The Docker Environment must also make the `SceneDir` path visible
 in each container.
 
-Each Renderer and Policy instance serves every runtime of the Job at once, so each must accept several clients, while
-AlpaSim's design makes the runtime the central client of each server. Several copies of the renderer, across which a
-runtime balances its requests as AlpaSim's does, are close to RFC 0009's "Replicated Services" [Future
+Each Renderer and Policy instance serves every runtime of the Job at once, so each must accept several runtimes as
+clients, where AlpaSim's own deployments give each server one runtime as its client. Several copies of the renderer,
+across which a runtime balances its requests as AlpaSim's does, are close to RFC 0009's "Replicated Services" [Future
 Work](0009-service.md#future-work): a `replicas:` count that gives each consumer a list of `connectAddresses`. Sharing
 the servers across Jobs is outside both RFCs: each Job that uses a Service gets its own instance, even one a queue
 supplies (see [Services from Environment Templates](../wiki/How-Jobs-Are-Run.md#services-from-environment-templates)).
@@ -572,10 +573,10 @@ images cannot share a Session: a Docker Environment runs every action of a Sessi
 already enters Environments of its own, with its own Environment parameters, as RFC 0009 lets a Service ask for its own
 software. What it lacks is a placement on the consumers' host. `placement: WITH_CONSUMERS` adds it.
 
-Some applications are built from several such daemons, and need both forms and RFC 0009's Services at once.
-[AlpaSim](https://github.com/NVlabs/alpasim), an open-source autonomous-vehicle simulator, is one runtime and a set of
-gRPC server daemons (a renderer, a driver policy, a vehicle controller, a physics model, and a traffic simulator, some
-of which a run may skip) whose only client is the runtime. The runtime drives the simulation loop over a batch of
+Some applications are built from several daemons of different kinds, and need both forms and RFC 0009's Services at
+once. [AlpaSim](https://github.com/NVlabs/alpasim), an open-source autonomous-vehicle simulator, is one runtime and a
+set of gRPC server daemons (a renderer, a driver policy, a vehicle controller, a physics model, and a traffic simulator,
+some of which a run may skip) whose only client is the runtime. The runtime drives the simulation loop over a batch of
 rollouts and balances its requests across copies of each server
 ([DESIGN.md](https://github.com/NVlabs/alpasim/blob/main/docs/DESIGN.md)). Its repository configures them to run
 together on one machine under Docker Compose, each in its own container, or on a cluster under Slurm. Its design ranks
