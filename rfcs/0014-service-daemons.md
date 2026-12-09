@@ -292,7 +292,7 @@ scheduler gives each host's detector a `connectAddress` that the render's contai
 ### A driving simulator with both forms and RFC 0009 Services
 
 This example runs a simulator built like [AlpaSim](https://github.com/NVlabs/alpasim) (see
-[Motivation](#motivation)): one runtime per Task, the only client of five gRPC servers. The servers' compute needs
+[Motivation](#motivation)): one runtime per Task, which is a client of five gRPC servers. The servers' compute needs
 differ widely, so the Job places them in three ways:
 
 * The **controller** and **physics** servers are cheap and, in this example, installed in the runtime's image, so each
@@ -327,6 +327,10 @@ services:
         parameters:
           Image: "example.com/sim-renderer:1"
           Gpus: "all"
+    hostRequirements:
+      amounts:
+        - name: amount.worker.gpu
+          min: 1
     ports:
       - name: grpc
     healthCheck:
@@ -350,6 +354,10 @@ services:
         parameters:
           Image: "example.com/sim-policy:1"
           Gpus: "all"
+    hostRequirements:
+      amounts:
+        - name: amount.worker.gpu
+          min: 1
     ports:
       - name: grpc
     healthCheck:
@@ -461,21 +469,24 @@ depend on an `ANY_HOST` one, so a traffic server that called the renderer could 
 rejected: an `ANY_HOST` Service may not depend on a `WITH_CONSUMERS` one, because the host the scheduler chooses for
 it need run no instance (see [An `ANY_HOST` Service does not depend on a `WITH_CONSUMERS`
 one](#an-any_host-service-does-not-depend-on-a-with_consumers-one)). A daemon's ports are readable only in its own
-Environment, so no Service can read a form A daemon at all. Neither restriction affects this simulator, whose servers
-send no requests of their own.
+Environment, and a daemon serves only the Session it runs in, so no Service can reach the `Controller` or `Physics`
+daemon of a `Simulate` Session. Neither restriction affects this simulator, whose servers send no requests of their
+own.
 
-The example needs what the detector example's Docker Environment needs, and, because the Docker Environment wraps the
-two daemons, also `ENV_DAEMON` and its `onWrapDaemonRun` and `onWrapDaemonHealthCheck` hooks, or the Job is rejected
-when it is created. Each daemon's health check is a `COMMAND`, here a small program that waits for a gRPC channel to
+The example needs what the detector example's Docker Environment needs, and also that it makes the Renderer's and the
+Policy's ports reachable from other hosts, since they are `ANY_HOST`. Because it wraps the two daemons, it must also
+list `ENV_DAEMON` and define the `onWrapDaemonRun` and `onWrapDaemonHealthCheck` hooks, or the Job is rejected when it
+is created. Each daemon's health check is a `COMMAND`, here a small program that waits for a gRPC channel to
 connect, because a wrapped daemon has no `TCP_CONNECT` probe (see [A wrapped daemon has no `TCP_CONNECT`
 probe](#a-wrapped-daemon-has-no-tcp_connect-probe)). The Docker Environment must also make the `SceneDir` path visible
 in each container.
 
 Each Renderer and Policy instance serves every runtime of the Job at once, so each must accept several clients, while
-AlpaSim's design describes the runtime as the one client of each server. A pool of renderer copies that the
-runtimes share, as AlpaSim's runtime balances its requests across copies of a server, is RFC 0009's "Replicated
-Services" [Future Work](0009-service.md#future-work). Sharing the servers across Jobs is outside both RFCs: each Job
-that uses a Service gets its own instance, even one a queue supplies (see [Services from Environment
+AlpaSim's design makes the runtime the central client of each server. Several copies of the renderer, across which a
+runtime balances its requests as AlpaSim's does, are close to RFC 0009's "Replicated Services" [Future
+Work](0009-service.md#future-work), a pool of identical daemons serving one client; a pool that many runtimes share
+would extend it. Sharing the servers across Jobs is outside both RFCs: each Job that uses a Service gets its own
+instance, even one a queue supplies (see [Services from Environment
 Templates](../wiki/How-Jobs-Are-Run.md#services-from-environment-templates)).
 
 ### Execution order
@@ -570,8 +581,8 @@ RFC 0009 Services](#a-driving-simulator-with-both-forms-and-rfc-0009-services) s
 
 ### How common these needs are
 
-Each example above is a pattern in common tools rather than one company's way of working: per-node caches such as
-CernVM-FS, or the cache daemons of DCC asset systems; inference servers such as Triton or vLLM run beside batch
+Each of the five needs above is a pattern in common tools rather than one company's way of working: per-node caches
+such as CernVM-FS, or the cache daemons of DCC asset systems; inference servers such as Triton or vLLM run beside batch
 clients; FlexLM-style license proxies; node-local log shippers. Kubernetes added native sidecar containers in 1.28, and
 Nomad added sidecar tasks, because the same need arose for every kind of workload (see [Prior Art](#prior-art)). In
 OpenJD the need shows as Environments with `nohup` in their `onEnter`.
@@ -1160,7 +1171,7 @@ Sessions and Service Sessions, which `openjd run` runs. At this RFC's head, on L
 `openjd run` pass all 100 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment templates,
 and 30 jobs), and still pass all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under
 `conformance-tests/2023-09/ENV_PARAMS` that run there. `COLOCATED_SERVICE` is not started: the prototype does not know
-the `placement` field, so the 8 valid templates among the 17 tests under `conformance-tests/2023-09/COLOCATED_SERVICE`
+the `placement` field, so the 9 valid templates among the 18 tests under `conformance-tests/2023-09/COLOCATED_SERVICE`
 fail.
 
 These parts of the proposal changed while the prototype was developed alongside it:
