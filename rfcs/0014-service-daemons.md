@@ -205,8 +205,13 @@ of the Job Template's Services and of later attachments' Services run a proxy to
 that should run only in some Sessions lists `ENV_PARAMS` and uses RFC 0010's `activation`. On a queue that also attaches
 a Docker Environment, the administrator attaches this one after it, so the proxy runs in the Tasks' container and they
 reach it on its loopback interface. The Docker Environment must then define the daemon wrap hooks, or every Job whose
-Sessions enter both is rejected. Attached before it, the proxy would run on the host, where a Task in a container
-without host networking cannot reach `127.0.0.1` of the host.
+Sessions enter both is rejected. The proxy's command then runs in each Session's own image, so `license-proxy` must be
+installed in every image that the queue's Jobs use, beside the licensed software that needs it. Attached before the
+Docker Environment, the proxy would run on the host, where a Task in a container without host networking cannot reach
+`127.0.0.1` of the host. So a queue-level daemon and a container wrapper work together in one of two ways, and this RFC
+recommends the first: attach the daemon after the wrapper and install it in every image, which keeps each container's
+network its own; or, where the images cannot all carry it, run the containers with host networking and attach the
+daemon before the wrapper, so it runs on the host.
 
 Each Session runs its own proxy, so a host that runs several Sessions at once has one license client for each. A proxy
 that should be the license server's one client on a host for a Job is a `WITH_CONSUMERS` Service instead (form B),
@@ -474,7 +479,7 @@ How the parts of the Job may depend on one another:
    Steps and Services is of this kind, since the simulator's servers send no requests of their own.
 2. **A `WITH_CONSUMERS` Service on an `ANY_HOST` one.** This RFC allows it: if the traffic server called the renderer,
    `Traffic` could list `Renderer` in its own `dependencies`, and §9.1 would put every Step in Traffic's scope into
-   Renderer's, so the Renderer runs wherever a Traffic host instance does.
+   Renderer's, so the Renderer is running whenever a Traffic host instance is.
 3. **An `ANY_HOST` Service on a `WITH_CONSUMERS` one.** This RFC rejects it, because the host the scheduler chooses for
    the `ANY_HOST` Service need run no instance of the other (see [An `ANY_HOST` Service does not depend on a
    `WITH_CONSUMERS` one](#an-any_host-service-does-not-depend-on-a-with_consumers-one)).
@@ -553,7 +558,8 @@ pipelines:
    of results built up across the Session's Tasks.
 
 All of these exist today, and template authors write them by hand. The usual pattern starts the process in an
-Environment's `onEnter` with `nohup` or `&`, writes its process ID to a file, and kills it in `onExit`. That pattern has
+Environment's `onEnter` with `nohup` or `&`, records its process ID, in a file or with `openjd_env`, and kills it in
+`onExit`. That pattern has
 four problems. Nothing waits for the process to be ready, so the first Task races it. Nothing notices when it dies, so
 later Tasks fail one after another without a cause in the log. Nothing reliably stops it: an `onExit` that stops it
 must find the process ID in a file and hope it is current, and a process left behind by a canceled or failed Session can
@@ -595,7 +601,11 @@ Each of the five needs above is a pattern in common tools rather than one compan
 such as CernVM-FS, or the cache daemons of DCC asset systems; inference servers such as Triton or vLLM run beside batch
 clients; FlexLM-style license proxies; node-local log shippers. Kubernetes added native sidecar containers in 1.28, and
 Nomad added sidecar tasks, because the same need arose for every kind of workload (see [Prior Art](#prior-art)). In
-OpenJD the need shows as Environments with `nohup` in their `onEnter`.
+OpenJD the need shows as Environments with `nohup` in their `onEnter`, such as the Step Environment of AWS Deadline
+Cloud's
+[job_env_daemon_process](https://github.com/aws-deadline/deadline-cloud-samples/tree/mainline/job_bundles/job_env_daemon_process)
+sample, which starts a Python daemon with `nohup ... &`, passes its process ID to the Tasks and `onExit` with
+`openjd_env`, and kills it with `kill -9` in `onExit`.
 
 ## Specification
 
@@ -857,6 +867,18 @@ its policy is on the `<Service>`. Being an Environment's action gives the daemon
 * **Files and wrapping.** It gets its script's `let` and embedded files, and a wrapper can wrap it with one new pair of
   hooks, as RFC 0009 added the `onWrapService*` hooks.
 
+### New wrap hooks rather than `onWrapTaskRun`
+
+A wrapper's `onWrapTaskRun` already runs a command inside its container, and could in principle run a daemon too. This
+RFC adds `onWrapDaemonRun` and `onWrapDaemonHealthCheck` instead, for three reasons. `onWrapTaskRun` describes a Task:
+it has `WrappedStep.*`, for which a daemon, an action of an Environment, has no value. A wrapper written before this
+RFC runs its hooks one at a time, because a Session runs one action at a time, and nothing says it tolerates an
+invocation that runs for the whole Session beside the Tasks' own; §4.6 item 10 requires that only of a wrapper that
+defines the daemon hooks. And a wrapper that was not written for daemons must be detectable, so that a Job whose daemon
+it would wrap is rejected (see [Backward compatibility](#backward-compatibility)) rather than run with the daemon
+outside the container or through a hook that was not written for it. RFC 0009 likewise gives a Service's actions their
+own `onWrapService*` hooks rather than reusing RFC 0008's.
+
 ### The names
 
 `onDaemonRun` names the action by the lifetime of its process. Plain `onRun` was rejected because in a Step it is a
@@ -1040,9 +1062,13 @@ wrapper either supports daemons or does not.
 
 A `WITH_CONSUMERS` Service runs one instance per host, which every Session of the Job on that host shares. This is the
 natural reading of "on the same host", and it is what lets several Sessions share a loaded model or a cache. One
-instance per Task Session was rejected for this RFC: it would cost an instance per Session, and its need, software of
-its own for one Session's daemon, is met by form A in a Session that enters the software it needs. It can be added
-later as another `placement` value. A field choosing between the two was rejected for the same reason.
+instance per Task Session was rejected for this RFC. It would cost a Service Session for each Task Session, and it
+would need rules that none of this RFC's examples needs: a Service Session started and ended with each Task Session,
+and a failure of either tied to the other. The examples that need software of their own, the detector and AlpaSim's
+traffic server, are served by one instance per host. What is lost is a daemon with software of its own whose state
+must belong to one Session, which has no form in this RFC: form A runs in the Tasks' software, in their container when
+a Docker Environment wraps the Session, and form B is shared by the host's Sessions. One instance per Session can be
+added later as another `placement` value. A field choosing between the two was rejected for the same reason.
 
 ### Each host has its own restarts, and one host's failure fails the Service
 

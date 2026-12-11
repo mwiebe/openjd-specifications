@@ -2702,9 +2702,10 @@ require of it, also satisfies this requirement. With the `ENV_DAEMON` extension,
 >    `onWrapEnvEnter`, `onWrapEnvExit`, and the four `onWrapService*` hooks if any Service Session enters it. The check
 >    is over the actions a kind of session may run, not the actions a particular template defines, except for the two
 >    `ENV_DAEMON` hooks: a wrapping environment must define `onWrapDaemonRun` and `onWrapDaemonHealthCheck` when a
->    session that enters it may enter, after it, an environment that defines `onDaemonRun`, whichever kind of session
->    that is (a Step's, or a Service's with a non-empty scope), and whatever its own document declares ([Environment
->    daemons](#46-environment-daemons-extension-env_daemon)). It need not define them otherwise, so a wrapper written
+>    session that enters it enters, after it, an environment that defines `onDaemonRun`, whichever kind of session
+>    that is (a Step's, or a Service's with a non-empty scope), and whatever its own document declares. [Wrapped
+>    daemons](#463-wrapped-daemons) gives the stage at which this is checked, by what is known of the environments a
+>    session enters. It need not define them otherwise, so a wrapper written
 >    before `ENV_DAEMON` keeps working for every Job whose inner environments run no daemon. A hook for a kind of action
 >    that never runs inside the wrapper is permitted and wraps nothing, so a wrapper that defines all nine hooks may be
 >    attached to any queue. A future extension that adds a kind of action adds its hook to the table. A wrapping
