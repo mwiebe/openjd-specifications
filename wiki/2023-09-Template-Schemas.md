@@ -2978,18 +2978,31 @@ daemon's lifecycle for template authors. The rules are:
    *onExit* or the *onEnter* it runs is a failure of the Environment, as when entering it. Nothing has read the old
    numbers but the Environment itself, since nothing after it has started.
 
-   Whenever *onDaemonRun* exits, on its own or after the runtime canceled it, and whether or not the exit is a failure,
-   the runtime must terminate what remains of its process tree, as a `TERMINATE` cancelation does
-   ([&lt;CancelationMethodTerminate&gt;](#531-cancelationmethodterminate)), before it relaunches *onDaemonRun*,
-   re-enters the Environment, or runs the Environment's *onExit*, so that no process of the old instance holds the
-   daemon's ports or files when the next instance or *onExit* starts. A `NOTIFY_THEN_TERMINATE` cancelation kills the
-   tree only if the command is still running when its notify period ends, so a daemon that exits on the notify signal
-   can leave processes behind, which this rule terminates too. Output that such a process still holds open when
-   *onDaemonRun* exits is not output of a running instance: the runtime should read it for a short time, a few seconds
-   at most, and log it as the daemon's (item 8). It honors no `openjd_*` message in that output, though an
-   `openjd_redacted_env` value there is still redacted from the log, and nothing in it makes the daemon READY or keeps
-   it READY (item 2). The runtime finishes reading it before it relaunches *onDaemonRun* or re-enters the Environment,
-   so that the lines of two instances do not interleave.
+   When *onDaemonRun* exits, on its own or after the runtime canceled it, and whether or not the exit is a failure, the
+   runtime deals with what the instance leaves behind as follows, before it relaunches *onDaemonRun*, re-enters the
+   Environment, or runs the Environment's *onExit*:
+
+   1. **The process group.** The runtime launches each instance in an operating-system grouping of its own that the
+      processes it starts join by default, such as a POSIX process group or a Windows Job Object. It must terminate
+      every process still in that grouping, as a `TERMINATE` cancelation does
+      ([&lt;CancelationMethodTerminate&gt;](#531-cancelationmethodterminate)), so that no process of the old instance
+      holds the daemon's ports or files when the next instance or *onExit* starts. This applies after a
+      `NOTIFY_THEN_TERMINATE` cancelation too, which kills the tree only if the command is still running when its
+      notify period ends: a daemon that exits on the notify signal and leaves children running has them terminated
+      then.
+   2. **A process that left the group.** A process that leaves that grouping, as one started with `setsid` does, may
+      survive case 1. The runtime should terminate it too where it can attribute it to the instance by other means,
+      such as a Linux cgroup. A daemon that must leave nothing behind keeps its processes in its group.
+   3. **A wrapped daemon.** For a daemon that a wrapper runs (item 10), cases 1 and 2 reach the processes of
+      *onWrapDaemonRun*, not those it starts in a context of its own, such as a container, which the runtime does not
+      see. Such a wrapper keeps *onWrapDaemonRun* running until what it started there has ended, and should give it a
+      `NOTIFY_THEN_TERMINATE` cancelation, so that on the notify signal it can end the daemon there before it exits.
+   4. **Output after the exit.** Output that a process still holds open after case 1 is not output of a running
+      instance. The runtime should read it until it closes or for a few seconds at most, and log it as the daemon's
+      (item 8). It honors no `openjd_*` message in it, though an `openjd_redacted_env` value there is still redacted
+      from the log, and nothing in it makes the daemon READY or keeps it READY (item 2). The runtime finishes reading
+      it before it relaunches *onDaemonRun* or re-enters the Environment, so that the lines of two instances do not
+      interleave.
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
    Session's running Task (or, with `TASK_CHUNKING`, Chunk) or *onEnter*, which fails, and in a Service Session the
    Service's running action is canceled as [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint 7
@@ -3017,8 +3030,8 @@ daemon's lifecycle for template authors. The rules are:
    that is not READY at that moment is canceled at once, with its cancelation method, and the exit does not wait for it
    to become READY. The Session exits every Environment entered after this one, in reverse order, and then this one: it
    cancels *onDaemonRun* if it is still running, with its cancelation method, cancels an *onDaemonHealthCheck* in
-   progress, waits for both to exit, terminates what remains of the process tree of *onDaemonRun* (item 4), and then
-   runs the Environment's *onExit*. A daemon that is not running, because it
+   progress, waits for both to exit, terminates what *onDaemonRun* left behind (item 4), and then runs the
+   Environment's *onExit*. A daemon that is not running, because it
    failed or was never launched, is not canceled. So the *onExit* of an Environment entered after this one may run while
    the daemon is not running, because it was not READY when the exit began or failed during it, and should tolerate
    that.
@@ -3048,9 +3061,9 @@ daemon's lifecycle for template authors. The rules are:
 10. **Wrapping.** Under the `WRAP_ACTIONS` extension, the *onDaemonRun* and *onDaemonHealthCheck* of an Environment
     entered after the wrapping environment run as its *onWrapDaemonRun* and *onWrapDaemonHealthCheck*
     ([&lt;EnvironmentActions&gt;](#43-environmentactions) `WRAP_ACTIONS` constraint 6). A failed *onWrapDaemonRun* is
-    a failure of the daemon, and an *onWrapDaemonHealthCheck* invocation's exit status is one probe result. The process
-    tree of item 4 is then that of *onWrapDaemonRun*; a wrapper that runs the daemon in a context of its own, such as a
-    container, should end what it started there when *onWrapDaemonRun* exits or is canceled. The
+    a failure of the daemon, and an *onWrapDaemonHealthCheck* invocation's exit status is one probe result. What the
+    runtime terminates when the daemon exits is then what *onWrapDaemonRun* left behind, and a wrapper that runs the
+    daemon in a context of its own, such as a container, ends it there itself (item 4, case 3). The
     wrapping environment's own daemon, and that of an Environment entered before it, is not wrapped. A wrapper that
     defines the daemon hooks must tolerate concurrent invocation of all of its hooks, since *onWrapDaemonRun* runs
     while *onWrapTaskRun*, *onWrapEnvEnter*, *onWrapEnvExit*, *onWrapDaemonHealthCheck*, and, in a Service Session,
@@ -3113,8 +3126,8 @@ daemon's or, with the `SERVICE` extension and as far as the runtime knows them (
 keeps the number for the Environment until the Session exits the Environment, across relaunches of *onDaemonRun*
 ([Environment daemons](#46-environment-daemons-extension-env_daemon) item 4). For a daemon that a wrapper wraps, the
 number is chosen on the Worker Host, and may be in use in the context the wrapper runs the daemon in, such as a
-container or another host. A daemon whose *onDaemonRun* exits, as one that cannot bind its number does, before it has
-been READY since the Session entered the Environment is re-entered with new numbers by item 4 while restarts remain,
+container or another host. A daemon whose *onDaemonRun* exits on its own, as one that cannot bind its number does,
+before it has been READY since the Session entered the Environment is re-entered with new numbers by item 4 while restarts remain,
 which uses a restart. With the `SERVICE` extension the
 scheduler allocates a Service Session's ports ([&lt;ServicePort&gt;](#93-serviceport)) while the runtime allocates a
 daemon's, so on a host that runs both they should allocate from one record of the numbers in use there, or the scheduler
