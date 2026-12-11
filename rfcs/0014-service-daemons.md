@@ -1119,8 +1119,9 @@ would be lost anyway with any state of the instance it depended on, and the reme
 any work that cannot survive it: require `attr.worker.preemptible` to be `false`, which How Jobs Are Run advises for
 `RERUN` Services.
 
-Host loss is the one place where form B consults `completedTasks` with `maxRestarts: 0`, which RFC 0009 lets a
-template omit, and RFC 0009 gives no reading of the omission. Under RFC 0009 it cannot matter on host loss, which is
+RFC 0009 lets a template omit `completedTasks` when `maxRestarts` is 0, and says how the omission is read in each case
+where it matters. The loss of a host instance's host is the one case of form B that it does not cover. Under RFC 0009
+the omission cannot matter on host loss, which is
 an instance failure, and with no restarts the Service is FAILED. Here the host instance is lost without the Service
 failing, so the omitted value needs a reading. This RFC reads it as `RERUN`, as RFC 0009 reads an omitted value in the
 other places where a new instance replaces the one the scope's Tasks ran against (when a Service it depends on begins
@@ -1128,7 +1129,7 @@ a new Service Session, and when a `RERUN` returns a Step it lists), and as the "
 B](#form-b-a-service-placed-with-its-consumers) already treats it as not `KEEP`. The alternative, reading it as `KEEP`,
 would keep results that may depend on the lost instance's state, which RFC 0009 asks an author to declare with
 `completedTasks: KEEP` rather than assume. The cost is borne by the shortest `WITH_CONSUMERS` template, which gives no
-`restartPolicy`: it returns the Tasks that completed on a lost host, as its host instances already are never ended
+`restartPolicy`: it returns the Tasks that completed on a lost host, and its host instances are already never ended
 early. An author whose results do not depend on the instance gives `completedTasks: KEEP`.
 
 ### Ending a host instance early only under `KEEP`
@@ -1267,9 +1268,9 @@ These were hard to implement or are left open:
    Output a child still holds is read for one more
    second and logged, and the only message honored in it is `openjd_redacted_env`, whose value is still redacted; a
    relaunch waits for it. When a daemon exits, the rest of its process group is killed. This experience is the reason
-   for [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4's rules on what an
-   exit leaves behind, which ask for the whole process tree; a group kill misses a child that leaves the group (item 4
-   below).
+   for [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4's cases on what an
+   exit leaves behind. The prototype meets case 1, the process group, and does not yet find a child that leaves the
+   group, which case 2 asks for only where the runtime can attribute it (item 4 below).
 3. **The cancel of every action.** Making a daemon's cancel follow its cancelation method changed how `openjd-sessions`
    cancels any action: after a `NOTIFY_THEN_TERMINATE` cancel the action's output is read until the end of its notify
    period rather than for a few seconds, a later and shorter cancel still applies, the process is waited for after a
