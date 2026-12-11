@@ -300,12 +300,14 @@ because another process took its port: while restarts remain, the **Session** th
 it again with new numbers, running its `onExit` and `onEnter` again, which counts as one restart.
 
 The daemon has exited when the process that `onDaemonRun` launched exits, even if processes it started go on running,
-so `onDaemonRun` must keep the daemon in the foreground. Many daemons put themselves in the background by default; run
-such a daemon with its foreground option, or `exec` it from a shell line, or the **Session** sees it exit at once. When
-`onDaemonRun` exits on its own, the **Session** terminates whatever processes it left behind, and logs for a few
-seconds what they still print, before it relaunches the daemon or runs `onExit`. It does the same after it cancels
-`onDaemonRun`, since a daemon that exits on the notify signal of a `NOTIFY_THEN_TERMINATE` cancelation can leave its
-children running.
+so `onDaemonRun` must keep the daemon in the foreground. Many daemons put themselves in the background by default, and
+the **Session** then sees them exit at once: run such a daemon with its foreground option, for example
+`nginx -g 'daemon off;'`, and from a shell line `exec` the foreground command, so that no shell stands between it and the
+**Session**. When `onDaemonRun` exits, on its own or after the **Session** cancels it, the **Session** terminates the
+processes still in the daemon's process group before it relaunches the daemon or runs `onExit`, and logs for a few
+seconds what a process that escaped still prints. A process that the daemon starts with `setsid` leaves the group and
+may survive. On a `NOTIFY_THEN_TERMINATE` cancelation, the process that `onDaemonRun` launched should wait for its
+children to stop before it exits, since any still in its group are killed when it exits.
 
 When a daemon fails, the **Session** relaunches it in place, as many times as the **Environment**'s `restartPolicy`
 allows. A daemon fails when `onDaemonRun` exits before the **Session** begins to exit its **Environment**, prints
