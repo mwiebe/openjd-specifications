@@ -665,7 +665,8 @@ items 12 to 14 add three fields to `<Environment>`, each permitted only with `on
 
 The new [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) gives the daemon's rules
 in eleven items: when it is launched and with which environment variables, how §9.4 is read for it and what it holds
-back until READY, what is a failure, the restart in place, and the re-entry with new port numbers that replaces it when
+back until READY, what is a failure, the restart in place, what the runtime does with the processes and output that
+an exit of `onDaemonRun` leaves behind, and the re-entry with new port numbers that replaces it when
 a daemon with ports exits before it has been READY since the Session entered the Environment, what FAILED does to the Session, how an exit of the daemon's
 own Environment, and only that, cancels the daemon without waiting for it, which `openjd_*` messages count, the actions
 that now run at the same time, several daemons in one Session, wrapping, and a daemon in a Service Session. It ends with
@@ -1223,9 +1224,11 @@ These were hard to implement or are left open:
    exited, since the two events can reach the runtime together; two places, the wait before a Task and the cancel of the
    whole Session, do not yet, so there an exit that reaches a slow runtime together with them can be ordered either way.
    Output a child still holds is read for one more
-   second and logged, and the only message honored in it is `openjd_redacted_env`, whose value is still redacted
-   ([§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 2); a relaunch waits
-   for it. When a daemon exits, the rest of its process group is killed.
+   second and logged, and the only message honored in it is `openjd_redacted_env`, whose value is still redacted; a
+   relaunch waits for it. When a daemon exits, the rest of its process group is killed. This experience is the reason
+   for [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4's rules on what an
+   exit leaves behind, which ask for the whole process tree; a group kill misses a child that leaves the group (item 4
+   below).
 3. **The cancel of every action.** Making a daemon's cancel follow its cancelation method changed how `openjd-sessions`
    cancels any action: after a `NOTIFY_THEN_TERMINATE` cancel the action's output is read until the end of its notify
    period rather than for a few seconds, a later and shorter cancel still applies, the process is waited for after a
