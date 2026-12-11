@@ -91,7 +91,8 @@ within. A failed Task will result in a failed **Session**, which will subsequent
 Session** has two exceptions to this rule (see [Services](#services)). With the ENV_DAEMON extension, a daemon gives any
 **Session** the same two: a failed or canceled `onDaemonHealthCheck`, which is one probe result, and an `onDaemonRun`
 that fails and is relaunched in place under its **Environment**'s `restartPolicy`, or whose **Environment** is exited
-and entered again with new ports because it has not been **READY** since the entry (see [Daemons](#daemons)).
+and entered again with new ports because it exited before it had been **READY** since the entry (see
+[Daemons](#daemons)).
 
 The following diagram provides an overview of the steps taken to run a Session.
 
@@ -290,10 +291,10 @@ The `healthCheck` is required. A `TCP_CONNECT` probe of `main` would also work, 
 **Environment**, such as a Docker **Environment**, wraps the daemon: a Step **Environment** is entered after every
 attached **Environment**, so on a queue whose Docker **Environment** wraps the Step's **Sessions**, a `TCP_CONNECT`
 check is rejected, and `STDOUT` or `COMMAND` works on any queue. A port keeps its number for as long as the **Session**
-is inside the **Environment**, so a daemon that is relaunched binds the same number. The one exception is a daemon that
-fails before it has been **READY** since the **Session** entered the **Environment**, perhaps because another process
-took its port: the **Session** may then exit
-the **Environment** and enter it again with new numbers, which counts as one restart.
+is inside the **Environment**, so a daemon that is relaunched binds the same number. The one exception is a daemon
+whose `onDaemonRun` exits before it has been **READY** since the **Session** entered the **Environment**, perhaps
+because another process took its port: while restarts remain, the **Session** then exits the **Environment** and enters
+it again with new numbers, running its `onExit` and `onEnter` again, which counts as one restart.
 
 When a daemon fails, the **Session** relaunches it in place, as many times as the **Environment**'s `restartPolicy`
 allows. A daemon fails when `onDaemonRun` exits before the **Session** begins to exit its **Environment**, prints

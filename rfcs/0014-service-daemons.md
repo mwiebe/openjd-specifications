@@ -665,8 +665,8 @@ items 12 to 14 add three fields to `<Environment>`, each permitted only with `on
 
 The new [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) gives the daemon's rules
 in eleven items: when it is launched and with which environment variables, how §9.4 is read for it and what it holds
-back until READY, what is a failure, the restart in place, and the re-entry with new port numbers that a daemon that was
-not READY since the Session entered the Environment allows, what FAILED does to the Session, how an exit of the daemon's
+back until READY, what is a failure, the restart in place, and the re-entry with new port numbers that replaces it when
+a daemon with ports exits before it has been READY since the Session entered the Environment, what FAILED does to the Session, how an exit of the daemon's
 own Environment, and only that, cancels the daemon without waiting for it, which `openjd_*` messages count, the actions
 that now run at the same time, several daemons in one Session, wrapping, and a daemon in a Service Session. It ends with
 its constraints, and [§4.6.3](../wiki/2023-09-Template-Schemas.md#463-wrapped-daemons) gives the wrapper check, which
@@ -959,12 +959,19 @@ what a valid template means.
 A daemon keeps its port numbers across relaunches, because the Environment's `variables` and every action after it have
 read them. Before the daemon has been READY since the Session entered the Environment, though, nothing after the
 Environment has started, and the most likely cause of a daemon that exits without becoming READY is that another process
-took its port in the moment between allocation and bind. The runtime may then exit and re-enter the Environment, with
-new numbers, as RFC 0009 lets a scheduler begin a new Service Session with new ports when it suspects a port conflict.
+took its port in the moment between allocation and bind. When the Environment declares ports, the runtime then exits and
+re-enters the Environment, with new numbers, as RFC 0009 asks a scheduler to begin a new Service Session with new ports
+when it suspects a port conflict.
 Both tests look at one entry: RFC 0009 asks whether any instance of the current Service Session has been READY, and §4.6
 whether the daemon has been READY since the Session entered the Environment, which a re-entry starts again. Re-entering
 runs `onEnter` again, and resolves the Environment's `variables` and embedded files again, since `onEnter` may have
 written the old number into a file, and counts as a restart.
+
+The re-entry is required rather than permitted. Whether `onExit` and `onEnter` run a second time is visible to a
+template, for example as an `onEnter` that warms a cache for ten minutes, so two runtimes that chose differently would
+run the same Job differently. RFC 0009's matching rule is a "should", and its scheduler has other remedies, such as
+relocation (its step 5); a runtime has no other remedy, and nothing else decides it. The condition is exact, so a
+daemon that is not READY for any other reason, or that declares no ports, is relaunched in place.
 
 ### A wrapped daemon has no `TCP_CONNECT` probe
 

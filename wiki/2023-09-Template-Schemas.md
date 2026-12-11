@@ -2977,21 +2977,20 @@ daemon's lifecycle for template authors. The rules are:
    the same `Env.Port.*` values and process environment, without running *onEnter* again, and probes the new instance as
    in item 2. A runtime may wait a short time before a relaunch; *readinessTimeoutSeconds* is measured from the launch,
    so the wait does not count against it. A Task or other action that is running continues, and item 2's gate holds
-   again until the daemon is READY. A relaunch never changes the result of a Task. After the daemon has been READY since
-   the Session entered the Environment, a
-   relaunch keeps the port numbers, and a daemon that cannot bind one has failed again.
+   again until the daemon is READY. A relaunch never changes the result of a Task. A relaunch in place keeps the port
+   numbers, and a daemon that cannot bind one has failed again.
 
-   Before the daemon has first become READY after the Session entered the Environment, the runtime may instead exit the
-   Environment and enter it again, running its *onExit* and then its *onEnter* and allocating new numbers for its
-   *ports*. The re-entry is an exit and a new entry of the Environment for every purpose except two: it counts as one
-   restart, rather than starting a new count (item 5), and it is not an exit in the sense of item 6. So the
+   The runtime instead re-enters the Environment, in place of that relaunch, when restarts remain, the Environment
+   declares *ports*, *onDaemonRun* exited other than because the runtime canceled it, and no instance of the daemon has
+   been READY since the Session entered the Environment, since the exit may be a port conflict. It exits the Environment
+   and enters it again, running its *onExit* and then its *onEnter* and allocating new numbers for its *ports*. In every
+   other case the relaunch is in place, as above. The re-entry is an exit and a new entry of the Environment for every
+   purpose except two: it counts as one restart, rather than starting a new count (item 5), and it is not an exit in
+   the sense of item 6. So the
    Environment's *variables* and its script's `let` are resolved again with the new numbers, its embedded files are
    materialized again, and the lifetime of the files of item 8 ends at the re-entry's *onExit*. A failure of the
    *onExit* or the *onEnter* it runs is a failure of the Environment, as when entering it. Nothing has read the old
-   numbers but the Environment itself, since nothing after it has started. The runtime should, when restarts remain,
-   re-enter when the Environment declares *ports*, *onDaemonRun* exited, and no instance of the daemon has been READY
-   since the Session entered the Environment, which may be a
-   port conflict.
+   numbers but the Environment itself, since nothing after it has started.
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
    Session's running Task (or, with `TASK_CHUNKING`, Chunk) or *onEnter*, which fails, and in a Service Session the
    Service's running action is canceled as [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint 7
@@ -3112,8 +3111,9 @@ daemon's or, with the `SERVICE` extension and as far as the runtime knows them (
 keeps the number for the Environment until the Session exits the Environment, across relaunches of *onDaemonRun*
 ([Environment daemons](#46-environment-daemons-extension-env_daemon) item 4). For a daemon that a wrapper wraps, the
 number is chosen on the Worker Host, and may be in use in the context the wrapper runs the daemon in, such as a
-container or another host. A daemon that cannot bind it before it has been READY since the Session entered the
-Environment may be re-entered with new numbers by item 4, which uses a restart. With the `SERVICE` extension the
+container or another host. A daemon whose *onDaemonRun* exits, as one that cannot bind its number does, before it has
+been READY since the Session entered the Environment is re-entered with new numbers by item 4 while restarts remain,
+which uses a restart. With the `SERVICE` extension the
 scheduler allocates a Service Session's ports ([&lt;ServicePort&gt;](#93-serviceport)) while the runtime allocates a
 daemon's, so on a host that runs both they should allocate from one record of the numbers in use there, or the scheduler
 should not give a Service Session a number that the runtime has allocated to a daemon on that host; the runtime avoids a
