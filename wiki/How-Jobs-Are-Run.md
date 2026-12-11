@@ -768,10 +768,14 @@ is empty, including one that nothing in the combined Job lists, is never started
 With the COLOCATED_SERVICE extension, also introduced in [RFC
 0014](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0014-service-daemons.md), a
 **Service** with `placement: WITH_CONSUMERS` runs on each Worker Host that runs Tasks in its scope, instead of on one
-host for the whole Job. Use it for a daemon that must be on the same host as the Tasks that use it, to reach them over
-the host's loopback interface or to share a GPU or a local disk with them, and that needs software of its own: for
-example a detector in its own container image beside a render in another. A daemon that can use the Tasks' own
-**Environments** is simpler as an **Environment**'s daemon (see [Daemons](#daemons)).
+host for the whole Job. Use it for a daemon that needs software of its own, such as its own container image, or that
+the **Sessions** of a Job on one host should share, and that should run on the hosts that run the Tasks that use it:
+for example a detector in its own container image beside a render in another. The number of its instances follows the
+number of hosts that run its scope's Tasks, and its consumers reach it over a path on their own host, its loopback
+interface only where neither side runs in a network namespace of its own (item 3). Its **Service Session** reserves
+its own amounts, apart from its consumers' (item 1), and shares no directory with them. A daemon that can use the
+Tasks' own **Environments**, and that each **Session** can have to itself, is simpler as an **Environment**'s daemon
+(see [Daemons](#daemons)).
 
 The instances of such a **Service** on one Worker Host are its **host instance** on that host, with its own **Service
 Sessions**, its own state (**UNREADY**, **READY**, **UNHEALTHY**, or **FAILED**), and its own count of restarts. The
