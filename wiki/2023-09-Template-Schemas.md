@@ -3025,17 +3025,19 @@ daemon's lifecycle for template authors. The rules are:
       what it started there may survive. A relaunch in place runs no *onExit*, so *onWrapDaemonRun* should also end
       what a previous instance left in that context before it starts a new one; the wrapper's *onWrapEnvExit* for the
       daemon's Environment, where that Environment defines *onExit*, is a place to clean up at the Environment's exit.
-   4. **Output after the exit.** The output that is already waiting to be read when the runtime sees *onDaemonRun*
-      exit, in the pipe and in the runtime's own buffers, was written before the exit, as far as the runtime can tell.
-      The runtime must read all of it as the instance's own output, for every message of item 7; it is finite, since a
-      writer blocks once the pipe is full. An `openjd_fail` in it is honored. An `openjd_service_ready` in it, for a
-      `STDOUT` check, does not make the daemon READY, since the daemon has already failed (item 3) and item 2's gate
-      stays closed, but it counts as an instance's having been READY since the Session entered the Environment for this
-      item's re-entry test. **Late output** is everything read after that, from any process that still holds the output
-      open. It is not output of a running instance. The runtime should read it, from the exit, until it closes or for a
-      few seconds at most, and log it as the daemon's (item 8). It honors no `openjd_*` message in it, though an
-      `openjd_redacted_env` value there is still redacted from the log, and nothing in it makes the daemon READY or
-      keeps it READY (item 2). Finishing case 4 before a relaunch or re-entry keeps the lines of two instances apart.
+   4. **Output after the exit.** At the moment the runtime sees *onDaemonRun* exit, it fixes the amount of output
+      already waiting to be read: the bytes in its own buffers and in the pipe then (for example, the pipe's count from
+      `FIONREAD` on POSIX or `PeekNamedPipe` on Windows). That output was written before the exit, as far as the runtime
+      can tell. The runtime must read all of it as the instance's own output, for every message of item 7, except a line
+      that the fixed amount ends inside, which is late output and is read whole. An `openjd_fail` in it is honored. An
+      `openjd_service_ready` in it, for a `STDOUT` check, does not make the daemon READY, since the daemon has already
+      failed (item 3) and item 2's gate stays closed, but it counts as an instance's having been READY since the Session
+      entered the Environment for this item's re-entry test. **Late output** is everything read after that, from any
+      process that still holds the output open. It is not output of a running instance. The runtime should read it, from
+      the exit, until it closes or for a few seconds at most, and log it as the daemon's (item 8). It honors no
+      `openjd_*` message in it, though an `openjd_redacted_env` value there is still redacted from the log, and nothing
+      in it makes the daemon READY or keeps it READY (item 2). Finishing case 4 before a relaunch or re-entry keeps the
+      lines of two instances apart.
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
    Session's running Task (or, with `TASK_CHUNKING`, Chunk) or *onEnter*, which fails, and in a Service Session the
    Service's running action is canceled as [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint 7
