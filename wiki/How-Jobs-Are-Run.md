@@ -296,6 +296,12 @@ whose `onDaemonRun` exits before it has been **READY** since the **Session** ent
 because another process took its port: while restarts remain, the **Session** then exits the **Environment** and enters
 it again with new numbers, running its `onExit` and `onEnter` again, which counts as one restart.
 
+The daemon has exited when the process that `onDaemonRun` launched exits, even if processes it started go on running,
+so `onDaemonRun` must keep the daemon in the foreground. Many daemons put themselves in the background by default; run
+such a daemon with its foreground option, or `exec` it from a shell line, or the **Session** sees it exit at once. When
+`onDaemonRun` exits on its own, the **Session** terminates whatever processes it left behind, and logs for a few
+seconds what they still print, before it relaunches the daemon or runs `onExit`.
+
 When a daemon fails, the **Session** relaunches it in place, as many times as the **Environment**'s `restartPolicy`
 allows. A daemon fails when `onDaemonRun` exits before the **Session** begins to exit its **Environment**, prints
 `openjd_fail`, is not **READY** within `readinessTimeoutSeconds`, runs past its `timeout`, or fails its health check
@@ -877,6 +883,9 @@ From an **Environment**'s `onDaemonRun`, only `openjd_fail` and, for a `STDOUT` 
 are honored. `openjd_progress` and `openjd_status` are ignored there, since they would describe the Task that is
 running, and so are `openjd_env` and `openjd_unset_env`, which only `onEnter` may emit. An `openjd_redacted_env` line
 there sets nothing, but its value is still redacted from the log. No message is honored from `onDaemonHealthCheck`.
+Output that a process `onDaemonRun` started still prints after `onDaemonRun` has exited is logged, but none of its
+messages is honored, though an `openjd_redacted_env` value there is still redacted ([Template Schemas
+§4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item 4).
 
 When the WRAP_ACTIONS extension is in use, schedulers must scan the stdout of the wrap script (`onWrapEnvEnter`,
 `onWrapTaskRun`, `onWrapEnvExit`, with the `SERVICE` extension the `onWrapService*` hooks, and with the `ENV_DAEMON`

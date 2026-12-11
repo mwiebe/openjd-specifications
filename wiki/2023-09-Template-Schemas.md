@@ -2953,7 +2953,10 @@ daemon's lifecycle for template authors. The rules are:
    expires; or the instance becomes UNHEALTHY. None of these is a failure once the Session has begun to exit the
    Environment (item 6). A failure of the daemon that is relaunched in place (item 4) does not end the Session, as the
    relaunch of a Service's *onRun* within its Service Session does not ([How Jobs Are
-   Run](How-Jobs-Are-Run#service-failure-and-restart) step 3).
+   Run](How-Jobs-Are-Run#service-failure-and-restart) step 3). *onDaemonRun* has exited when the process that the
+   runtime launched for it, or for the wrap hook that runs in its place (item 10), exits, whether or not processes it
+   started still run or hold its output open. So a command that puts the daemon in the background and lets its own
+   process exit has exited, which is a failure: *onDaemonRun* runs the daemon in the foreground.
 4. **Restart.** On a failure, the runtime cancels *onDaemonRun* if it is still running and waits for it to exit. If the
    Environment's *restartPolicy* has restarts remaining, the runtime relaunches *onDaemonRun* in the same Session, with
    the same `Env.Port.*` values and process environment, without running *onEnter* again, and probes the new instance as
@@ -2973,6 +2976,17 @@ daemon's lifecycle for template authors. The rules are:
    materialized again, and the lifetime of the files of item 8 ends at the re-entry's *onExit*. A failure of the
    *onExit* or the *onEnter* it runs is a failure of the Environment, as when entering it. Nothing has read the old
    numbers but the Environment itself, since nothing after it has started.
+
+   Whenever *onDaemonRun* exits other than because the runtime canceled it, whether or not the exit is a failure, the
+   runtime must terminate what remains of its process tree, as a `TERMINATE` cancelation does
+   ([&lt;CancelationMethodTerminate&gt;](#531-cancelationmethodterminate)), before it relaunches *onDaemonRun*,
+   re-enters the Environment, or runs the Environment's *onExit*, so that no process of the old instance holds the
+   daemon's ports or files when the next instance or *onExit* starts. Output that such a process still holds open when
+   *onDaemonRun* exits is not output of a running instance: the runtime should read it for a short time, a few seconds
+   at most, and log it as the daemon's (item 8). It honors no `openjd_*` message in that output, though an
+   `openjd_redacted_env` value there is still redacted from the log, and nothing in it makes the daemon READY or keeps
+   it READY (item 2). The runtime finishes reading it before it relaunches *onDaemonRun* or re-enters the Environment,
+   so that the lines of two instances do not interleave.
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
    Session's running Task (or, with `TASK_CHUNKING`, Chunk) or *onEnter*, which fails, and in a Service Session the
    Service's running action is canceled as [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint 7
@@ -3000,7 +3014,8 @@ daemon's lifecycle for template authors. The rules are:
    that is not READY at that moment is canceled at once, with its cancelation method, and the exit does not wait for it
    to become READY. The Session exits every Environment entered after this one, in reverse order, and then this one: it
    cancels *onDaemonRun* if it is still running, with its cancelation method, cancels an *onDaemonHealthCheck* in
-   progress, waits for both to exit, and then runs the Environment's *onExit*. A daemon that is not running, because it
+   progress, waits for both to exit, terminates what remains of the process tree of an *onDaemonRun* that exited on its
+   own (item 4), and then runs the Environment's *onExit*. A daemon that is not running, because it
    failed or was never launched, is not canceled. So the *onExit* of an Environment entered after this one may run while
    the daemon is not running, because it was not READY when the exit began or failed during it, and should tolerate
    that.
