@@ -214,7 +214,10 @@ With the ENV_DAEMON extension, introduced in [RFC
 **Environment**, such as a local asset cache, a license proxy, or a model that is loaded once and queried by every Task.
 The daemon is the **Environment**'s `onDaemonRun` **Action**. It runs on the Worker Host of the Tasks, in their
 **Session**, with the software of the **Environments** entered before it, so it can share files with the Tasks in the
-**Session**'s **Working Directory** and talk to them over a Unix domain socket there or over a loopback port.
+**Session**'s **Working Directory** and talk to them over a Unix domain socket there or over a loopback port. Each
+**Session** that enters the **Environment** runs its own daemon, so a host that runs several **Sessions** at once runs
+one for each; a daemon that the **Sessions** of a Job on one host should share is a **Service** placed with its
+consumers (see [Services placed with their consumers](#services-placed-with-their-consumers)).
 
 ```yaml
 stepEnvironments:
@@ -300,7 +303,9 @@ The daemon has exited when the process that `onDaemonRun` launched exits, even i
 so `onDaemonRun` must keep the daemon in the foreground. Many daemons put themselves in the background by default; run
 such a daemon with its foreground option, or `exec` it from a shell line, or the **Session** sees it exit at once. When
 `onDaemonRun` exits on its own, the **Session** terminates whatever processes it left behind, and logs for a few
-seconds what they still print, before it relaunches the daemon or runs `onExit`.
+seconds what they still print, before it relaunches the daemon or runs `onExit`. It does the same after it cancels
+`onDaemonRun`, since a daemon that exits on the notify signal of a `NOTIFY_THEN_TERMINATE` cancelation can leave its
+children running.
 
 When a daemon fails, the **Session** relaunches it in place, as many times as the **Environment**'s `restartPolicy`
 allows. A daemon fails when `onDaemonRun` exits before the **Session** begins to exit its **Environment**, prints
