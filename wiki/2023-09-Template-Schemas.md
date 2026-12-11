@@ -4368,6 +4368,9 @@ Where:
    Service, or a Service it depends on, lists, where in both an omitted value is read as `RERUN` (see [How Jobs Are
    Run](How-Jobs-Are-Run#service-failure-and-restart) steps 7 and 8); and for suspension, since a Service may be
    suspended only if its *completedTasks* is `KEEP` (see [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle)).
+   With `COLOCATED_SERVICE`, the loss of a host that runs a host instance of a `WITH_CONSUMERS` Service is a fourth
+   case, since it uses no restart and does not make the Service FAILED, and there too an omitted value is read as
+   `RERUN` ([§9.10](#910-serviceplacement-extension-colocated_service)).
 
 #### 9.5.1. Numeric `@fmtstring` fields
 
@@ -4631,7 +4634,10 @@ and are not combined.
 *maxRestarts*. Of the returns that a `WITH_CONSUMERS` Service's own host instances cause, a Task is returned directly
 only by a restart of the host instance on a host where it completed or was running, so it is returned directly up to
 *maxRestarts* times for each host it ran on, plus once for each loss of such a host, which uses no restart ([How Jobs
-Are Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 7). A Task that [How Jobs Are
+Are Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 7). The loss of a host returns the Tasks that
+completed there when the Service's *completedTasks* is `RERUN` or omitted: an omitted value, permitted when
+*maxRestarts* is 0, is read as `RERUN` for a host loss, as §9.5 reads it when another Service's new Service Session or
+a returned Step replaces the instance that Tasks ran against, and only `KEEP` keeps them. A Task that [How Jobs Are
 Run](How-Jobs-Are-Run#service-failure-and-restart) step 7 returns, because its Step depends on a returned Step, can be
 returned by a restart or a host loss on any host that runs Tasks of the scope: up to *maxRestarts* times for each such
 host, plus once for each loss of one. Returns that another Service causes, under step 8 or under step 7 through a Step
