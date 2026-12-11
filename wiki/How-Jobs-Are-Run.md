@@ -299,8 +299,7 @@ is inside the **Environment**, so a daemon that is relaunched binds the same num
 **READY** since the **Session** entered the **Environment**, perhaps because another process took its port: while
 restarts remain, the **Session** then exits the **Environment** and enters it again with new numbers, running its
 `onExit` and `onEnter` again, which counts as one restart. A daemon that cannot bind its port should therefore exit with
-a non-zero status without printing `openjd_fail`, which would make the **Session** relaunch it in place on the same
-number.
+a non-zero status without printing `openjd_fail`: a daemon that prints it is relaunched in place on the same number.
 
 The daemon has exited when the process the **Session** launched for `onDaemonRun` exits, even if processes it started go
 on running, so `onDaemonRun` must keep the daemon in the foreground. Many daemons put themselves in the background by
@@ -308,10 +307,11 @@ default, and the **Session** then sees them exit at once: run such a daemon with
 `nginx -g 'daemon off;'`, and in a shell command `exec` the foreground command, so that no shell stands between it and
 the **Session**. When `onDaemonRun` exits, on its own or after the **Session** cancels it, the **Session** terminates
 the processes still in the daemon's process group before it relaunches the daemon or runs `onExit`, and logs for a few
-seconds what a process that escaped still prints. A process that the daemon starts with `setsid` leaves the group and
-may survive the daemon's exit, and so may what a wrapper started in a container of its own unless the wrapper ends it.
-On a `NOTIFY_THEN_TERMINATE` cancelation, the process the **Session** launched for `onDaemonRun` should wait for its
-children to stop before it exits, since any still in its group are killed when it exits.
+seconds what a process that escaped still prints after the lines already waiting at the exit. A process that the daemon
+starts with `setsid` leaves the group and may survive the daemon's exit, and so may what a wrapper started in a
+container of its own unless the wrapper ends it. On a `NOTIFY_THEN_TERMINATE` cancelation, the process the **Session**
+launched for `onDaemonRun` should wait for its children to stop before it exits, since any still in its group are killed
+when it exits.
 
 When a daemon fails, the **Session** relaunches it in place, as many times as the **Environment**'s `restartPolicy`
 allows. A daemon fails when `onDaemonRun` exits before the **Session** begins to exit its **Environment**, prints
@@ -975,9 +975,11 @@ paragraph.
 From an **Environment**'s `onDaemonRun`, only `openjd_fail` and, for a `STDOUT` health check, `openjd_service_ready` are
 honored. `openjd_progress` and `openjd_status` are ignored there, since they would describe the Task that is running,
 and so are `openjd_env` and `openjd_unset_env`, which only `onEnter` may emit. An `openjd_redacted_env` line there sets
-nothing, but its value is still redacted from the log. No message is honored from `onDaemonHealthCheck`. Output that a
-process `onDaemonRun` started still prints after `onDaemonRun` has exited may be logged for a few seconds, but none of
-its messages is honored, though an `openjd_redacted_env` value there is still redacted ([Template Schemas
+nothing, but its value is still redacted from the log. No message is honored from `onDaemonHealthCheck`. Lines that
+`onDaemonRun` wrote before it exited, and that are still waiting to be read when the **Session** sees it exit, are the
+daemon's own, so an `openjd_fail` or `openjd_service_ready` printed just before the exit still counts. Output read after
+those, from a process that `onDaemonRun` started, may be logged for a few seconds, but none of its messages is honored,
+though an `openjd_redacted_env` value there is still redacted ([Template Schemas
 §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item 4).
 
 When the WRAP_ACTIONS extension is in use, schedulers must scan the stdout of the wrap script (`onWrapEnvEnter`,
