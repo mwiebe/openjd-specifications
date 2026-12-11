@@ -1,0 +1,42 @@
+# Template Schemas §4.6 items 2 and 4, case 4: output already waiting to be read
+# when the runtime sees onDaemonRun exit was written before the exit and counts
+# for every message. A daemon with ports and a STDOUT check whose first instance
+# prints openjd_service_ready and exits at once has been READY, so it is
+# relaunched in place, with the same port and without running onEnter again,
+# rather than re-entered. onEnter and each launch record themselves, and each
+# launch its port, in the Session working directory; the Task waits for the
+# second launch.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonReadyThenExitRelaunchInPlace
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Server
+      ports:
+      - name: main
+      variables:
+        SERVER_PORT: "{{ Env.Port.main }}"
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 60
+      restartPolicy:
+        maxRestarts: 1
+      script:
+        actions:
+          onEnter:
+            command: python
+            args: ["-c", "open('enters.txt', 'a').write('x\\n')"]
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,sys,time\nport = os.environ['SERVER_PORT']\nwith open('launches.txt', 'a') as f:\n    f.write(port + '\\n')\nprint('openjd_service_ready: up', flush=True)\nif len(open('launches.txt').read().split()) == 1:\n    os._exit(1)\ntime.sleep(600)"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import time\nend = time.time() + 60\nwhile time.time() < end and len(open('launches.txt').read().split()) < 2:\n    time.sleep(0.1)\nports = open('launches.txt').read().split()\nprint('ENTERS', len(open('enters.txt').read().split()), 'LAUNCHES', len(ports), 'SAME PORT', len(set(ports)) == 1)"]
+
+expected:
+  output:
+  - ENTERS 1 LAUNCHES 2 SAME PORT True
