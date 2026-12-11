@@ -782,7 +782,8 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
    host's failure fails the Service](#each-host-has-its-own-restarts-and-one-hosts-failure-fails-the-service)).
 7. **Host loss.** It ends that host's instance, uses no restart, and under `RERUN` returns the Tasks that completed on
    that host, with the same exceptions and the same return of dependent Steps (see [Host loss uses no
-   restart](#host-loss-uses-no-restart)).
+   restart](#host-loss-uses-no-restart)). An omitted `completedTasks`, permitted with `maxRestarts: 0`, is read as
+   `RERUN` there, and §9.5 adds host loss to the cases where the omission matters.
 8. **Dependents.** A `WITH_CONSUMERS` Service uses the host instance on its own host of a `WITH_CONSUMERS` Service it
    depends on, and RFC 0009's handling of the dependents of a new Service Session applies per host.
 
@@ -1063,6 +1064,17 @@ its instance are gone together, and the scope's Tasks go to other hosts, each wi
 loss against a restart budget would let a run of lost hosts, a common event on preemptible capacity, fail a Service
 whose instances never failed. Under `RERUN`, the Tasks that completed on the lost host are returned, as for any lost
 instance.
+
+Host loss is the one place where form B consults `completedTasks` with `maxRestarts: 0`, which RFC 0009 lets a
+template omit. Under RFC 0009 that omission cannot matter on host loss, which is an instance failure, and with no
+restarts the Service is FAILED. Here the host instance is lost without the Service failing, so the omitted value needs
+a reading. This RFC reads it as `RERUN`, as RFC 0009 reads an omitted value in the other places where a new instance
+replaces the one the scope's Tasks ran against (when a Service it depends on begins a new Service Session, and when a
+`RERUN` returns a Step it lists), and as the "Ending early" difference above already treats it as not `KEEP`. The
+alternative, reading it as `KEEP`, would keep results that may depend on the lost instance's state, which RFC 0009 asks
+an author to declare with `completedTasks: KEEP` rather than assume. The cost is that the shortest `WITH_CONSUMERS`
+template returns the Tasks that completed on a lost host, and its host instances are never ended early; an author
+whose results do not depend on the instance gives `completedTasks: KEEP`.
 
 The cost is that RFC 0009's bound on how often `RERUN` returns a Task, by `maxRestarts`, no longer holds across host
 losses: §9.10 states the per-host bound, and a run of host losses can return Tasks without limit. Counting a loss

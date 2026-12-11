@@ -742,10 +742,14 @@ host, as for any **Service**: a host instance whose host will get no more Tasks 
 7. **Host loss.** When the scheduler loses a host, the host instance there ends with it, and the Tasks that were running
    on that host are handled as for any lost host. Under `RERUN`, the Tasks that completed on that host are also returned
    to the queue, with the exceptions of step 3 of [Service failure and restart](#service-failure-and-restart), and no
-   others, apart from the Steps that depend on them, which step 7 returns on every host as item 5 says. Host loss uses
-   none of the host instance's restarts and does not make the **Service** **FAILED**. A host's count of restarts is kept
-   for the life of the Job. Under `RERUN`, repeated host losses can return a Task without limit, so authors of `RERUN`
-   **Services** on preemptible capacity should require `attr.worker.preemptible` to be `false` for the scope's Steps.
+   others, apart from the Steps that depend on them, which step 7 returns on every host as item 5 says. A
+   `restartPolicy` that gives no `completedTasks` (permitted when `maxRestarts` is 0) is read here as `RERUN`, as step 8
+   reads it for a dependent, so only `completedTasks: KEEP` keeps the Tasks that completed on a lost host. Host loss
+   uses none of the host instance's restarts and does not make the **Service** **FAILED**. A host's count of restarts is
+   kept for the life of the Job. Under `RERUN`, repeated host losses can return a Task without limit, so authors of
+   `RERUN` **Services**, and of those that give no `completedTasks`, on preemptible capacity should require
+   `attr.worker.preemptible` to be `false` for the scope's Steps, or give `completedTasks: KEEP` where their results
+   allow it.
 8. **Dependents.** A **Service** with `placement: WITH_CONSUMERS` may depend on a **Service** of either placement, and
    its host instance on a host uses the host instance there of a `WITH_CONSUMERS` **Service** it depends on. A
    **Service** with the default placement, `ANY_HOST`, may not depend on a `WITH_CONSUMERS` **Service**, since its own
