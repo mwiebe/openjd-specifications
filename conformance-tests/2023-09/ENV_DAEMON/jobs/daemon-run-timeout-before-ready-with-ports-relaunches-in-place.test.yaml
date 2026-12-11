@@ -1,0 +1,42 @@
+# Template Schemas §4.6 items 3 and 4: a daemon with ports whose first instance
+# runs past onDaemonRun's own timeout before it is READY is canceled by the
+# runtime, so it is relaunched in place, with the same port number and without
+# running onEnter again, rather than re-entered. onEnter and each launch record themselves, and
+# each launch its port, in the Session working directory.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonRunTimeoutBeforeReadyRelaunchInPlace
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Server
+      ports:
+      - name: main
+      variables:
+        SERVER_PORT: "{{ Env.Port.main }}"
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 60
+      restartPolicy:
+        maxRestarts: 1
+      script:
+        actions:
+          onEnter:
+            command: python
+            args: ["-c", "open('enters.txt', 'a').write('x\\n')"]
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,time\nport = os.environ['SERVER_PORT']\nwith open('launches.txt', 'a') as f:\n    f.write(port + '\\n')\nif len(open('launches.txt').read().split()) > 1:\n    print('openjd_service_ready: up', flush=True)\ntime.sleep(600)"]
+            timeout: 2
+            cancelation:
+              mode: TERMINATE
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "ports = open('launches.txt').read().split()\nprint('ENTERS', len(open('enters.txt').read().split()), 'LAUNCHES', len(ports), 'SAME PORT', len(set(ports)) == 1)"]
+
+expected:
+  output:
+  - ENTERS 1 LAUNCHES 2 SAME PORT True
