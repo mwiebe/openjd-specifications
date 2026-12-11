@@ -1,0 +1,43 @@
+# Template Schemas §4.6 items 3 and 4: the re-entry is only for an onDaemonRun
+# that exited other than because the runtime canceled it. A daemon with ports
+# that prints openjd_fail before it is READY is canceled by the runtime, so it
+# is relaunched in place, with the same port number and without running onEnter
+# again. onEnter and each launch record themselves, and each launch its port,
+# in the Session working directory.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonCanceledRelaunchInPlace
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Server
+      ports:
+      - name: main
+      variables:
+        SERVER_PORT: "{{ Env.Port.main }}"
+      healthCheck:
+        type: TCP_CONNECT
+        readinessIntervalSeconds: 1
+        readinessTimeoutSeconds: 60
+      restartPolicy:
+        maxRestarts: 1
+      script:
+        actions:
+          onEnter:
+            command: python
+            args: ["-c", "open('enters.txt', 'a').write('x\\n')"]
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,socket,time\nport = os.environ['SERVER_PORT']\nwith open('launches.txt', 'a') as f:\n    f.write(port + '\\n')\nif len(open('launches.txt').read().split()) == 1:\n    print('openjd_fail: not this time', flush=True)\n    time.sleep(600)\ns = socket.socket()\ns.bind(('127.0.0.1', int(port)))\ns.listen(4)\ntime.sleep(600)"]
+            cancelation:
+              mode: TERMINATE
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "ports = open('launches.txt').read().split()\nprint('ENTERS', len(open('enters.txt').read().split()), 'LAUNCHES', len(ports), 'SAME PORT', len(set(ports)) == 1)"]
+
+expected:
+  output:
+  - ENTERS 1 LAUNCHES 2 SAME PORT True

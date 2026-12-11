@@ -1,7 +1,9 @@
 # Template Schemas §4.6 item 10 and §4.6.3: with WRAP_ACTIONS, a COMMAND probe of
 # a wrapped daemon runs as the wrapper's onWrapDaemonHealthCheck, whose exit
-# status is the probe result. The hook reports that it ran and runs the wrapped
-# onDaemonHealthCheck, which succeeds once the daemon has written its marker.
+# status is the probe result. The hook counts its invocations in the Session
+# working directory, runs the wrapped onDaemonHealthCheck, which always
+# succeeds, and fails its own first two invocations whatever that returns, so
+# the daemon becomes READY, and the Task runs, only at the third probe.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions: [WRAP_ACTIONS, ENV_DAEMON, EXPR]
@@ -26,7 +28,7 @@ template:
           command: python
           args:
           - "-c"
-          - "import subprocess,sys\nprint('WRAPPED PROBE OF', sys.argv[1], flush=True)\nsys.exit(subprocess.call([{{ repr_py(WrappedAction.Command) }}] + {{ repr_py(WrappedAction.Args) }}))"
+          - "import subprocess,sys\nwith open('hook-probes.txt', 'a') as f:\n    f.write('x\\n')\nn = len(open('hook-probes.txt').read().split())\nprint('WRAPPED PROBE OF', sys.argv[1], flush=True)\nrc = subprocess.call([{{ repr_py(WrappedAction.Command) }}] + {{ repr_py(WrappedAction.Args) }})\nsys.exit(rc if n >= 3 else 1)"
           - "{{ WrappedEnv.Name }}"
   steps:
   - name: Use
@@ -40,18 +42,18 @@ template:
         actions:
           onDaemonRun:
             command: python
-            args: ["-c", "import time\nopen('inner-up', 'w').close()\ntime.sleep(600)"]
+            args: ["-c", "import time\ntime.sleep(600)"]
           onDaemonHealthCheck:
             command: python
-            args: ["-c", "import os,sys\nup = os.path.exists('inner-up')\nprint('INNER PROBE UP' if up else 'INNER PROBE NOT YET', flush=True)\nsys.exit(0 if up else 1)"]
+            args: ["-c", "print('INNER PROBE RAN', flush=True)"]
     script:
       actions:
         onRun:
           command: python
-          args: ["-c", "print('TASK_RAN')"]
+          args: ["-c", "print('TASK RAN AFTER', len(open('hook-probes.txt').read().split()) >= 3)"]
 
 expected:
   output:
   - WRAPPED PROBE OF Inner
-  - INNER PROBE UP
-  - TASK_RAN
+  - INNER PROBE RAN
+  - TASK RAN AFTER True

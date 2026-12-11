@@ -1,6 +1,6 @@
 # Template Schemas §4.6 item 4 and §4.6.1: a daemon that exits before it has
 # been READY since the Session entered its Environment, which declares ports,
-# is re-entered, as item 4 says a runtime should: the Session runs the
+# is re-entered, as item 4 requires: the Session runs the
 # Environment's onExit and onEnter again, allocates new numbers, and resolves
 # its variables and embedded files again, and the re-entry uses one restart.
 # The first instance exits at once. Each onEnter records Env.Port.main and the
