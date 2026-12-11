@@ -1,0 +1,80 @@
+# Template Schemas §4.6 items 2 and 11: in a Service Session, item 2's gate holds
+# back the Service's own onEnter and the launch of its onRun until the daemon of
+# an Environment the Service Session entered is READY. The daemon writes a
+# marker and then, a second later, reports READY; the Service's onEnter and
+# onRun report whether the marker and the readiness were there when they ran.
+# Shared is the directory of the template, which the openjd CLI resolves a
+# relative PATH default against, so both Sessions can read and write there.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, SERVICE, ENV_PARAMS, EXPR]
+  name: DaemonGatesService
+  parameterDefinitions:
+  - name: Shared
+    type: PATH
+    default: "."
+  jobEnvironments:
+  - name: StoreHelper
+    activation: ON_REQUEST
+    variables:
+      SHARED_DIR: "{{ Param.Shared }}"
+    healthCheck:
+      type: STDOUT
+      readinessTimeoutSeconds: 60
+    script:
+      actions:
+        onDaemonRun:
+          command: python
+          args: ["-c", "import os,time\nd = os.environ['SHARED_DIR']\ntime.sleep(1)\nopen(os.path.join(d, 'helper-ready'), 'w').close()\nprint('openjd_service_ready: helping', flush=True)\ntime.sleep(600)"]
+  services:
+  - name: Store
+    dependencies:
+    - environment: StoreHelper
+    ports:
+    - name: main
+    healthCheck:
+      type: TCP_CONNECT
+      readinessIntervalSeconds: 1
+      readinessTimeoutSeconds: 60
+    script:
+      actions:
+        onEnter:
+          command: python
+          args: ["-c", "import os\nready = os.path.exists(os.path.join(os.environ['SHARED_DIR'], 'helper-ready'))\nprint('STORE ONENTER', 'AFTER READY' if ready else 'TOO EARLY', flush=True)"]
+        onRun:
+          command: python
+          args: ["{{ Service.File.Serve }}", "{{ Service.Store.main.bindAddress }}", "{{ Service.Store.main.port }}"]
+          cancelation:
+            mode: TERMINATE
+      embeddedFiles:
+      - name: Serve
+        type: TEXT
+        data: |
+          import os, socket, sys
+          ready = os.path.exists(os.path.join(os.environ["SHARED_DIR"], "helper-ready"))
+          print("STORE ONRUN", "AFTER READY" if ready else "TOO EARLY", flush=True)
+          s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+          s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          s.bind((sys.argv[1], int(sys.argv[2])))
+          s.listen(16)
+          while True:
+              c, _ = s.accept()
+              c.sendall(b"ok")
+              c.close()
+  steps:
+  - name: Use
+    dependencies:
+    - service: Store
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import socket,sys\nc = socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=10)\nprint('TASK GOT', c.recv(64).decode(), flush=True)", "{{ Service.Store.main.connectAddress }}", "{{ Service.Store.main.port }}"]
+
+expected:
+  output:
+  - STORE ONENTER AFTER READY
+  - STORE ONRUN AFTER READY
+  - TASK GOT ok
+  forbidden:
+  - TOO EARLY

@@ -1,0 +1,34 @@
+# Template Schemas §4.6 items 3 and 4: the expiry of onDaemonRun's own timeout
+# is a failure of the daemon, which is relaunched in place while restarts
+# remain. Each instance records its launch in the Session working directory;
+# the Task waits for the second launch.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonRunTimeout
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Helper
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 60
+      restartPolicy:
+        maxRestarts: 2
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import time\nwith open('launches.txt', 'a') as f:\n    f.write('x\\n')\nn = len(open('launches.txt').read().split())\nprint('DAEMON LAUNCH', n, flush=True)\nprint('openjd_service_ready: up', flush=True)\ntime.sleep(600)"]
+            timeout: 3
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import time\nend = time.time() + 60\nwhile time.time() < end:\n    if len(open('launches.txt').read().split()) >= 2:\n        print('TASK SAW THE RELAUNCH', flush=True)\n        break\n    time.sleep(0.1)"]
+
+expected:
+  output:
+  - DAEMON LAUNCH 1
+  - DAEMON LAUNCH 2
+  - TASK SAW THE RELAUNCH

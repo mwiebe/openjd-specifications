@@ -1,0 +1,53 @@
+# Template Schemas §9.10 constraints 1 and 2, at Job creation: a Job Template's
+# Service, ANY_HOST since its document does not list COLOCATED_SERVICE, requests
+# an attached Environment Template's client Environment, which lists that
+# template's WITH_CONSUMERS Service. The ANY_HOST Service then depends on the
+# WITH_CONSUMERS one across documents, and the Job is rejected.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [SERVICE, ENV_PARAMS, EXPR]
+  name: AnyHostOnAttachedWithConsumers
+  services:
+  - name: Central
+    dependencies:
+    - environment: CacheClient
+      required: false
+    ports:
+    - name: main
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import socket,sys,time\ns = socket.socket()\ns.bind((sys.argv[1], int(sys.argv[2])))\ns.listen(4)\ntime.sleep(600)", "{{ Service.Central.main.bindAddress }}", "{{ Service.Central.main.port }}"]
+  steps:
+  - name: Use
+    dependencies:
+    - service: Central
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "print('TASK_RAN')", "{{ Service.Central.main.connectAddress }}"]
+environments:
+- specificationVersion: environment-2023-09
+  extensions: [SERVICE, COLOCATED_SERVICE, ENV_PARAMS, EXPR]
+  services:
+  - name: NodeCache
+    placement: WITH_CONSUMERS
+    ports:
+    - name: main
+    restartPolicy:
+      maxRestarts: 3
+      completedTasks: KEEP
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import socket,sys,time\ns = socket.socket()\ns.bind((sys.argv[1], int(sys.argv[2])))\ns.listen(4)\ntime.sleep(600)", "{{ Service.NodeCache.main.bindAddress }}", "{{ Service.NodeCache.main.port }}"]
+  environment:
+    name: CacheClient
+    activation: ON_REQUEST
+    dependencies:
+    - service: NodeCache
+    variables:
+      NODE_CACHE: "{{ join_host_port(Service.NodeCache.main.connectAddress, Service.NodeCache.main.port) }}"

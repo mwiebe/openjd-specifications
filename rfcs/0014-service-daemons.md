@@ -812,7 +812,8 @@ validation where the template shows the Environments a Session enters, and other
 `COLOCATED_SERVICE` and their stages, and [§9.9](../wiki/2023-09-Template-Schemas.md#99-validation) indexes them with
 the other Service rules. The conformance suite's [ENV_DAEMON README](../conformance-tests/2023-09/ENV_DAEMON/README.md)
 and [COLOCATED_SERVICE README](../conformance-tests/2023-09/COLOCATED_SERVICE/README.md) describe the rules their
-fixtures verify, list every fixture, and list the job-run fixtures to add with the prototype. The runner treats both
+fixtures verify and list every fixture, and the COLOCATED_SERVICE README lists the job-run fixtures to add with a
+prototype of that form. The runner treats both
 extensions as unreleased, as it does `SERVICE`.
 
 ## Design Choice Rationale
@@ -1229,11 +1230,12 @@ developed alongside this RFC. It is built on the
 (see [its Prototype section](0009-service.md#prototype)). It implements `ENV_DAEMON` in `openjd-model`,
 `openjd-sessions`, and `openjd-cli`: template validation and Job creation of §4.6 to §4.6.3, and daemons in Task
 Sessions and Service Sessions, which `openjd run` runs. At this RFC's head, on Linux, its `openjd check` and
-`openjd run` pass all 100 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment templates,
-and 30 jobs), and still pass all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under
+`openjd run` pass all 107 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment templates,
+and 37 jobs), and still pass all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under
 `conformance-tests/2023-09/ENV_PARAMS` that run there. `COLOCATED_SERVICE` is not started: the prototype does not know
-the `placement` field, so the 9 valid templates among the 18 tests under `conformance-tests/2023-09/COLOCATED_SERVICE`
-fail.
+the `placement` field, so the 9 valid templates among the 20 tests under `conformance-tests/2023-09/COLOCATED_SERVICE`
+fail, and its 11 invalid fixtures, the two Job-creation ones included, are rejected because the prototype does not know
+the field or the extension, rather than for the rule each tests.
 
 These parts of the proposal changed while the prototype was developed alongside it:
 
@@ -1241,8 +1243,9 @@ These parts of the proposal changed while the prototype was developed alongside 
    check probes. RFC 0009 then limited a Service's to 1 to 10 entries with no name repeated, and a daemon's check
    follows the same rule ([§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon)
    constraint 4).
-2. **Job-run fixtures and a sample.** The 30 job fixtures under `conformance-tests/2023-09/ENV_DAEMON/jobs`, which the
-   first draft listed as fixtures to add, and the asset-cache sample
+2. **Job-run fixtures and a sample.** The 37 job fixtures under `conformance-tests/2023-09/ENV_DAEMON/jobs`, most of
+   which the first draft listed as fixtures to add and the rest of which a review of this RFC asked for, and the
+   asset-cache sample
    `samples/v2023-09/job_templates/daemon-asset-cache.yaml` were written against the prototype.
 
 These were hard to implement or are left open:
