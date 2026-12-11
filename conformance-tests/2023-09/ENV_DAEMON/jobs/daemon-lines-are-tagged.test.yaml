@@ -1,0 +1,36 @@
+# Template Schemas §4.6 item 8: an implementation that writes one plain-text log
+# tags every line of onDaemonRun and onDaemonHealthCheck with the Environment's
+# name and the action. The expected lines use the form that item 8 gives as its
+# example, "[<Environment> <action>]".
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonLinesTagged
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Cache
+      healthCheck:
+        type: COMMAND
+        readinessIntervalSeconds: 1
+        readinessTimeoutSeconds: 60
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import time\nprint('DAEMON LINE ONE', flush=True)\nprint('DAEMON LINE TWO', flush=True)\ntime.sleep(600)"]
+          onDaemonHealthCheck:
+            command: python
+            args: ["-c", "print('PROBE LINE')"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "print('TASK_RAN')"]
+
+expected:
+  output:
+  - "[Cache onDaemonRun] DAEMON LINE ONE"
+  - "[Cache onDaemonRun] DAEMON LINE TWO"
+  - "[Cache onDaemonHealthCheck] PROBE LINE"
+  - TASK_RAN
