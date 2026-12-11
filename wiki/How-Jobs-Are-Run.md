@@ -91,8 +91,8 @@ within. A failed Task will result in a failed **Session**, which will subsequent
 Session** has two exceptions to this rule (see [Services](#services)). With the ENV_DAEMON extension, a daemon gives any
 **Session** the same two: a failed or canceled `onDaemonHealthCheck`, which is one probe result, and an `onDaemonRun`
 that fails and is relaunched in place under its **Environment**'s `restartPolicy`, or whose **Environment** is exited
-and entered again with new ports because it exited on its own before it had been **READY** since the entry (see
-[Daemons](#daemons)).
+and entered again with new ports because it exited on its own, without `openjd_fail`, before it had been **READY**
+since the entry (see [Daemons](#daemons)).
 
 The following diagram provides an overview of the steps taken to run a Session.
 
@@ -294,21 +294,22 @@ The `healthCheck` is required. A `TCP_CONNECT` probe of `main` would also work, 
 **Environment**, such as a Docker **Environment**, wraps the daemon: a Step **Environment** is entered after every
 attached **Environment**, so on a queue whose Docker **Environment** wraps the Step's **Sessions**, a `TCP_CONNECT`
 check is rejected, and `STDOUT` or `COMMAND` works on any queue. A port keeps its number for as long as the **Session**
-is inside the **Environment**, so a daemon that is relaunched binds the same number. The one exception is a daemon
-whose `onDaemonRun` exits on its own, not canceled by the **Session**, before it has been **READY** since the
-**Session** entered the **Environment**, perhaps
-because another process took its port: while restarts remain, the **Session** then exits the **Environment** and enters
-it again with new numbers, running its `onExit` and `onEnter` again, which counts as one restart.
+is inside the **Environment**, so a daemon that is relaunched binds the same number. The one exception is a daemon whose
+`onDaemonRun` exits on its own, not canceled by the **Session** and without printing `openjd_fail`, before it has been
+**READY** since the **Session** entered the **Environment**, perhaps because another process took its port: while
+restarts remain, the **Session** then exits the **Environment** and enters it again with new numbers, running its
+`onExit` and `onEnter` again, which counts as one restart.
 
 The daemon has exited when the process that `onDaemonRun` launched exits, even if processes it started go on running, so
 `onDaemonRun` must keep the daemon in the foreground. Many daemons put themselves in the background by default, and the
-**Session** then sees them exit at once: run such a daemon with its foreground option, for example `nginx -g 'daemon
-off;'`, and in a shell command `exec` the foreground command, so that no shell stands between it and the **Session**.
-When `onDaemonRun` exits, on its own or after the **Session** cancels it, the **Session** terminates the processes still
-in the daemon's process group before it relaunches the daemon or runs `onExit`, and logs for a few seconds what a
-process that escaped still prints. A process that the daemon starts with `setsid` leaves the group and may survive. On a
-`NOTIFY_THEN_TERMINATE` cancelation, the process that `onDaemonRun` launched should wait for its children to stop before
-it exits, since any still in its group are killed when it exits.
+**Session** then sees them exit at once: run such a daemon with its foreground option, for example
+`nginx -g 'daemon off;'`, and in a shell command `exec` the foreground command, so that no shell stands between it and
+the **Session**. When `onDaemonRun` exits, on its own or after the **Session** cancels it, the **Session** terminates
+the processes still in the daemon's process group before it relaunches the daemon or runs `onExit`, and logs for a few
+seconds what a process that escaped still prints. A process that the daemon starts with `setsid` leaves the group and
+may survive the daemon's exit, and so may what a wrapper started in a container of its own unless the wrapper ends it.
+On a `NOTIFY_THEN_TERMINATE` cancelation, the process that `onDaemonRun` launched should wait for its children to stop
+before it exits, since any still in its group are killed when it exits.
 
 When a daemon fails, the **Session** relaunches it in place, as many times as the **Environment**'s `restartPolicy`
 allows. A daemon fails when `onDaemonRun` exits before the **Session** begins to exit its **Environment**, prints
@@ -322,8 +323,8 @@ has failed: the running Task, if any, is canceled and fails, and the **Session**
 fails, exiting every **Environment** it entered, so the **Environment**'s `onExit` still runs. The render management
 system then handles the **Session**'s Tasks as for any failed **Session**. A Task that completed keeps its result: a
 daemon serves only the Tasks of its own **Session**, and its relaunch changes nothing that a completed Task produced.
-Each time a **Session** enters the **Environment**, other than by the re-entry after a daemon that has not been
-**READY** since the entry, it starts with all of its restarts and with newly chosen ports.
+Each time a **Session** enters the **Environment**, other than by the re-entry described above, it starts with all of
+its restarts and with newly chosen ports.
 
 A **Session** never waits for a daemon to become **READY** in order to exit. Once it begins to exit the daemon's
 **Environment**, for whatever reason, such as ending, failing, being canceled, moving to Tasks that need other
@@ -969,12 +970,12 @@ Variables](#session-environment-variables), currently `OPENJD_SESSION_WORKING_DI
 **Service Session** with their usual meanings. A daemon's `onDaemonRun` in a **Service Session** follows the next
 paragraph.
 
-From an **Environment**'s `onDaemonRun`, only `openjd_fail` and, for a `STDOUT` health check, `openjd_service_ready`
-are honored. `openjd_progress` and `openjd_status` are ignored there, since they would describe the Task that is
-running, and so are `openjd_env` and `openjd_unset_env`, which only `onEnter` may emit. An `openjd_redacted_env` line
-there sets nothing, but its value is still redacted from the log. No message is honored from `onDaemonHealthCheck`.
-Output that a process `onDaemonRun` started still prints after `onDaemonRun` has exited is logged, but none of its
-messages is honored, though an `openjd_redacted_env` value there is still redacted ([Template Schemas
+From an **Environment**'s `onDaemonRun`, only `openjd_fail` and, for a `STDOUT` health check, `openjd_service_ready` are
+honored. `openjd_progress` and `openjd_status` are ignored there, since they would describe the Task that is running,
+and so are `openjd_env` and `openjd_unset_env`, which only `onEnter` may emit. An `openjd_redacted_env` line there sets
+nothing, but its value is still redacted from the log. No message is honored from `onDaemonHealthCheck`. Output that a
+process `onDaemonRun` started still prints after `onDaemonRun` has exited may be logged for a few seconds, but none of
+its messages is honored, though an `openjd_redacted_env` value there is still redacted ([Template Schemas
 §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item 4).
 
 When the WRAP_ACTIONS extension is in use, schedulers must scan the stdout of the wrap script (`onWrapEnvEnter`,

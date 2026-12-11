@@ -2985,9 +2985,11 @@ daemon's lifecycle for template authors. The rules are:
    numbers, and a daemon that cannot bind one has failed again.
 
    The runtime instead re-enters the Environment, in place of that relaunch, when restarts remain, the Environment
-   declares *ports*, *onDaemonRun* exited on its own, other than because the runtime canceled it (for `openjd_fail`, for
-   *readinessTimeoutSeconds*, or at the expiry of its *timeout*, [&lt;Action&gt;](#5-action)), and no instance of the
-   daemon has been READY since the Session entered the Environment, since the exit may be a port conflict. It exits the
+   declares *ports*, no instance of the daemon has been READY since the Session entered the Environment, and the
+   failure is item 3's first: *onDaemonRun* exited, other than because the runtime canceled it, without having emitted
+   `openjd_fail` (case 4 below says which output counts as emitted), since such an exit may be a port conflict. After a
+   failure for `openjd_fail`, for *readinessTimeoutSeconds*, or at the expiry of *onDaemonRun*'s *timeout*
+   ([&lt;Action&gt;](#5-action)), each of which the runtime cancels, the relaunch is in place. It exits the
    Environment and enters it again, running its *onExit* and then its *onEnter* and allocating new numbers for its
    *ports*. In every other case the relaunch is in place, as above. The re-entry is an exit and a new entry of the
    Environment for every purpose except two: it counts as one restart, rather than starting a new count (item 5), and it
@@ -2997,33 +2999,36 @@ daemon's lifecycle for template authors. The rules are:
    entering it. Nothing has read the old numbers but the Environment itself, since nothing after it has started.
 
    When *onDaemonRun* exits, on its own or after the runtime canceled it, and whether or not the exit is a failure, the
-   runtime deals with what the instance leaves behind in the four cases below. It finishes cases 1 to 3 before it
-   relaunches *onDaemonRun*, re-enters the Environment, or runs the Environment's *onExit*, and case 4 before it
-   relaunches or re-enters.
+   runtime deals with what the instance leaves behind by cases 1, 2 and 4 below, and a wrapper by case 3. The runtime
+   finishes cases 1 and 2 before it relaunches *onDaemonRun*, re-enters the Environment, or runs the Environment's
+   *onExit*, and case 4 before it relaunches or re-enters.
 
    1. **The process group.** The runtime launches each instance in an operating-system grouping of its own that the
       processes it starts join by default, such as a POSIX process group or a Windows Job Object. As soon as it sees
       *onDaemonRun* exit, it must terminate every process still in that grouping, by the means
       [&lt;CancelationMethodTerminate&gt;](#531-cancelationmethodterminate) uses (SIGKILL on POSIX, process
       termination on Windows), so that no process of the old instance holds the daemon's ports or files when the next
-      instance or *onExit* starts. This applies after a
-      `NOTIFY_THEN_TERMINATE` cancelation too, which kills the tree only if the command is still running when its
-      notify period ends: a daemon that exits on the notify signal and leaves children running has them terminated
-      then.
-   2. **A process that left the group.** A process that leaves that grouping, as one started with `setsid` does, may
-      survive case 1. The runtime should terminate it too where it can attribute it to the instance by other means,
-      such as a Linux cgroup. A daemon that must leave nothing behind keeps its processes in its group.
+      instance or *onExit* starts. This applies after a `NOTIFY_THEN_TERMINATE` cancelation too, which kills the tree
+      only if the command is still running when its notify period ends: a daemon that exits on the notify signal and
+      leaves children running has them terminated then.
+   2. **A process that left the group.** Once *onDaemonRun* has exited, a process that left that grouping, as one
+      started with `setsid` does, may survive case 1, since its leader is gone. The runtime should terminate it too
+      where it can attribute it to the instance by other means, such as a Linux cgroup. A daemon that must leave
+      nothing behind keeps its processes in its group.
    3. **A wrapped daemon.** For a daemon that a wrapper runs (item 10), cases 1 and 2 reach the processes of
       *onWrapDaemonRun*, not those it starts in a context of its own, such as a container, which the runtime does not
-      see. Such a wrapper keeps *onWrapDaemonRun* running until what it started there has ended, and should give it a
+      see. Such a wrapper should keep *onWrapDaemonRun* running until what it started there has ended, and give it a
       `NOTIFY_THEN_TERMINATE` cancelation, so that on the notify signal it can end the daemon there before it exits.
-   4. **Output after the exit.** Output read after *onDaemonRun* has exited, from a process that still holds it open,
-      is not output of a running instance. The runtime should read it, from the exit, until it closes or for a few
-      seconds at most, and log it as the daemon's
-      (item 8). It honors no `openjd_*` message in it, though an `openjd_redacted_env` value there is still redacted
-      from the log, and nothing in it makes the daemon READY or keeps it READY (item 2). The runtime finishes reading
-      it before it relaunches *onDaemonRun* or re-enters the Environment, so that the lines of two instances do not
-      interleave.
+      After a `TERMINATE` cancelation, or once the notify period has ended, what it started there may survive; the
+      wrapper's *onWrapEnvExit* for the daemon's Environment, where that Environment defines *onExit*, is a place to
+      clean it up.
+   4. **Output after the exit.** Output that is already waiting to be read when the runtime sees *onDaemonRun* exit was
+      written before the exit, as far as the runtime can tell, and is read as the instance's own output (item 7), so
+      an `openjd_fail` in it is honored. Output read after that, from a process that still holds the output open, is
+      not output of a running instance. The runtime should read it, from the exit, until it closes or for a few
+      seconds at most, and log it as the daemon's (item 8). It honors no `openjd_*` message in it, though an
+      `openjd_redacted_env` value there is still redacted from the log, and nothing in it makes the daemon READY or
+      keeps it READY (item 2). Finishing before a relaunch or re-entry keeps the lines of two instances apart.
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
    Session's running Task (or, with `TASK_CHUNKING`, Chunk) or *onEnter*, which fails, and in a Service Session the
    Service's running action is canceled as [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint 7
@@ -3084,7 +3089,7 @@ daemon's lifecycle for template authors. The rules are:
     ([&lt;EnvironmentActions&gt;](#43-environmentactions) `WRAP_ACTIONS` constraint 6). A failed *onWrapDaemonRun* is
     a failure of the daemon, and an *onWrapDaemonHealthCheck* invocation's exit status is one probe result. What the
     runtime terminates when the daemon exits is then what *onWrapDaemonRun* left behind, and a wrapper that runs the
-    daemon in a context of its own, such as a container, ends it there itself (item 4, case 3). The
+    daemon in a context of its own, such as a container, should end it there itself (item 4, case 3). The
     wrapping environment's own daemon, and that of an Environment entered before it, is not wrapped. A wrapper that
     defines the daemon hooks must tolerate concurrent invocation of all of its hooks, since *onWrapDaemonRun* runs
     while *onWrapTaskRun*, *onWrapEnvEnter*, *onWrapEnvExit*, *onWrapDaemonHealthCheck*, and, in a Service Session,
@@ -3147,17 +3152,17 @@ daemon's or, with the `SERVICE` extension and as far as the runtime knows them (
 keeps the number for the Environment until the Session exits the Environment, across relaunches of *onDaemonRun*
 ([Environment daemons](#46-environment-daemons-extension-env_daemon) item 4). For a daemon that a wrapper wraps, the
 number is chosen on the Worker Host, and may be in use in the context the wrapper runs the daemon in, such as a
-container or another host. A daemon whose *onDaemonRun* exits on its own, as one that cannot bind its number does,
-before it has been READY since the Session entered the Environment is re-entered with new numbers by item 4 while
-restarts remain, which uses a restart. With the `SERVICE` extension the scheduler allocates a Service Session's ports
-([&lt;ServicePort&gt;](#93-serviceport)) while the runtime allocates a daemon's, so on a host that runs both they should
-allocate from one record of the numbers in use there, or the scheduler should not give a Service Session a number that
-the runtime has allocated to a daemon on that host; the runtime avoids a Service Session's numbers as far as it knows
-them. Where they cannot share that knowledge, a collision is a port conflict, which item 4's re-entry or a new Service
-Session ([How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart) step 3) resolves. The daemon binds `127.0.0.1`
-and the number, and its clients connect to the same address. A port has no fixed number: a daemon that must use a number
-of its own chooses it itself and declares no port for it, at the risk that another Session on the host uses the same
-number.
+container or another host. A daemon whose *onDaemonRun* exits on its own without `openjd_fail`, as one that cannot bind
+its number does, before it has been READY since the Session entered the Environment is re-entered with new numbers by
+item 4 while restarts remain, which uses a restart. With the `SERVICE` extension the scheduler allocates a Service
+Session's ports ([&lt;ServicePort&gt;](#93-serviceport)) while the runtime allocates a daemon's, so on a host that runs
+both they should allocate from one record of the numbers in use there, or the scheduler should not give a Service
+Session a number that the runtime has allocated to a daemon on that host; the runtime avoids a Service Session's numbers
+as far as it knows them. Where they cannot share that knowledge, a collision is a port conflict, which item 4's re-entry
+or a new Service Session ([How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart) step 3) resolves. The daemon
+binds `127.0.0.1` and the number, and its clients connect to the same address. A port has no fixed number: a daemon that
+must use a number of its own chooses it itself and declares no port for it, at the risk that another Session on the host
+uses the same number.
 
 Only the Environment and what it passes the number to read it, and all of them have exited, or been re-entered, by the
 time the runtime releases the number, so a released number may be allocated again at once. A Service's endpoint can

@@ -1,16 +1,16 @@
-# Template Schemas §4.6 item 11, How Jobs Are Run "Service failure and
-# restart": a daemon that becomes FAILED in a Service Session before the
-# Service's onRun is launched there is a start failure of the Service. The
-# first instance of the daemon (maxRestarts 0) exits before it is READY, so the
-# Service's onRun never runs in that Service Session; with a restart left the
-# Service is relaunched in a new Service Session, where the daemon becomes READY
-# and onRun runs. StoreHelper's onEnter runs once per Service Session, so it
-# runs twice only if the relaunch began a new Service Session rather than
-# relaunching the daemon in place. With one host, what the fixture shows is
-# that onRun never ran in the first Service Session and that the relaunch
-# began a new one; a start failure and an instance failure both use a restart. Shared is the directory
-# of the template, which the openjd CLI resolves a relative PATH default
-# against, so both Sessions can write there.
+# Template Schemas §4.6 item 11, How Jobs Are Run "Service failure and restart":
+# a daemon that becomes FAILED in a Service Session before the Service's onRun
+# is launched there is a start failure of the Service. The first instance of the
+# daemon (maxRestarts 0) exits before it is READY, so the Service's onRun never
+# runs in that Service Session; with a restart left the Service is relaunched in
+# a new Service Session, where the daemon becomes READY and onRun runs.
+# StoreHelper's onEnter runs once per Service Session, so it runs twice only if
+# the relaunch began a new Service Session rather than relaunching the daemon in
+# place. With one host, what the fixture shows is that onRun never ran in the
+# first Service Session and that the relaunch began a new one; a start failure
+# and an instance failure both use a restart. Shared is the directory of the
+# template, which the openjd CLI resolves a relative PATH default against, so
+# both Sessions can write there.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions: [ENV_DAEMON, SERVICE, ENV_PARAMS, EXPR]
