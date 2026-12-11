@@ -23,8 +23,12 @@ placement: ANY_HOST | WITH_CONSUMERS   # optional, default ANY_HOST, case-sensit
 - **Values** (§9.10): `ANY_HOST` and `WITH_CONSUMERS`, case-sensitive; any other value is rejected.
 - **No fixed port numbers** (§9.10 constraint 3): a `WITH_CONSUMERS` Service gives no `port` number, literal or format
   string; an `ANY_HOST` Service still may.
-- **Dependencies** (§9.10 constraint 1): an `ANY_HOST` Service may not depend on a `WITH_CONSUMERS` Service, by listing
-  it or by entering a Job Environment that lists it; a `WITH_CONSUMERS` Service may depend on either.
+- **Dependencies** (§9.10 constraints 1 and 2): an `ANY_HOST` Service may not depend on a `WITH_CONSUMERS` Service, by
+  listing it or by entering a Job Environment that lists it, or, checked when the Job is created, by entering an
+  attached Environment Template's client Environment that lists that template's `WITH_CONSUMERS` Service; a
+  `WITH_CONSUMERS` Service may depend on either.
+- **Combined attribute requirements** (§9.10, checked when the Job is created): a Step's attribute requirements and
+  those of every `WITH_CONSUMERS` Service whose scope includes it are checked together, and a conflict rejects the Job.
 - **Scope** (§9.1): a `WITH_CONSUMERS` Service is scoped as any Service, including through a Job Environment that lists
   it, and an Environment Template may supply one, with an `ON_REQUEST` client Environment.
 

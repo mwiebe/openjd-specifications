@@ -91,7 +91,7 @@ within. A failed Task will result in a failed **Session**, which will subsequent
 Session** has two exceptions to this rule (see [Services](#services)). With the ENV_DAEMON extension, a daemon gives any
 **Session** the same two: a failed or canceled `onDaemonHealthCheck`, which is one probe result, and an `onDaemonRun`
 that fails and is relaunched in place under its **Environment**'s `restartPolicy`, or whose **Environment** is exited
-and entered again with new ports because it exited before it had been **READY** since the entry (see
+and entered again with new ports because it exited on its own before it had been **READY** since the entry (see
 [Daemons](#daemons)).
 
 The following diagram provides an overview of the steps taken to run a Session.
@@ -295,19 +295,20 @@ The `healthCheck` is required. A `TCP_CONNECT` probe of `main` would also work, 
 attached **Environment**, so on a queue whose Docker **Environment** wraps the Step's **Sessions**, a `TCP_CONNECT`
 check is rejected, and `STDOUT` or `COMMAND` works on any queue. A port keeps its number for as long as the **Session**
 is inside the **Environment**, so a daemon that is relaunched binds the same number. The one exception is a daemon
-whose `onDaemonRun` exits before it has been **READY** since the **Session** entered the **Environment**, perhaps
+whose `onDaemonRun` exits on its own, not canceled by the **Session**, before it has been **READY** since the
+**Session** entered the **Environment**, perhaps
 because another process took its port: while restarts remain, the **Session** then exits the **Environment** and enters
 it again with new numbers, running its `onExit` and `onEnter` again, which counts as one restart.
 
-The daemon has exited when the process that `onDaemonRun` launched exits, even if processes it started go on running,
-so `onDaemonRun` must keep the daemon in the foreground. Many daemons put themselves in the background by default, and
-the **Session** then sees them exit at once: run such a daemon with its foreground option, for example
-`nginx -g 'daemon off;'`, and from a shell line `exec` the foreground command, so that no shell stands between it and the
-**Session**. When `onDaemonRun` exits, on its own or after the **Session** cancels it, the **Session** terminates the
-processes still in the daemon's process group before it relaunches the daemon or runs `onExit`, and logs for a few
-seconds what a process that escaped still prints. A process that the daemon starts with `setsid` leaves the group and
-may survive. On a `NOTIFY_THEN_TERMINATE` cancelation, the process that `onDaemonRun` launched should wait for its
-children to stop before it exits, since any still in its group are killed when it exits.
+The daemon has exited when the process that `onDaemonRun` launched exits, even if processes it started go on running, so
+`onDaemonRun` must keep the daemon in the foreground. Many daemons put themselves in the background by default, and the
+**Session** then sees them exit at once: run such a daemon with its foreground option, for example `nginx -g 'daemon
+off;'`, and in a shell command `exec` the foreground command, so that no shell stands between it and the **Session**.
+When `onDaemonRun` exits, on its own or after the **Session** cancels it, the **Session** terminates the processes still
+in the daemon's process group before it relaunches the daemon or runs `onExit`, and logs for a few seconds what a
+process that escaped still prints. A process that the daemon starts with `setsid` leaves the group and may survive. On a
+`NOTIFY_THEN_TERMINATE` cancelation, the process that `onDaemonRun` launched should wait for its children to stop before
+it exits, since any still in its group are killed when it exits.
 
 When a daemon fails, the **Session** relaunches it in place, as many times as the **Environment**'s `restartPolicy`
 allows. A daemon fails when `onDaemonRun` exits before the **Session** begins to exit its **Environment**, prints
@@ -775,14 +776,14 @@ is empty, including one that nothing in the combined Job lists, is never started
 With the COLOCATED_SERVICE extension, also introduced in [RFC
 0014](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0014-service-daemons.md), a
 **Service** with `placement: WITH_CONSUMERS` runs on each Worker Host that runs Tasks in its scope, instead of on one
-host for the whole Job. Use it for a daemon that needs software of its own, such as its own container image, or that
-the **Sessions** of a Job on one host should share, and that should run on the hosts that run the Tasks that use it:
-for example a detector in its own container image beside a render in another. The number of its instances follows the
-number of hosts that run its scope's Tasks, and its consumers reach it over a path on their own host, its loopback
-interface only where neither side runs in a network namespace of its own (item 3). Its **Service Session** reserves
-its own amounts, apart from its consumers' (item 1), and shares no directory with them. A daemon that can use the
-Tasks' own **Environments**, and that each **Session** can have to itself, is simpler as an **Environment**'s daemon
-(see [Daemons](#daemons)).
+host for the whole Job. Use it for a daemon that needs software of its own, such as its own container image, or that the
+**Sessions** of a Job on one host should share, and that should run on the hosts that run the Tasks that use it: for
+example a detector in its own container image beside a render in another. The number of its instances follows the number
+of hosts that run its scope's Tasks, and its consumers reach it over a network path on their own host, its loopback
+interface only where neither side runs in a network namespace of its own (item 3). Its **Service Session** reserves its
+own amounts, apart from its consumers' (item 1), and is given no directory that it shares with them. A daemon that can
+use the Tasks' own **Environments**, and that each **Session** can have to itself, is simpler as an **Environment**'s
+daemon (see [Daemons](#daemons)).
 
 The instances of such a **Service** on one Worker Host are its **host instance** on that host, with its own **Service
 Sessions**, its own state (**UNREADY**, **READY**, **UNHEALTHY**, or **FAILED**), and its own count of restarts. The
