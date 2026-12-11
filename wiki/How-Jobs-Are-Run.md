@@ -302,16 +302,16 @@ restarts remain, the **Session** then exits the **Environment** and enters it ag
 a non-zero status without printing `openjd_fail`, which would make the **Session** relaunch it in place on the same
 number.
 
-The daemon has exited when the process that `onDaemonRun` launched exits, even if processes it started go on running, so
-`onDaemonRun` must keep the daemon in the foreground. Many daemons put themselves in the background by default, and the
-**Session** then sees them exit at once: run such a daemon with its foreground option, for example
+The daemon has exited when the process the **Session** launched for `onDaemonRun` exits, even if processes it started go
+on running, so `onDaemonRun` must keep the daemon in the foreground. Many daemons put themselves in the background by
+default, and the **Session** then sees them exit at once: run such a daemon with its foreground option, for example
 `nginx -g 'daemon off;'`, and in a shell command `exec` the foreground command, so that no shell stands between it and
 the **Session**. When `onDaemonRun` exits, on its own or after the **Session** cancels it, the **Session** terminates
 the processes still in the daemon's process group before it relaunches the daemon or runs `onExit`, and logs for a few
 seconds what a process that escaped still prints. A process that the daemon starts with `setsid` leaves the group and
 may survive the daemon's exit, and so may what a wrapper started in a container of its own unless the wrapper ends it.
-On a `NOTIFY_THEN_TERMINATE` cancelation, the process that `onDaemonRun` launched should wait for its children to stop
-before it exits, since any still in its group are killed when it exits.
+On a `NOTIFY_THEN_TERMINATE` cancelation, the process the **Session** launched for `onDaemonRun` should wait for its
+children to stop before it exits, since any still in its group are killed when it exits.
 
 When a daemon fails, the **Session** relaunches it in place, as many times as the **Environment**'s `restartPolicy`
 allows. A daemon fails when `onDaemonRun` exits before the **Session** begins to exit its **Environment**, prints
@@ -744,12 +744,12 @@ host, as for any **Service**: a host instance whose host will get no more Tasks 
    scheduler first ends every **Session** on that host that is inside an **Environment** that lists the **Service**, or
    inside a Step **Environment** of a Step that lists it, so the `onExit` of such an **Environment** still finds the
    host instance running at the endpoint it read, and no Task of the **Session** keeps that endpoint after the host
-   instance ends. A `restartPolicy` that gives no `completedTasks` is not `KEEP`, so, as for a suspension
-   ([Template Schemas §9.5](2023-09-Template-Schemas#95-servicerestartpolicy) item 2), a host instance ends early only
-   with `completedTasks: KEEP`, which an author whose results allow it should give. This
-   is a suspension of the host instance (lifecycle constraint 9), and uses none of its restarts. A later Task of the
-   scope on that host starts the host instance again in a new **Service Session**. A `RERUN` host instance is not ended
-   early: it stays until the scope completes, it fails, it is stopped under step 7 or 8 of [Service failure and
+   instance ends. A **Service** that gives no `completedTasks`, with or without a `restartPolicy`, is not `KEEP`, so, as
+   for a suspension ([Template Schemas §9.5](2023-09-Template-Schemas#95-servicerestartpolicy) item 2), a host instance
+   ends early only with `completedTasks: KEEP`, which an author whose results allow it should give. This is a suspension
+   of the host instance (lifecycle constraint 9), and uses none of its restarts. A later Task of the scope on that host
+   starts the host instance again in a new **Service Session**. A `RERUN` host instance is not ended early: it stays
+   until the scope completes, it fails, it is stopped under step 7 or 8 of [Service failure and
    restart](#service-failure-and-restart), or the host is lost.
 5. **Relaunch.** A relaunch is always on the same host. Relocation does not exist. Under `RERUN`, a failure of a host
    instance cancels and returns to the queue only the Tasks that are running on that host, and returns only the Tasks
@@ -764,14 +764,14 @@ host, as for any **Service**: a host instance whose host will get no more Tasks 
 7. **Host loss.** When the scheduler loses a host, the host instance there ends with it, and the Tasks that were running
    on that host are handled as for any lost host. Under `RERUN`, the Tasks that completed on that host are also returned
    to the queue, with the exceptions of step 3 of [Service failure and restart](#service-failure-and-restart), and no
-   others, apart from the Steps that depend on them, which step 7 returns on every host as item 5 says. A
-   `restartPolicy` that gives no `completedTasks` (permitted when `maxRestarts` is 0) is read here as `RERUN`, as step 8
-   reads it for a dependent, so only `completedTasks: KEEP` keeps the Tasks that completed on a lost host. Host loss
-   uses none of the host instance's restarts and does not make the **Service** **FAILED**. A host's count of restarts is
-   kept for the life of the Job. Under `RERUN`, repeated host losses can return a Task without limit, so authors of
-   `RERUN` **Services**, and of those that give no `completedTasks`, on preemptible capacity should require
-   `attr.worker.preemptible` to be `false` for the scope's Steps, or give `completedTasks: KEEP` where their results
-   allow it.
+   others, apart from the Steps that depend on them, which step 7 returns on every host as item 5 says. A **Service**
+   that gives no `completedTasks` (permitted when `maxRestarts` is 0), with or without a `restartPolicy`, is read here
+   as `RERUN`, as step 8 reads it for a dependent, so only `completedTasks: KEEP` keeps the Tasks that completed on a
+   lost host. Host loss uses none of the host instance's restarts and does not make the **Service** **FAILED**. A host's
+   count of restarts is kept for the life of the Job. Under `RERUN`, repeated host losses can return a Task without
+   limit, so authors of `RERUN` **Services**, and of those that give no `completedTasks`, on preemptible capacity should
+   require `attr.worker.preemptible` to be `false` for the scope's Steps, or give `completedTasks: KEEP` where their
+   results allow it.
 8. **Dependents.** A **Service** with `placement: WITH_CONSUMERS` may depend on a **Service** of either placement, and
    its host instance on a host uses the host instance there of a `WITH_CONSUMERS` **Service** it depends on. A
    **Service** with the default placement, `ANY_HOST`, may not depend on a `WITH_CONSUMERS` **Service**, since its own
