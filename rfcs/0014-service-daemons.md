@@ -989,7 +989,7 @@ A daemon's policy is applied by the worker runtime, once per entry of the Enviro
 varying by Step that a parameter of the daemon's own command line could not give. Allowing it later would not change
 what a valid template means.
 
-### A daemon that exits before it is READY gets new ports
+### A daemon with ports that exits on its own before READY gets new ports
 
 A daemon keeps its port numbers across relaunches, because the Environment's `variables` and every action after it have
 read them. Before the daemon has been READY since the Session entered the Environment, though, nothing after the
@@ -1237,12 +1237,12 @@ and `openjd-cli`: template validation and Job creation of §4.6 to §4.6.3, and 
 Sessions, which `openjd run` runs. At this RFC's head, on Linux, its `openjd check` and `openjd run` pass 110 of the 112
 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment templates, and 42 jobs; the two they
 fail are `daemon-run-timeout-before-ready-with-ports-relaunches-in-place` and
-`daemon-ready-then-exit-relaunches-in-place`, for the differences that item 2 of the second list below gives), and still pass all 416
-under `conformance-tests/2023-09/SERVICE` and all 481 under `conformance-tests/2023-09/ENV_PARAMS` that run there.
-`COLOCATED_SERVICE` is not started: the prototype does not know the `placement` field, so the 9 valid templates among
-the 20 tests under `conformance-tests/2023-09/COLOCATED_SERVICE` fail, and its 11 invalid fixtures, the two Job-creation
-ones included, are rejected because the prototype does not know the field or the extension, rather than for the rule
-each tests.
+`daemon-ready-then-exit-relaunches-in-place`, for the differences that item 2 of the second list below gives), and still
+pass all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under `conformance-tests/2023-09/ENV_PARAMS` that run
+there. `COLOCATED_SERVICE` is not started: the prototype does not know the `placement` field, so the 9 valid templates
+among the 20 tests under `conformance-tests/2023-09/COLOCATED_SERVICE` fail, and its 11 invalid fixtures, the two
+Job-creation ones included, are rejected because the prototype does not know the field or the extension, rather than for
+the rule each tests.
 
 These parts of the proposal changed while the prototype was developed alongside it:
 
