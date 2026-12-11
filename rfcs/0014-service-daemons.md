@@ -1271,15 +1271,14 @@ These were hard to implement or are left open:
    When a daemon exits, the rest of its process group is killed first, on POSIX. Output a child still holds is then read
    for one more second and logged; no message is honored in it, though an `openjd_redacted_env` value is still redacted,
    and a relaunch waits for it. This experience is the reason for
-   [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4's cases on what an
-   exit leaves behind. The prototype meets case 1 on POSIX only, and does not yet find a child that leaves the group,
-   which case 2 asks for only where the runtime can attribute it (item 4 below). It differs from item 4 in three cases.
-   Of the output already waiting at the exit, which case 4 reads in full as the instance's own, it reads at most 65,536
-   lines on POSIX and 32 elsewhere, and treats the rest as late output. When `onDaemonRun`'s own `timeout` expires
-   before the daemon has been READY in an Environment with ports, it re-enters the Environment, while item 4 relaunches
-   in place after any cancel by the runtime. And it honors an `openjd_fail` waiting at the exit but not an
-   `openjd_service_ready`, so a daemon whose ready line is still waiting when it exits has not been READY there and is
-   re-entered, while case 4 counts it as having been READY and relaunches in place.
+   [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4's rule on what an exit
+   leaves behind. The prototype ends the process group on POSIX only, and a child that leaves the group survives (item 4
+   below). Of the output already waiting at the exit, which item 4 leaves to the runtime, it reads at most 65,536 lines
+   on POSIX and 32 elsewhere as the instance's own. It differs from item 4 in two ways. When `onDaemonRun`'s own
+   `timeout` expires before the daemon has been READY in an Environment with ports, it re-enters the Environment, while
+   item 4 relaunches in place after a cancel for a timeout. And it honors an `openjd_fail` waiting at the exit but not
+   an `openjd_service_ready`, so a daemon whose ready line is still waiting when it exits has not been READY there and
+   is re-entered, while item 4 counts it as having been READY and relaunches in place.
 3. **The cancel of every action.** Making a daemon's cancel follow its cancelation method changed how `openjd-sessions`
    cancels any action: after a `NOTIFY_THEN_TERMINATE` cancel the action's output is read until the end of its notify
    period rather than for a few seconds, a later and shorter cancel still applies, the process is waited for after a
