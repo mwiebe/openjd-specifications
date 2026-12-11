@@ -1,0 +1,35 @@
+# Template Schemas §4.6 item 4: the re-entry is only for an Environment that
+# declares ports. A daemon without ports whose onDaemonRun exits before it has
+# been READY is relaunched in place: onEnter does not run again. onEnter and
+# each launch record themselves in the Session working directory; the first
+# instance exits at once.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonNoPortsRelaunchInPlace
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Helper
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 60
+      restartPolicy:
+        maxRestarts: 1
+      script:
+        actions:
+          onEnter:
+            command: python
+            args: ["-c", "open('enters.txt', 'a').write('x\\n')"]
+          onDaemonRun:
+            command: python
+            args: ["-c", "import time\nwith open('launches.txt', 'a') as f:\n    f.write('x\\n')\nif len(open('launches.txt').read().split()) == 1:\n    raise SystemExit(1)\nprint('openjd_service_ready: up', flush=True)\ntime.sleep(600)"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "print('ENTERS', len(open('enters.txt').read().split()), 'LAUNCHES', len(open('launches.txt').read().split()))"]
+
+expected:
+  output:
+  - ENTERS 1 LAUNCHES 2

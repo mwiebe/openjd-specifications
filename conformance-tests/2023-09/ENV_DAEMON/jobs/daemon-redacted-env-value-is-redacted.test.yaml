@@ -23,11 +23,12 @@ template:
       actions:
         onRun:
           command: python
-          args: ["-c", "print('TASK PRINTS daemon_token_q7z')"]
+          args: ["-c", "import os\nprint('TASK PRINTS daemon_token_q7z')\nprint('TASK SEES VAULT_TOKEN', 'SET' if 'VAULT_TOKEN' in os.environ else 'UNSET')"]
 
 expected:
   output:
   - DAEMON HOLDS ********
   - TASK PRINTS ********
+  - TASK SEES VAULT_TOKEN UNSET
   forbidden:
   - daemon_token_q7z

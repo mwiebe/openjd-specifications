@@ -29,7 +29,7 @@ Session that enters the Environment, from after its `onEnter` until before its `
 and Session working directory, with the health check that RFC 0009 defined for a Service and a count of restarts. With
 the `COLOCATED_SERVICE` extension, an RFC 0009 Service with `placement: WITH_CONSUMERS` runs in a Session of its own on
 each host that runs Tasks in its scope, so it can enter Environments of its own, such as a container with its own image,
-and still serve its consumers on the same host.
+and still serve its consumers on the same host, one instance per host shared by the Job's Sessions there.
 
 ## Basic Examples
 
@@ -554,7 +554,7 @@ pipelines:
 3. **License proxies.** A local proxy for a floating license server, which keeps a license checked out across the
    Tasks it serves, or gives the license server one client per host for each Job.
 4. **Telemetry.** A metrics or log shipper, or a GPU monitor, that records what the Tasks do.
-5. **Per-host coordinators.** A process that several Tasks of a Session talk to over a local socket, such as a database
+5. **Session coordinators.** A process that several Tasks of a Session talk to over a local socket, such as a database
    of results built up across the Session's Tasks.
 
 All of these exist today, and template authors write them by hand. The usual pattern starts the process in an
@@ -679,15 +679,15 @@ items 12 to 14 add three fields to `<Environment>`, each permitted only with `on
 
 The new [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) gives the daemon's rules
 in eleven items: when it is launched and with which environment variables, how §9.4 is read for it and what it holds
-back until READY, what is a failure, the restart in place, what the runtime does with the processes and output that
-an exit of `onDaemonRun` leaves behind, and the re-entry with new port numbers that replaces it when
-a daemon with ports exits before it has been READY since the Session entered the Environment, what FAILED does to the Session, how an exit of the daemon's
-own Environment, and only that, cancels the daemon without waiting for it, which `openjd_*` messages count, the actions
-that now run at the same time, several daemons in one Session, wrapping, and a daemon in a Service Session. It ends with
-its constraints, and [§4.6.3](../wiki/2023-09-Template-Schemas.md#463-wrapped-daemons) gives the wrapper check, which
-applies whatever the wrapper's document declares, and the rule that a wrapped daemon has no `TCP_CONNECT` probe.
-[§9.7.1](../wiki/2023-09-Template-Schemas.md#971-concurrency-of-onhealthcheck-with-onrun) now says that a daemon's
-actions also run beside others. For a daemon in a Service Session, How Jobs Are Run's [Service
+back until READY, what is a failure, the restart in place and the re-entry with new port numbers that replaces it when
+a daemon with ports exits before it has been READY since the Session entered the Environment, what the runtime does
+with the processes and output that an exit of `onDaemonRun` leaves behind, what FAILED does to the Session, how an exit
+of the daemon's own Environment, and only that, cancels the daemon without waiting for it, which `openjd_*` messages
+count, the actions that now run at the same time, several daemons in one Session, wrapping, and a daemon in a Service
+Session. It ends with its constraints, and [§4.6.3](../wiki/2023-09-Template-Schemas.md#463-wrapped-daemons) gives the
+wrapper check, which applies whatever the wrapper's document declares, and the rule that a wrapped daemon has no
+`TCP_CONNECT` probe. [§9.7.1](../wiki/2023-09-Template-Schemas.md#971-concurrency-of-onhealthcheck-with-onrun) now says
+that a daemon's actions also run beside others. For a daemon in a Service Session, How Jobs Are Run's [Service
 lifecycle](../wiki/How-Jobs-Are-Run.md#service-lifecycle) constraint 7 and [Service failure and
 restart](../wiki/How-Jobs-Are-Run.md#service-failure-and-restart)'s failure definitions and steps 2, 3, and 8, the READY
 definition, and the Services paragraph name a daemon that fails for good, and §4.6 items 2, 6, and 11 read RFC 0009's
@@ -825,9 +825,9 @@ question is which one to use. Two things decide it. Does the daemon run the Task
 And should a Job's Sessions on one host share one instance? Form A runs one daemon in each Session, so a host that runs
 several Sessions of a Job at once runs one for each, while form B runs one instance on each host for each Job. A daemon
 with software of its own is form B; so is one that the Sessions on a host should share, such as a license proxy that
-should be the server's one client per host or a model that should be in a GPU's memory once, even when it could use
-the Tasks' software, which its Service Session can enter too. Every other daemon is simpler in form A. One RFC answers
-that side by side, and lets both forms share RFC 0009's readiness and restart vocabulary. Putting them into RFC 0009 instead
+should be the server's one client per host or a model that should be in a GPU's memory once, even when it could use the
+Tasks' software, which its Service Session can enter too. Every other daemon is simpler in form A. One RFC answers that
+side by side, and lets both forms share RFC 0009's readiness and restart vocabulary. Putting them into RFC 0009 instead
 was rejected because RFC 0009 is close to final review, and a second lifecycle would touch most of its sections.
 
 ### Two extensions, and form A without `SERVICE`
@@ -872,13 +872,15 @@ its policy is on the `<Service>`. Being an Environment's action gives the daemon
 
 A wrapper's `onWrapTaskRun` already runs a command inside its container, and could in principle run a daemon too. This
 RFC adds `onWrapDaemonRun` and `onWrapDaemonHealthCheck` instead, for three reasons. `onWrapTaskRun` describes a Task:
-it has `WrappedStep.*`, for which a daemon, an action of an Environment, has no value. A wrapper written before this
-RFC runs its hooks one at a time, because a Session runs one action at a time, and nothing says it tolerates an
-invocation that runs for the whole Session beside the Tasks' own; §4.6 item 10 requires that only of a wrapper that
-defines the daemon hooks. And a wrapper that was not written for daemons must be detectable, so that a Job whose daemon
-it would wrap is rejected (see [Backward compatibility](#backward-compatibility)) rather than run with the daemon
-outside the container or through a hook that was not written for it. RFC 0009 likewise gives a Service's actions their
-own `onWrapService*` hooks rather than reusing RFC 0008's.
+it has `WrappedStep.*`, for which a daemon of a Job or queue Environment has no value, and which for a Step
+Environment's daemon would name a Step but no Task. A wrapper written before this RFC for Task Sessions runs its hooks
+one at a time, because such a Session runs one action at a time, and nothing says it tolerates an invocation that runs
+for the whole Session beside the Tasks' own (RFC 0009 asks that only of a wrapper that Service Sessions enter); §4.6
+item 10 requires that only of a wrapper that defines the daemon hooks. And a wrapper that was not written for daemons
+must be detectable, so that a Job whose daemon it would wrap is rejected (see [Backward
+compatibility](#backward-compatibility)) rather than run with the daemon outside the container or through a hook that
+was not written for it. RFC 0009 likewise gives a Service's actions their own `onWrapService*` hooks rather than reusing
+RFC 0008's.
 
 ### The names
 
@@ -1109,17 +1111,6 @@ loss against a restart budget would let a run of lost hosts, a common event on p
 whose instances never failed. Under `RERUN`, the Tasks that completed on the lost host are returned, as for any lost
 instance.
 
-Host loss is the one place where form B consults `completedTasks` with `maxRestarts: 0`, which RFC 0009 lets a
-template omit. Under RFC 0009 that omission cannot matter on host loss, which is an instance failure, and with no
-restarts the Service is FAILED. Here the host instance is lost without the Service failing, so the omitted value needs
-a reading. This RFC reads it as `RERUN`, as RFC 0009 reads an omitted value in the other places where a new instance
-replaces the one the scope's Tasks ran against (when a Service it depends on begins a new Service Session, and when a
-`RERUN` returns a Step it lists), and as the "Ending early" difference above already treats it as not `KEEP`. The
-alternative, reading it as `KEEP`, would keep results that may depend on the lost instance's state, which RFC 0009 asks
-an author to declare with `completedTasks: KEEP` rather than assume. The cost is that the shortest `WITH_CONSUMERS`
-template returns the Tasks that completed on a lost host, and its host instances are never ended early; an author
-whose results do not depend on the instance gives `completedTasks: KEEP`.
-
 The cost is that RFC 0009's bound on how often `RERUN` returns a Task, by `maxRestarts`, no longer holds across host
 losses: §9.10 states the per-host bound, and a run of host losses can return Tasks without limit. Counting a loss
 against the lost host's own restarts would not bound it either, since that host's count is never used again, and a
@@ -1127,6 +1118,18 @@ Service-wide count of losses would fail a Service for its hosts' preemption. A T
 would be lost anyway with any state of the instance it depended on, and the remedy for preemption is the same as for
 any work that cannot survive it: require `attr.worker.preemptible` to be `false`, which How Jobs Are Run advises for
 `RERUN` Services.
+
+Host loss is the one place where form B consults `completedTasks` with `maxRestarts: 0`, which RFC 0009 lets a
+template omit, and RFC 0009 gives no reading of the omission. Under RFC 0009 it cannot matter on host loss, which is
+an instance failure, and with no restarts the Service is FAILED. Here the host instance is lost without the Service
+failing, so the omitted value needs a reading. This RFC reads it as `RERUN`, as RFC 0009 reads an omitted value in the
+other places where a new instance replaces the one the scope's Tasks ran against (when a Service it depends on begins
+a new Service Session, and when a `RERUN` returns a Step it lists), and as the "Ending early" difference of [Form
+B](#form-b-a-service-placed-with-its-consumers) already treats it as not `KEEP`. The alternative, reading it as `KEEP`,
+would keep results that may depend on the lost instance's state, which RFC 0009 asks an author to declare with
+`completedTasks: KEEP` rather than assume. The cost is borne by the shortest `WITH_CONSUMERS` template, which gives no
+`restartPolicy`: it returns the Tasks that completed on a lost host, as its host instances already are never ended
+early. An author whose results do not depend on the instance gives `completedTasks: KEEP`.
 
 ### Ending a host instance early only under `KEEP`
 
@@ -1230,8 +1233,8 @@ developed alongside this RFC. It is built on the
 (see [its Prototype section](0009-service.md#prototype)). It implements `ENV_DAEMON` in `openjd-model`,
 `openjd-sessions`, and `openjd-cli`: template validation and Job creation of §4.6 to §4.6.3, and daemons in Task
 Sessions and Service Sessions, which `openjd run` runs. At this RFC's head, on Linux, its `openjd check` and
-`openjd run` pass all 107 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment templates,
-and 37 jobs), and still pass all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under
+`openjd run` pass all 108 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment templates,
+and 38 jobs), and still pass all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under
 `conformance-tests/2023-09/ENV_PARAMS` that run there. `COLOCATED_SERVICE` is not started: the prototype does not know
 the `placement` field, so the 9 valid templates among the 20 tests under `conformance-tests/2023-09/COLOCATED_SERVICE`
 fail, and its 11 invalid fixtures, the two Job-creation ones included, are rejected because the prototype does not know
@@ -1243,7 +1246,7 @@ These parts of the proposal changed while the prototype was developed alongside 
    check probes. RFC 0009 then limited a Service's to 1 to 10 entries with no name repeated, and a daemon's check
    follows the same rule ([§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon)
    constraint 4).
-2. **Job-run fixtures and a sample.** The 37 job fixtures under `conformance-tests/2023-09/ENV_DAEMON/jobs`, most of
+2. **Job-run fixtures and a sample.** The 38 job fixtures under `conformance-tests/2023-09/ENV_DAEMON/jobs`, most of
    which the first draft listed as fixtures to add and the rest of which a review of this RFC asked for, and the
    asset-cache sample
    `samples/v2023-09/job_templates/daemon-asset-cache.yaml` were written against the prototype.
@@ -1315,8 +1318,9 @@ Neither extension is harder in one language than another. There are no evaluatio
 
 The status quo, a background process started in `onEnter`, was rejected for the four reasons in
 [Motivation](#motivation): no readiness, no failure detection, no reliable stop, and no attribution of output. A rule
-that the runtime tracks the processes an `onEnter` leaves behind would need a portable way to find them, and still
-would not say when the process is ready.
+that the runtime tracks the processes an `onEnter` leaves behind would have to tell a process meant to serve the Tasks
+from one left behind by mistake, and still would not say when the process is ready or that it has died. `onDaemonRun`
+names the process, so the runtime knows what to probe, relaunch and stop.
 
 ### A Service with `placement: WITH_CONSUMERS` for form A
 
