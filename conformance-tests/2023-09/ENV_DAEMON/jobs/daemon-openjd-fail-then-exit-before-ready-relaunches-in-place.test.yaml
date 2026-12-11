@@ -31,7 +31,7 @@ template:
             args: ["-c", "open('enters.txt', 'a').write('x\\n')"]
           onDaemonRun:
             command: python
-            args: ["-c", "import os,socket,time\nport = os.environ['SERVER_PORT']\nwith open('launches.txt', 'a') as f:\n    f.write(port + '\\n')\nif len(open('launches.txt').read().split()) == 1:\n    print('openjd_fail: port busy', flush=True)\n    raise SystemExit(1)\ns = socket.socket()\ns.bind(('127.0.0.1', int(port)))\ns.listen(4)\ntime.sleep(600)"]
+            args: ["-c", "import os,socket,time\nport = os.environ['SERVER_PORT']\nwith open('launches.txt', 'a') as f:\n    f.write(port + '\\n')\nif len(open('launches.txt').read().split()) == 1:\n    print('openjd_fail: bad config', flush=True)\n    raise SystemExit(1)\ns = socket.socket()\ns.bind(('127.0.0.1', int(port)))\ns.listen(4)\ntime.sleep(600)"]
             cancelation:
               mode: TERMINATE
     script:
