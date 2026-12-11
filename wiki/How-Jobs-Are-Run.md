@@ -298,7 +298,9 @@ is inside the **Environment**, so a daemon that is relaunched binds the same num
 `onDaemonRun` exits on its own, not canceled by the **Session** and without printing `openjd_fail`, before it has been
 **READY** since the **Session** entered the **Environment**, perhaps because another process took its port: while
 restarts remain, the **Session** then exits the **Environment** and enters it again with new numbers, running its
-`onExit` and `onEnter` again, which counts as one restart.
+`onExit` and `onEnter` again, which counts as one restart. A daemon that cannot bind its port should therefore exit with
+a non-zero status without printing `openjd_fail`, which would make the **Session** relaunch it in place on the same
+number.
 
 The daemon has exited when the process that `onDaemonRun` launched exits, even if processes it started go on running, so
 `onDaemonRun` must keep the daemon in the foreground. Many daemons put themselves in the background by default, and the

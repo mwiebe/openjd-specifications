@@ -996,7 +996,8 @@ read them. Before the daemon has been READY since the Session entered the Enviro
 Environment has started, and the most likely cause of a daemon that exits without becoming READY is that another process
 took its port in the moment between allocation and bind. When the Environment declares ports, the runtime then exits and
 re-enters the Environment, with new numbers, as RFC 0009 asks a scheduler to begin a new Service Session with new ports
-when it suspects a port conflict.
+when it suspects a port conflict. An instance that emitted `openjd_fail`, or that the runtime canceled, is relaunched in
+place, so that the decision rests on what the instance did and not on when the runtime read a line of its output.
 Both tests look at one entry: RFC 0009 asks whether any instance of the current Service Session has been READY, and §4.6
 whether the daemon has been READY since the Session entered the Environment, which a re-entry starts again. Re-entering
 runs `onEnter` again, and resolves the Environment's `variables` and embedded files again, since `onEnter` may have
@@ -1234,8 +1235,8 @@ developed alongside this RFC. It is built on the
 (see [its Prototype section](0009-service.md#prototype)). It implements `ENV_DAEMON` in `openjd-model`,
 `openjd-sessions`, and `openjd-cli`: template validation and Job creation of §4.6 to §4.6.3, and daemons in Task
 Sessions and Service Sessions, which `openjd run` runs. At this RFC's head, on Linux, its `openjd check` and
-`openjd run` pass all 109 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment templates,
-and 39 jobs), and still pass all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under
+`openjd run` pass all 110 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment templates,
+and 40 jobs), and still pass all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under
 `conformance-tests/2023-09/ENV_PARAMS` that run there. `COLOCATED_SERVICE` is not started: the prototype does not know
 the `placement` field, so the 9 valid templates among the 20 tests under `conformance-tests/2023-09/COLOCATED_SERVICE`
 fail, and its 11 invalid fixtures, the two Job-creation ones included, are rejected because the prototype does not know
@@ -1247,7 +1248,7 @@ These parts of the proposal changed while the prototype was developed alongside 
    check probes. RFC 0009 then limited a Service's to 1 to 10 entries with no name repeated, and a daemon's check
    follows the same rule ([§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon)
    constraint 4).
-2. **Job-run fixtures and a sample.** The 39 job fixtures under `conformance-tests/2023-09/ENV_DAEMON/jobs`, most of
+2. **Job-run fixtures and a sample.** The 40 job fixtures under `conformance-tests/2023-09/ENV_DAEMON/jobs`, most of
    which the first draft listed as fixtures to add and the rest of which a review of this RFC asked for, and the
    asset-cache sample
    `samples/v2023-09/job_templates/daemon-asset-cache.yaml` were written against the prototype.
