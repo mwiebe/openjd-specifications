@@ -2,8 +2,9 @@
 # onDaemonRun that exited without openjd_fail. A daemon with ports whose first
 # instance prints openjd_fail and exits at once, before it is READY, is
 # relaunched in place, with the same port number and without running onEnter
-# again: the line was waiting to be read when the runtime saw the exit, so it is
-# the instance's own output and the openjd_fail is honored. onEnter and each
+# again. The instance prints 50,000 short lines first, so the openjd_fail line
+# is most likely still waiting to be read when the runtime sees the exit; case 4
+# makes it the instance's own output, and the openjd_fail is honored. onEnter and each
 # launch record themselves, and each launch its port, in the Session working
 # directory.
 template:
@@ -31,7 +32,7 @@ template:
             args: ["-c", "open('enters.txt', 'a').write('x\\n')"]
           onDaemonRun:
             command: python
-            args: ["-c", "import os,socket,time\nport = os.environ['SERVER_PORT']\nwith open('launches.txt', 'a') as f:\n    f.write(port + '\\n')\nif len(open('launches.txt').read().split()) == 1:\n    print('openjd_fail: bad config', flush=True)\n    raise SystemExit(1)\ns = socket.socket()\ns.bind(('127.0.0.1', int(port)))\ns.listen(4)\ntime.sleep(600)"]
+            args: ["-c", "import os,socket,sys,time\nport = os.environ['SERVER_PORT']\nwith open('launches.txt', 'a') as f:\n    f.write(port + '\\n')\nif len(open('launches.txt').read().split()) == 1:\n    sys.stdout.write('.\\n' * 50000)\n    print('openjd_fail: bad config', flush=True)\n    os._exit(1)\ns = socket.socket()\ns.bind(('127.0.0.1', int(port)))\ns.listen(4)\ntime.sleep(600)"]
             cancelation:
               mode: TERMINATE
     script:

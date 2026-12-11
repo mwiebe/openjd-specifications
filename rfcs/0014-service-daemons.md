@@ -1235,8 +1235,9 @@ developed alongside this RFC. It is built on the
 (see [its Prototype section](0009-service.md#prototype)). It implements `ENV_DAEMON` in `openjd-model`,
 `openjd-sessions`, and `openjd-cli`: template validation and Job creation of §4.6 to §4.6.3, and daemons in Task
 Sessions and Service Sessions, which `openjd run` runs. At this RFC's head, on Linux, its `openjd check` and
-`openjd run` pass all 110 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment templates,
-and 40 jobs), and still pass all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under
+`openjd run` pass 110 of the 111 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment
+templates, and 41 jobs; the one they fail is `daemon-ready-then-exit-relaunches-in-place`, for the second difference in
+item 2 of the list below), and still pass all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under
 `conformance-tests/2023-09/ENV_PARAMS` that run there. `COLOCATED_SERVICE` is not started: the prototype does not know
 the `placement` field, so the 9 valid templates among the 20 tests under `conformance-tests/2023-09/COLOCATED_SERVICE`
 fail, and its 11 invalid fixtures, the two Job-creation ones included, are rejected because the prototype does not know
@@ -1248,7 +1249,7 @@ These parts of the proposal changed while the prototype was developed alongside 
    check probes. RFC 0009 then limited a Service's to 1 to 10 entries with no name repeated, and a daemon's check
    follows the same rule ([§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon)
    constraint 4).
-2. **Job-run fixtures and a sample.** The 40 job fixtures under `conformance-tests/2023-09/ENV_DAEMON/jobs`, most of
+2. **Job-run fixtures and a sample.** The 41 job fixtures under `conformance-tests/2023-09/ENV_DAEMON/jobs`, most of
    which the first draft listed as fixtures to add and the rest of which a review of this RFC asked for, and the
    asset-cache sample
    `samples/v2023-09/job_templates/daemon-asset-cache.yaml` were written against the prototype.
@@ -1271,9 +1272,13 @@ These were hard to implement or are left open:
    redacted, and a relaunch waits for it. This experience is the reason for
    [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4's cases on what an
    exit leaves behind. The prototype meets case 1 on POSIX only, and does not yet find a child that leaves the group,
-   which case 2 asks for only where the runtime can attribute it (item 4 below). It also differs from item 4 in one
-   case: when `onDaemonRun`'s own `timeout` expires before the daemon has been READY in an Environment with ports, it
-   re-enters the Environment, while item 4 relaunches in place after any cancel by the runtime.
+   which case 2 asks for only where the runtime can attribute it (item 4 below). The output already waiting at the exit
+   that it reads as the instance's own, as case 4 says, is bounded at 65,536 lines on POSIX and 32 elsewhere. It
+   differs from item 4 in two cases. When `onDaemonRun`'s own `timeout` expires before the daemon has been READY in an
+   Environment with ports, it re-enters the Environment, while item 4 relaunches in place after any cancel by the
+   runtime. And it honors an `openjd_fail` waiting at the exit but not an `openjd_service_ready`, so a daemon whose
+   ready line is still waiting when it exits has not been READY there and is re-entered, while case 4 counts it as
+   READY and relaunches in place.
 3. **The cancel of every action.** Making a daemon's cancel follow its cancelation method changed how `openjd-sessions`
    cancels any action: after a `NOTIFY_THEN_TERMINATE` cancel the action's output is read until the end of its notify
    period rather than for a few seconds, a later and shorter cancel still applies, the process is waited for after a
