@@ -208,6 +208,10 @@ reach it on its loopback interface. The Docker Environment must then define the 
 Sessions enter both is rejected. Attached before it, the proxy would run on the host, where a Task in a container
 without host networking cannot reach `127.0.0.1` of the host.
 
+Each Session runs its own proxy, so a host that runs several Sessions at once has one license client for each. A proxy
+that should be the license server's one client on a host for a Job is a `WITH_CONSUMERS` Service instead (form B),
+which runs one instance on each host for each Job, shared by that Job's Sessions there.
+
 ### A detector in its own container beside a render
 
 A render Step and a per-frame detector run on the same GPU host. They need different container images, which the queue's
@@ -542,8 +546,8 @@ pipelines:
 2. **Loaded models and scenes.** An inference server that loads a model into GPU memory once, or a DCC or renderer in
    server mode that loads a scene once, queried by every Task that runs on the host. Loading takes tens of seconds to
    minutes, and a Task that does its work in seconds would spend most of its time loading.
-3. **License proxies.** A local proxy for a floating license server, which keeps a license checked out across Tasks or
-   gives the license server one client per host.
+3. **License proxies.** A local proxy for a floating license server, which keeps a license checked out across the
+   Tasks it serves, or gives the license server one client per host for each Job.
 4. **Telemetry.** A metrics or log shipper, or a GPU monitor, that records what the Tasks do.
 5. **Per-host coordinators.** A process that several Tasks of a Session talk to over a local socket, such as a database
    of results built up across the Session's Tasks.
@@ -806,8 +810,13 @@ extensions as unreleased, as it does `SERVICE`.
 ### One RFC with two forms
 
 The two forms differ in where they live, form A in `<Environment>` and form B in `<Service>`, but an author's first
-question is which one to use: does the daemon run the Tasks' own software, or a stack of its own? One RFC answers that
-side by side, and lets both forms share RFC 0009's readiness and restart vocabulary. Putting them into RFC 0009 instead
+question is which one to use. Two things decide it. Does the daemon run the Tasks' own software, or a stack of its own?
+And should a Job's Sessions on one host share one instance? Form A runs one daemon in each Session, so a host that runs
+several Sessions of a Job at once runs one for each, while form B runs one instance on each host for each Job. A daemon
+with software of its own is form B; so is one that the Sessions on a host should share, such as a license proxy that
+should be the server's one client per host or a model that should be in a GPU's memory once, even when it could use
+the Tasks' software, which its Service Session can enter too. Every other daemon is simpler in form A. One RFC answers
+that side by side, and lets both forms share RFC 0009's readiness and restart vocabulary. Putting them into RFC 0009 instead
 was rejected because RFC 0009 is close to final review, and a second lifecycle would touch most of its sections.
 
 ### Two extensions, and form A without `SERVICE`
