@@ -559,11 +559,11 @@ pipelines:
 
 All of these exist today, and template authors write them by hand. The usual pattern starts the process in an
 Environment's `onEnter` with `nohup` or `&`, records its process ID, in a file or with `openjd_env`, and kills it in
-`onExit`. That pattern has
-four problems. Nothing waits for the process to be ready, so the first Task races it. Nothing notices when it dies, so
-later Tasks fail one after another without a cause in the log. Nothing reliably stops it: an `onExit` that stops it
-must find the process ID in a file and hope it is current, and a process left behind by a canceled or failed Session can
-outlive it. And its output is lost or mixed into `onEnter`'s, with no way to tell it apart.
+`onExit`. That pattern has four problems. Nothing waits for the process to be ready, so the first Task races it. Nothing
+notices when it dies, so later Tasks fail one after another without a cause in the log. Nothing reliably stops it: an
+`onExit` that stops it must find the process ID it recorded and hope it is current, and a process left behind by a
+canceled or failed Session can outlive it. And its output is lost or mixed into `onEnter`'s, with no way to tell it
+apart.
 
 RFC 0009's `<Service>` solves these problems for a process that a Job's Tasks reach over the network: it is started
 before the Tasks, probed for readiness and health, relaunched by a restart policy, and stopped with its scope. It is
@@ -597,15 +597,14 @@ a Job.
 
 ### How common these needs are
 
-Each of the five needs above is a pattern in common tools rather than one company's way of working: per-node caches
-such as CernVM-FS, or the cache daemons of DCC asset systems; inference servers such as Triton or vLLM run beside batch
+Each of the five needs above is a pattern in common tools rather than one company's way of working: per-node caches such
+as CernVM-FS, or the cache daemons of DCC asset systems; inference servers such as Triton or vLLM run beside batch
 clients; FlexLM-style license proxies; node-local log shippers. Kubernetes added native sidecar containers in 1.28, and
 Nomad added sidecar tasks, because the same need arose for every kind of workload (see [Prior Art](#prior-art)). In
-OpenJD the need shows as Environments with `nohup` in their `onEnter`, such as the Step Environment of AWS Deadline
-Cloud's
+OpenJD the need shows as Environments with `nohup` in their `onEnter`, such as the Step Environment of the
 [job_env_daemon_process](https://github.com/aws-deadline/deadline-cloud-samples/tree/mainline/job_bundles/job_env_daemon_process)
-sample, which starts a Python daemon with `nohup ... &`, passes its process ID to the Tasks and `onExit` with
-`openjd_env`, and kills it with `kill -9` in `onExit`.
+sample in AWS Deadline Cloud's samples repository, which starts a Python daemon with `nohup ... &`, passes its process
+ID to the Tasks and `onExit` with `openjd_env`, and kills it with `kill -9` in `onExit`.
 
 ## Specification
 
@@ -680,7 +679,8 @@ items 12 to 14 add three fields to `<Environment>`, each permitted only with `on
 The new [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) gives the daemon's rules
 in eleven items: when it is launched and with which environment variables, how §9.4 is read for it and what it holds
 back until READY, what is a failure, the restart in place and the re-entry with new port numbers that replaces it when
-a daemon with ports exits before it has been READY since the Session entered the Environment, what the runtime does
+a daemon with ports exits on its own before it has been READY since the Session entered the Environment, what the
+runtime does
 with the processes and output that an exit of `onDaemonRun` leaves behind, what FAILED does to the Session, how an exit
 of the daemon's own Environment, and only that, cancels the daemon without waiting for it, which `openjd_*` messages
 count, the actions that now run at the same time, several daemons in one Session, wrapping, and a daemon in a Service
@@ -873,11 +873,11 @@ its policy is on the `<Service>`. Being an Environment's action gives the daemon
 A wrapper's `onWrapTaskRun` already runs a command inside its container, and could in principle run a daemon too. This
 RFC adds `onWrapDaemonRun` and `onWrapDaemonHealthCheck` instead, for three reasons. `onWrapTaskRun` describes a Task:
 it has `WrappedStep.*`, for which a daemon of a Job or queue Environment has no value, and which for a Step
-Environment's daemon would name a Step but no Task. A wrapper written before this RFC for Task Sessions runs its hooks
-one at a time, because such a Session runs one action at a time, and nothing says it tolerates an invocation that runs
-for the whole Session beside the Tasks' own (RFC 0009 asks that only of a wrapper that Service Sessions enter); §4.6
-item 10 requires that only of a wrapper that defines the daemon hooks. And a wrapper that was not written for daemons
-must be detectable, so that a Job whose daemon it would wrap is rejected (see [Backward
+Environment's daemon would name a Step but no Task. A wrapper written before this RFC for Task Sessions has its hooks
+invoked one at a time, because such a Session runs one action at a time, and nothing says it tolerates an invocation
+that runs for the whole Session beside the Tasks' own (RFC 0009 asks that only of a wrapper that Service Sessions
+enter); §4.6 item 10 requires that only of a wrapper that defines the daemon hooks. And a wrapper that was not written
+for daemons must be detectable, so that a Job whose daemon it would wrap is rejected (see [Backward
 compatibility](#backward-compatibility)) rather than run with the daemon outside the container or through a hook that
 was not written for it. RFC 0009 likewise gives a Service's actions their own `onWrapService*` hooks rather than reusing
 RFC 0008's.
@@ -1265,12 +1265,14 @@ These were hard to implement or are left open:
    a readiness timeout or the start of its Environment's exit, first asks the operating system whether the process has
    exited, since the two events can reach the runtime together; two places, the wait before a Task and the cancel of the
    whole Session, do not yet, so there an exit that reaches a slow runtime together with them can be ordered either way.
-   Output a child still holds is read for one more
-   second and logged, and the only message honored in it is `openjd_redacted_env`, whose value is still redacted; a
-   relaunch waits for it. When a daemon exits, the rest of its process group is killed. This experience is the reason
-   for [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4's cases on what an
-   exit leaves behind. The prototype meets case 1, the process group, and does not yet find a child that leaves the
-   group, which case 2 asks for only where the runtime can attribute it (item 4 below).
+   When a daemon exits, the rest of its process group is killed first, on POSIX. Output a child still holds is then
+   read for one more second and logged; no message is honored in it, though an `openjd_redacted_env` value is still
+   redacted, and a relaunch waits for it. This experience is the reason for
+   [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4's cases on what an
+   exit leaves behind. The prototype meets case 1 on POSIX only, and does not yet find a child that leaves the group,
+   which case 2 asks for only where the runtime can attribute it (item 4 below). It also differs from item 4 in one
+   case: when `onDaemonRun`'s own `timeout` expires before the daemon has been READY in an Environment with ports, it
+   re-enters the Environment, while item 4 relaunches in place after any cancel by the runtime.
 3. **The cancel of every action.** Making a daemon's cancel follow its cancelation method changed how `openjd-sessions`
    cancels any action: after a `NOTIFY_THEN_TERMINATE` cancel the action's output is read until the end of its notify
    period rather than for a few seconds, a later and shorter cancel still applies, the process is waited for after a
