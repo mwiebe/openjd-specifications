@@ -61,6 +61,15 @@ lists it.
 | [`1.2--external-with-consumers-service.yaml`](env_templates/1.2--external-with-consumers-service.yaml) | valid | Section 1.2 item 6 / Section 9.10 (RFC 0014): an Environment Template may supply a WITH_CONSUMERS Service with a client Environment. The client is ON_REQUEST, as How Jobs Are Run recommends, so a Job Template's ANY_HOST Services do not enter it, and the Service's own Sessions do not either. |
 | [`9.10--any-host-depends-on-with-consumers.invalid.yaml`](env_templates/9.10--any-host-depends-on-with-consumers.invalid.yaml) | invalid | Section 9.10 constraints 1 and 2 (RFC 0014): within one Environment Template, an ANY_HOST Service that lists a WITH_CONSUMERS Service is rejected when the template is validated, since the dependency is known then. |
 
+### `jobs/`
+
+Run with `openjd run`. Both are checked when the Job is created.
+
+| Fixture | Expect | What it checks |
+|---|---|---|
+| [`any-host-depends-on-with-consumers-of-another-document.invalid.test.yaml`](jobs/any-host-depends-on-with-consumers-of-another-document.invalid.test.yaml) | fails | Section 9.10 constraints 1 and 2 (RFC 0014): a Job Template's Service, `ANY_HOST` since its document does not list `COLOCATED_SERVICE`, requests an attached client Environment that lists the attachment's `WITH_CONSUMERS` Service, and the Job is rejected. |
+| [`with-consumers-attributes-conflict-with-a-step.invalid.test.yaml`](jobs/with-consumers-attributes-conflict-with-a-step.invalid.test.yaml) | fails | Section 9.10 (RFC 0014): a Step's attribute requirements and those of the `WITH_CONSUMERS` Service it lists are checked together, and a conflict rejects the Job. |
+
 ## Job-run fixtures to add with the prototype
 
 `openjd run` has one host, so it can show only part of the extension: a `WITH_CONSUMERS` Service there behaves as an
@@ -71,10 +80,6 @@ lists it.
   theirs;
 - under `RERUN`, a failure returns the completed Tasks of the scope (on one host, all of them);
 - `connectAddress` reaches the service process from a Task on the same host.
-
-Job creation fixtures to add: a `WITH_CONSUMERS` Service whose combined attribute requirements conflict with a scoped
-Step's is rejected, and an `ANY_HOST` Service that depends on a `WITH_CONSUMERS` Service of another document is
-rejected.
 
 Rules that need several hosts, such as readiness per host, restarts per host, ending a `KEEP` host instance early, and
 host loss, need a multi-host scheduler to test.

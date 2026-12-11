@@ -1,0 +1,33 @@
+# Template Schemas §4.6 item 7, How Jobs Are Run "Stdout/Stderr Messages": an
+# openjd_redacted_env line from onDaemonRun sets no variable, but its value is
+# redacted from the log, in the daemon's own lines and in every later line of
+# the Session, here a Task's. The template does not list REDACTED_ENV_VARS,
+# whose redaction an application honors even when the extension is not listed.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonRedactedEnv
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Vault
+      healthCheck:
+        type: STDOUT
+        readinessTimeoutSeconds: 60
+      script:
+        actions:
+          onDaemonRun:
+            command: python
+            args: ["-c", "import time\nprint('openjd_redacted_env: VAULT_TOKEN=daemon_token_q7z', flush=True)\nprint('DAEMON HOLDS daemon_token_q7z', flush=True)\nprint('openjd_service_ready: up', flush=True)\ntime.sleep(600)"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "print('TASK PRINTS daemon_token_q7z')"]
+
+expected:
+  output:
+  - DAEMON HOLDS ********
+  - TASK PRINTS ********
+  forbidden:
+  - daemon_token_q7z
