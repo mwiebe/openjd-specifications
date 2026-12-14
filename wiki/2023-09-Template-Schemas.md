@@ -3819,10 +3819,23 @@ and an expression that reads one waits (see [Template Processing Stages](#74-tem
   values of the iteration about to start are concrete once every *initial* (for iteration 0) or every *next* (for a
   later iteration) has been evaluated.
 
-A Step's *parameter-space iteration order* is the order in which its *combination* enumerates its Tasks (or the
-default combination when it has none), flattened with the last parameter varying fastest for a product such as
-`A * B`, independent of the order in which its Tasks ran, finished, or were retried. Element `i` of every `Output` list
-and every `TaskParam` list of the same Step belongs to the same Task.
+A Step's *parameter-space iteration order* is the order in which its *combination* (see
+[3.4.3](#343-combinationexpr)) enumerates its Tasks, independent of the order in which its Tasks ran, finished, or were
+retried. Each part of the expression enumerates a sequence of positions, each giving a value to every Task parameter
+the part names:
+
+* A Task parameter's positions are the values of its `range`, in order.
+* A product `X * Y` gives, for each position of `X` in order, every position of `Y` in order. This is row-major order:
+  the last operand varies fastest, and `X * Y * Z` is `(X * Y) * Z`.
+* An association `(X, Y, ...)` has as many positions as each of its members, and its `i`-th position combines the
+  `i`-th position of each member, in that member's own order.
+* A Step with no *combination* uses the product of its Task parameters in the order *taskParameterDefinitions* lists
+  them.
+
+For example, with `combination: "A * B"` the last parameter varies fastest. With `A = [1, 2, 3, 4]`, `B = [10, 11]`
+and `C = [20, 21]`, `(A, B * C)` gives (A=1, B=10, C=20), (A=2, B=10, C=21), (A=3, B=11, C=20), (A=4, B=11, C=21). The
+table in [3.4.3](#343-combinationexpr) lists more examples. Element `i` of every `Output` list and every `TaskParam`
+list of the same Step belongs to the same Task.
 
 #### 7.3.2. `ENV_PARAMS` Scope Summary
 
