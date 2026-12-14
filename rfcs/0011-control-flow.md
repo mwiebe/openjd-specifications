@@ -2106,9 +2106,21 @@ let:
 ```
 
 1. **Order.** The list is in the producer's parameter-space iteration order: the order in which the producer's
-   `combination` expression enumerates its Tasks (or the default combination when it has none), independent of the
-   order in which Tasks ran, finished, or were retried. A multi-dimensional space is flattened in that order (CWL's
-   `flat_crossproduct`). For example, with `combination: "A * B"` the last parameter varies fastest.
+   `combination` expression enumerates its Tasks, independent of the order in which Tasks ran, finished, or were
+   retried. Each part of the expression enumerates a sequence of positions, each giving a value to every Task
+   parameter the part names:
+   * A Task parameter's positions are the values of its `range`, in order.
+   * A product `X * Y` gives, for each position of `X` in order, every position of `Y` in order. This is row-major
+     order: the last operand varies fastest, and `X * Y * Z` is `(X * Y) * Z`.
+   * An association `(X, Y, ...)` has as many positions as each of its members, and its `i`-th position combines the
+     `i`-th position of each member, in that member's own order.
+   * A Step with no `combination` uses the product of its Task parameters in the order *taskParameterDefinitions*
+     lists them.
+
+   For example, with `combination: "A * B"` the last parameter varies fastest. With `A = [1, 2, 3, 4]`,
+   `B = [10, 11]` and `C = [20, 21]`, `(A, B * C)` gives (A=1, B=10, C=20), (A=2, B=10, C=21), (A=3, B=11, C=20),
+   (A=4, B=11, C=21). Template Schemas §3.4.3 lists more examples, including `(A,B) * C`. A multi-dimensional space is
+   flattened in this order (CWL's `flat_crossproduct`).
 2. **Alignment.** Element `i` of every `Steps.P.Output.*` list and every `Steps.P.TaskParam.*` list belongs to the
    same Task.
 3. **Completeness.** The list is concrete only when every Task of the producer has succeeded, so there are no partial
