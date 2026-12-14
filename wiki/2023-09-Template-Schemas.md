@@ -3815,7 +3815,7 @@ retried. Each part of the expression enumerates a sequence of positions, each gi
 the part names:
 
 * A Task parameter's positions are the values of its `range`, in order. For a `CHUNK[INT]` parameter, these are the
-  values of its Tasks, in the order of its `range` however the Tasks are grouped into chunks.
+  values of its Tasks in `range` order, however the Tasks are grouped into chunks.
 * A product `X * Y` gives, for each position of `X` in order, every position of `Y` in order. This is row-major order:
   the last operand varies fastest, and `X * Y * Z` is `(X * Y) * Z`.
 * In an association `(X, Y, ...)`, every member has the same number of positions, and the association's `i`-th
