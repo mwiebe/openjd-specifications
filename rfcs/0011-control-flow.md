@@ -2110,7 +2110,7 @@ let:
    retried. Each part of the expression enumerates a sequence of positions, each giving a value to every Task
    parameter the part names:
    * A Task parameter's positions are the values of its `range`, in order. For a `CHUNK[INT]` parameter, these are
-     the values of its Tasks, in the order of its `range` however the Tasks are grouped into chunks.
+     the values of its Tasks in `range` order, however the Tasks are grouped into chunks.
    * A product `X * Y` gives, for each position of `X` in order, every position of `Y` in order. This is row-major
      order: the last operand varies fastest, and `X * Y * Z` is `(X * Y) * Z`.
    * In an association `(X, Y, ...)`, every member has the same number of positions, and the association's `i`-th
@@ -2136,8 +2136,8 @@ let:
 
 > **TODO (deferred): shaped views of collected values.** A consumer of a multi-dimensional space may want its values
 > as a grid rather than a flat list: the shape of the *combination*'s factors and each Task's coordinates in it, or
-> nested or labeled arrays. The flat lists are row-major over the combination's top-level factors, the operands of its
-> outermost product (`A`, `(B, C)` and `D` in `A * (B, C) * D`), so the flat list and the factors' lengths hold the
+> nested or labeled arrays. The flat lists are row-major over the combination's top-level factors, the elements its
+> top-level `*` joins (`A`, `(B, C)` and `D` in `A * (B, C) * D`), so the flat list and the factors' lengths hold the
 > whole grid, and a shaped view can be added beside `Output` and `TaskParam` without changing them.
 
 ### Limits
