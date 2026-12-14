@@ -2133,6 +2133,12 @@ let:
 > have, would let a consumer start early. "Iteration order" is not well defined for an incomplete set, and such a
 > value would make a consumer's structure depend on scheduling. A separate symbol can be added later.
 
+> **TODO (deferred): shaped views of collected values.** A consumer of a multi-dimensional space may want its values
+> as a grid rather than a flat list: the shape of the *combination*'s factors and each Task's coordinates in it, or
+> nested or labeled arrays. The flat lists are row-major over the combination's top-level factors, so the flat list and
+> the factor lengths hold the whole grid, and a shaped view can be added beside `Output` and `TaskParam` without
+> changing them.
+
 ### Limits
 
 Limits on output values, which a producer's Tasks report, are in [RFC 0012
@@ -2636,6 +2642,7 @@ are listed in [RFC 0012 §Future Work](0012-step-output-variables.md#future-work
 | Deferred | Why it can wait |
 |---|---|
 | Partial reductions | Iteration order is ill-defined for an incomplete set. |
+| Shaped views of collected values (factor shape and coordinates, nested or labeled arrays) | The flat lists are row-major over the combination's top-level factors, so a shaped view is an addition beside them. |
 | `enableIf` on individual host requirements | Computed amounts and attribute lists cover U7. |
 | `Steps.*` in an `environment:` entry's values and *enableIf* | A Step Environment's *enableIf* and fields can already read `Steps.*`; letting an entry read it would make a Step's Environment selection run-time data, which could differ between loop iterations and could not be checked before submission ([`<Environment>`](#environment)). |
 | `argmin`/`argmax`, list `index`, `zip`/`enumerate` | Comprehensions work; belongs to RFC 0006. |
