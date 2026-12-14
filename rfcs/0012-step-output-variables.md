@@ -161,7 +161,7 @@ By default the Task's log contains the directives, as it does the other stdout m
   Task. In a sweep, a bad measurement is a bad result.
 * `unit` and `description` are for display only. How to rank the results (lower or higher is better), thresholds such
   as "coverage at least 75", and grouping over `Video` describe how a person reads the results, and stay out of the
-  template.
+  template (see the display hints TODO in [`<OutputVariableDefinition>`](#outputvariabledefinition)).
 * A later Step could read the same outputs as lists and pick the winner, as in
   [RFC 0011 §Parameter sweep, then run the winner](0011-control-flow.md#parameter-sweep-then-run-the-winner).
 
@@ -259,7 +259,8 @@ A metric that later feeds a Step needs no change to the producer. The costs:
 
 How results are read, such as whether lower or higher is better, a threshold such as "coverage at least 75", or
 averaging over one Task parameter, stays out of the template. Those choices describe how a person reads the results,
-often change after the Job has run, and may reasonably differ between schedulers.
+often change after the Job has run, and may reasonably differ between schedulers. Display hints that a template could
+declare are deferred (see the TODO in [`<OutputVariableDefinition>`](#outputvariabledefinition)).
 
 ### 4. Limits are enforced at the producer
 
@@ -420,6 +421,18 @@ the Job.
 > skipped Step would otherwise leave `null`, was proposed by Argo's `valueFrom.default` and Tekton's TEP-0048. The
 > `or` operator and conditional expressions cover the use cases at the consumer. Adding an optional `default` later is
 > backward compatible.
+
+> **TODO (deferred): display hints.** `description` and `unit` are the only display fields in this draft. A user
+> interface that shows many outputs side by side, such as a sweep's results as charts, could use more: a short
+> *label*, the number of *decimals* to show, a *group* of outputs drawn in one chart, the *direction* in which a value
+> is better, the *aggregation* that combines values across Tasks (sum, mean, max), and the *shape* of a list (a
+> sequence or a set of samples). A matching hint on a `<TaskParameterDefinition>` (Template Schemas §3.4.1) would give
+> its *role*: a repeat, whose values a chart averages over, or a piece, whose values combine into one result. Job
+> outputs and loop outputs would take the same fields as Task outputs. All of these would be for display only: no value
+> is computed from them. Whether direction, aggregation and which parameters collapse belong in the template is the
+> question to settle first. This draft keeps how results are read out of the template (see the notes on the
+> [example](#task-metrics-from-a-parameter-sweep) and [Design Choice 3](#3-task-metrics-are-output-variables)), because
+> those choices often change after a Job has run. Optional display fields can be added later without breaking templates.
 
 ### Output emission
 
@@ -1048,6 +1061,7 @@ Each has a **TODO** block at the place in the specification it would change, exc
 | Cascade recompute on re-run | Large blast radius; scheduler policy. |
 | Outputs from Environment actions | No use case yet. |
 | A reducing `collect` mode (sum, min, max, count) | Consumers reduce with EXPR; only needed if collected lists become too large. |
+| Display hints for outputs and Task parameters (label, decimals, group, direction, aggregation, list shape, and repeat or piece roles) | Display only, and `description` and `unit` cover the basics; whether direction, aggregation and collapsing belong in the template is still open. |
 
 ## Copyright
 
