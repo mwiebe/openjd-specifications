@@ -422,14 +422,15 @@ the Job.
 > `or` operator and conditional expressions cover the use cases at the consumer. Adding an optional `default` later is
 > backward compatible.
 
-> **TODO (deferred): display hints.** `description` and `unit` are the only display fields in this draft. A user
-> interface that shows many outputs side by side, such as a sweep's results as charts, could use more: a short
-> *label*, the number of *decimals* to show, a *group* of outputs drawn in one chart, the *direction* in which a value
-> is better, the *aggregation* that combines values across Tasks (sum, mean, max), and the *shape* of a list (a
-> sequence or a set of samples). A matching hint on a `<TaskParameterDefinition>` (Template Schemas §3.4.1) would give
-> its *role*: a repeat, whose values a chart averages over, or a piece, whose values combine into one result. Job
-> outputs and loop outputs would take the same fields as Task outputs. All of these would be for display only: no value
-> is computed from them. Whether direction, aggregation and which parameters collapse belong in the template is the
+> **TODO (deferred): display hints.** `description` and `unit`, and `objectType` on a `PATH` output, are the only
+> display fields in this draft. A user interface that shows many outputs side by side, such as a sweep's results as
+> charts, could use more: a short *label*, the number of *decimals* to show, a *group* of outputs drawn in one chart,
+> the *direction* in which a value is better, the *aggregation* that combines values across Tasks (sum, mean, max), and
+> the *shape* of a list (a sequence or a set of samples). A matching hint on a `<TaskParameterDefinition>` (Template
+> Schemas §3.4.1) would give its *role*: a repeat, whose values a chart averages over, or a piece, whose values combine
+> into one result. Job outputs and loop outputs would take the same fields as Task outputs. All of these would be for
+> display only: the Job computes nothing from them. Grouping Tasks over a parameter, as in the example's notes, would
+> use the *role* hint. Whether direction, aggregation and which parameters collapse belong in the template is the
 > question to settle first. This draft keeps how results are read out of the template (see the notes on the
 > [example](#task-metrics-from-a-parameter-sweep) and [Design Choice 3](#3-task-metrics-are-output-variables)), because
 > those choices often change after a Job has run. Optional display fields can be added later without breaking templates.

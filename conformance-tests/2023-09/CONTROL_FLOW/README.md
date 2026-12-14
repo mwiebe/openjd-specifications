@@ -492,8 +492,9 @@ Items 9 and later concern loops (RFC 0013).
    preserves a float's original text when it is copied; RFC 0012 doesn't say whether that
    applies to a reported `3` or `3.50`.
 4. **Iteration order of a chunked list range (RFC 0012 §Chunked Steps)** such as
-   `[5, 1, 3, 2]`: list order or the sorted order chunks are formed in.
-   `3.7.1--chunk-list-range-alignment` checks alignment only.
+   `[5, 1, 3, 2]`: list order or the sorted order chunks are formed in. RFC 0011
+   §Reductions item 1 now gives list order, however the Tasks are grouped into chunks.
+   `3.7.1--chunk-list-range-alignment` still checks alignment only.
 5. **Job output failure timing (RFC 0011 §Job outputs).** Whether Tasks that depend on the
    producer may be dispatched before the job output is evaluated.
    `2.17--job-output-fails-after-step` only asserts that the run fails.

@@ -3814,11 +3814,12 @@ A Step's *parameter-space iteration order* is the order in which its *combinatio
 retried. Each part of the expression enumerates a sequence of positions, each giving a value to every Task parameter
 the part names:
 
-* A Task parameter's positions are the values of its `range`, in order.
+* A Task parameter's positions are the values of its `range`, in order. For a `CHUNK[INT]` parameter, these are the
+  values of its Tasks, in the order of its `range` however the Tasks are grouped into chunks.
 * A product `X * Y` gives, for each position of `X` in order, every position of `Y` in order. This is row-major order:
   the last operand varies fastest, and `X * Y * Z` is `(X * Y) * Z`.
-* An association `(X, Y, ...)` has as many positions as each of its members, and its `i`-th position combines the
-  `i`-th position of each member, in that member's own order.
+* In an association `(X, Y, ...)`, every member has the same number of positions, and the association's `i`-th
+  position combines the `i`-th position of each member, in that member's own order.
 * A Step with no *combination* uses the product of its Task parameters in the order *taskParameterDefinitions* lists
   them.
 
