@@ -508,8 +508,8 @@ Environment. In a Session running a Job that lists `CONTROL_FLOW`:
 A wrapper that runs code it doesn't control, such as a user's script run by a Task in a Job that lists `CONTROL_FLOW`,
 should keep that code's lines that begin with `openjd_output_var:` from being read as directives, for example by
 filtering them or adding a prefix, because the runtime reads every such line: in a Step that declares
-*outputVariables*, such a line sets a declared output, or fails the Task if it names an undeclared output or repeats a
-`ONCE` one, and in any other Action of the Job Template it fails the Action.
+*outputVariables*, such a line sets a declared output, or fails the Task if it is invalid, such as one that names an
+undeclared output or repeats a `ONCE` one, and in any other Action of the Job Template it fails the Action.
 
 > **TODO (deferred): outputs from Environment actions.** No use case requires them yet. A candidate is an
 > Environment whose `onEnter` discovers a license server address that a later Step needs. Adding them later is
@@ -608,8 +608,8 @@ has its own outputs. A directive says which Task it is for with a `<TaskSelector
    Task in a failed chunk succeeds under `TASK_CHUNKING`; a Task of the chunk that had already succeeded keeps its
    earlier state and values (see [Retries and re-runs](#retries-and-re-runs)). The selector is required whatever the
    chunk's size, including chunks of one Task. In a Step whose *onFailure* is `CONTINUE` ([RFC 0011 §Continuing after
-   Task failures](0011-control-flow.md#continuing-after-task-failures-onfailure)), each Task of the failed chunk that had
-   not already succeeded has failed, so once that failure is final its `TaskFailed` is `true`, even if its own work
+   Task failures](0011-control-flow.md#continuing-after-task-failures-onfailure)), each Task of the failed chunk that
+   had not already succeeded has failed, so once that failure is final its `TaskFailed` is `true`, even if its own work
    finished before the chunk failed.
 4. **Consumers see Tasks, not chunks.** `Steps.<Name>.Output.*` and `Steps.<Name>.TaskParam.*` have one element per
    Task in parameter-space iteration order, however the Tasks were chunked.
@@ -768,10 +768,10 @@ stored value is the one compared for [Retries and re-runs](#retries-and-re-runs)
 
 A Task's output values are committed when the Task succeeds. A Task that fails commits nothing, including a Task whose
 failure is caught by its Step's *onFailure* `CONTINUE` ([RFC 0011 §Continuing after Task
-failures](0011-control-flow.md#continuing-after-task-failures-onfailure)). The values of every Task of a Step are retained by the
-scheduler for the life of the Job. A scheduler SHOULD make each Task's committed outputs visible to users, for example
-beside the Task's parameters, using the declared *unit* and *description*, since they are often useful with no
-consumer at all.
+failures](0011-control-flow.md#continuing-after-task-failures-onfailure)). The values of every Task of a Step are
+retained by the scheduler for the life of the Job. A scheduler SHOULD make each Task's committed outputs visible to
+users, for example beside the Task's parameters, using the declared *unit* and *description*, since they are often
+useful with no consumer at all.
 
 Because the runtime processes directives as they are printed, it MAY forward each value to the scheduler as soon as it
 is accepted, so that the scheduler has the values when the Task ends. A scheduler MAY show the values of a Task that
@@ -831,12 +831,12 @@ anything, under the rules below and [RFC 0011 §Job outputs](0011-control-flow.m
   So a metric that no Step reads never blocks a re-run, but a consumed value that varies from run to run, such as a
   measured frame rate that a later Step reduces, makes every differing re-run of its Task fail once it is consumed.
 * **Retry of a caught failure.** In a Step whose *onFailure* is `CONTINUE`, a Task whose failure was final and caught
-  ([RFC 0011 §Continuing after Task failures](0011-control-flow.md#continuing-after-task-failures-onfailure)) may
-  still be retried or requeued. Its failure is a value that consumers read, through the Step's `TaskFailed` and through
-  its `Output` and `RawOutput`, which are `null` because of it. It is **consumed** once a consumer that references the
-  Step's `TaskFailed`, or any of its `Output` or `RawOutput` symbols, has evaluated a materialization group whose
-  inputs include one of those symbols, or has started a Task. Job outputs don't count, as above. A Step that only depends on the Step and
-  reads none of these consumes nothing.
+  ([RFC 0011 §Continuing after Task failures](0011-control-flow.md#continuing-after-task-failures-onfailure)) may still
+  be retried or requeued. Its failure is a value that consumers read, through the Step's `TaskFailed` and through its
+  `Output` and `RawOutput`, which are `null` because of it. It is **consumed** once a consumer that references the
+  Step's `TaskFailed`, or any of its `Output` or `RawOutput` symbols, has evaluated a materialization group whose inputs
+  include one of those symbols, or has started a Task. Job outputs don't count, as above. A Step that only depends on
+  the Step and reads none of these consumes nothing.
     1. If the failure has not been consumed, a retry that succeeds commits its values as any successful attempt does.
        The Task is `SUCCEEDED`, its element of `TaskFailed` becomes `false`, the Step's outputs become its Tasks'
        values if no other Task is still failed, and job outputs that read the Step are evaluated again ([RFC 0011 §Job

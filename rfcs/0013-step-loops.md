@@ -644,7 +644,7 @@ the body, where any Step can fan out.
 Instantiating the body afresh, rather than appending Tasks to the same Steps, keeps each iteration's outputs and
 states separate, so `Steps.CheckPass.Output.NoisyFrames` always means this iteration's check, a scheduler can show
 iterations side by side, and RFC 0011's rule that a producer's outputs are never partial (complete only when every
-Task has succeeded, or `null` once a Task has failed under *onFailure* `CONTINUE`) needs no exception.
+Task has succeeded, or `null` if a Task failed finally under *onFailure* `CONTINUE`) needs no exception.
 
 ### 4. Exactly one of `while` and `until`
 
@@ -870,9 +870,10 @@ Where:
 
 A `<StepLoop>` has no other properties: in particular no `script`, `parameterSpace`, `hostRequirements`,
 `stepEnvironments`, `let`, or *onFailure* ([RFC 0011 Design Choice
-14](0011-control-flow.md#14-a-step-may-continue-after-its-tasks-fail)); its body Steps may have *onFailure*. Its `dependencies` may not have an `environment:` entry (RFC 0010): a loop has no
-Sessions, so it requests no Environment, and it has no Environment selection (see [RFC 0011
-§`<Environment>`](0011-control-flow.md#environment)). Its body Steps may have them.
+14](0011-control-flow.md#14-a-step-may-continue-after-its-tasks-fail)); its body Steps may have *onFailure*. Its
+`dependencies` may not have an `environment:` entry (RFC 0010): a loop has no Sessions, so it requests no Environment,
+and it has no Environment selection (see [RFC 0011 §`<Environment>`](0011-control-flow.md#environment)). Its body Steps
+may have them.
 
 Where the base specification and RFC 0011 speak of a Step as a node of the step graph, by its name, its
 `dependencies`, its *enableIf*, its state, or the `dependsOn` of another Step, a loop is a Step. It has no Tasks,
@@ -1198,11 +1199,11 @@ for loop variables.
   its Tasks, final or not, fails neither the instance nor the loop ([RFC 0011 §Continuing after Task
   failures](0011-control-flow.md#continuing-after-task-failures-onfailure)). Once each of its Tasks has succeeded or
   failed finally, the instance is `SUCCEEDED`, and the iteration's boundary can read its `TaskFailed`, as in
-  `until: "not any(Steps.Render.TaskFailed)"`. Its `Output` is `null` once any of its Tasks has failed, so a boundary
-  expression that fails on `null`, such as arithmetic or a reduction over it, fails the loop finally (see [The
-  iteration boundary](#the-iteration-boundary)); such an expression guards with `TaskFailed` or `or`, as any reader of a
-  `T?` symbol does. A group of such an
-  instance that fails to evaluate, or a canceled Task, still fails the loop.
+  `until: "not any(Steps.Render.TaskFailed)"`. Its `Output` is `null` if any of its Tasks failed finally. A boundary
+  expression whose result is then `null`, such as a loop output *value* that passes the output through, or that fails
+  on `null`, such as arithmetic or a reduction over it, fails the loop finally (see [The iteration
+  boundary](#the-iteration-boundary)); such an expression guards with `TaskFailed` or `or`, as any reader of a `T?`
+  symbol does. A group of such an instance that fails to evaluate, or a canceled Task, still fails the loop.
 * An error in one of the loop's own groups (*enableIf*, *maxIterations*, an *initial*, or the first *while*) fails the
   loop at once, or fails Job creation if the group is evaluated then (see [Loop binding](#loop-binding)).
 * Exceeding a limit of [Limits](#limits) item 2 or 4 fails the loop; for item 4 checked at Job creation, it fails Job

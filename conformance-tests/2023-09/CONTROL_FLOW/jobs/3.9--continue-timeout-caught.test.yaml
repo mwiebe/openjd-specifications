@@ -1,6 +1,6 @@
 # RFC 0011 §Continuing after Task failures item 2: an Action that reaches its timeout fails
 # its Task, and under onFailure: CONTINUE that failure is caught. Task 1 sleeps past a
-# 1-second timeout.
+# 5-second timeout.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:
@@ -24,7 +24,7 @@ template:
           - -c
           - |-
             import time; time.sleep(30 if {{Task.Param.I}} == 1 else 0)
-          timeout: 1
+          timeout: 5
   - name: C
     dependencies:
     - dependsOn: P

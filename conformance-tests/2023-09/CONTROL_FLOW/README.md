@@ -285,15 +285,15 @@ and its section.
   failures, Template Schemas §3.9): `onFailure` is `FAIL` or `CONTINUE`, needs
   `CONTROL_FLOW`, and is not allowed on a loop but is on a body Step; `Steps.<S>.TaskFailed`
   only for a Step whose `onFailure` is `CONTINUE` (not `FAIL` or none, nor a loop), only from a
-  direct dependency, `bool` for one Task and `list[bool]` for a `parameterSpace` (so not an
-  `enableIf` there), and `bool?` for a conditional Step, read in an `enableIf`, a range, a
+  direct dependency, `bool` for a Step without a `parameterSpace` and `list[bool]` for one with
+  (so not an `enableIf` there), and accepted as `bool?` for a conditional Step, read in an `enableIf`, a range, a
   `let`, and job outputs. At run time, with no retries in `openjd run`, so that a Task's first
   failure is final: one failing Task of a fan-out, or every Task, is caught, the Step's other
   Tasks run, and its dependent runs; a Task that exits non-zero, reaches its `timeout`, prints a
   directive with an undeclared name, or leaves a `ONCE` output unreported is caught; a Step
-  with zero Tasks has a `TaskFailed` of `[]`; `onFailure: FAIL` written out still blocks it; a dependent
-  fans out over the failed Tasks or reads a single Task's `bool`; the outputs are `null` once a
-  Task failed, even one that reported a value before failing, and full lists, with
+  with zero Tasks has a `TaskFailed` of `[]`; `onFailure: FAIL` written out still blocks the
+  dependent; a dependent fans out over the failed Tasks or reads a single Task's `bool`; the
+  outputs are `null` if a Task failed, even one that reported a value before failing, and full lists, with
   `TaskFailed` all `false`, when none did; every Step after a caught failure runs
   (`3.9--continue-job-succeeds`, which can't check the run's exit status, since the runner
   checks only output for a test that isn't `.invalid.`); a skipped Step's `TaskFailed` is
