@@ -1,0 +1,47 @@
+# RFC 0011 §<StepTemplate> onFailure: FAIL (the default, here written out) and CONTINUE are
+# the values; a Step may also omit the field. A CONTINUE Step may have a parameterSpace and
+# outputs.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+steps:
+- name: A
+  onFailure: FAIL
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('ok')
+- name: B
+  onFailure: CONTINUE
+  parameterSpace:
+    taskParameterDefinitions:
+    - name: I
+      type: INT
+      range: 0-2
+  outputVariables:
+  - name: X
+    type: INT
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('openjd_output_var: X=1')
+- name: C
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('ok')
