@@ -295,6 +295,20 @@ once its own dependencies are satisfied, so skipping a Step never lets later wor
 of it. A failed Step does not satisfy dependencies, and a pending Step whose producer fails never runs, as with any
 dependency on a failed Step today.
 
+A Step may instead declare that its Tasks' failures are acceptable, with `onFailure: CONTINUE`. A Task's failure is
+**final** once the Task has failed and the scheduler has no retry of it pending or running; which failures a scheduler
+retries, and how often, is its choice. Under `CONTINUE`, a final failure of a Task is **caught**, whatever made the Task
+fail, and doesn't fail the Step: the Step runs until each of its Tasks has succeeded or failed finally, and then
+succeeds, so it satisfies the dependencies of the Steps that depend on it, and the scheduler shows it as succeeded with
+failed Tasks. Its output variables are `null` to the Steps that read them if any Task failed, as a skipped Step's are,
+and `Steps.<StepName>.TaskFailed` tells those Steps which Tasks failed. A canceled Task, and an evaluation or check of
+step input binding that fails, are not caught. [Template Schemas
+§3.9](2023-09-Template-Schemas#39-continuing-after-task-failures-extension-control_flow) gives the rules.
+
+A Job succeeds when every one of its Steps has succeeded or been skipped and every Job output whose values are known
+has been evaluated without failing, so a Job whose only failures were caught succeeds. A scheduler should show that
+such a Job has failed Tasks.
+
 A re-run of a Task that has already succeeded, whether or not its Step declares outputs, leaves the Task succeeded for
 every purpose while the re-run is pending or running, and after it fails (including cancellation or timeout) or is
 rejected: for dependencies, for the completeness of its Step's output lists, for Step and Job success, and for loop
@@ -323,6 +337,16 @@ scheduler may disagree on whether an output has been consumed. What a re-run tha
 outputs that read the Step is in [Template Schemas
 §2.17](2023-09-Template-Schemas#217-joboutputdefinition-extension-control_flow) item 5 (see also [RFC 0012 §Retries and
 re-runs](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0012-step-output-variables.md#retries-and-re-runs)).
+
+A Task whose failure was caught may still be retried or requeued. Its failure is **consumed** once a Step that
+references its Step's `TaskFailed`, or any of its Step's `Output` or `RawOutput` values, has evaluated a group whose
+inputs include it, or has started a Task (for loops, see [Template Schemas
+§3.8.5](2023-09-Template-Schemas#385-running-a-loop)). Job outputs do not count, and a Step that only depends on its
+Step, reading none of those values, consumes nothing. If the failure has not been consumed, a retry that succeeds
+commits its values: the Task succeeds, its element of `TaskFailed` becomes `false`, and its Step's output variables
+take their Tasks' values if no other Task is still failed. If it has been consumed, a retry that succeeds is reported as
+failed, with a message that names a Step that consumed it, and the Task stays failed. A retry that fails changes
+nothing. Either way, a Step that has already succeeded stays succeeded while the retry is pending or running.
 
 A scheduler may create a pending Step's Tasks only when it is bound, when its Tasks are known, or create the Step at
 submission and fill in its Tasks later. The three are equivalent to a Job's author.
@@ -372,7 +396,8 @@ iterations, as a Step can have zero Tasks. When a loop ends, it succeeds once th
 pass, and its outputs, with the values their `collect` mode gives ([Template Schemas
 §3.8.3](2023-09-Template-Schemas#383-loopoutputvariabledefinition)), are available to the Steps that depend on it. A
 failed Step instance in the iteration in progress, or an error in any of the loop's expressions, fails the loop, and
-the Steps that depend on it do not run while it is failed. Only a failure of the Tasks of a Step instance of the
+the Steps that depend on it do not run while it is failed. A failed Task of a Step of the body whose `onFailure` is
+`CONTINUE` doesn't fail its instance, so it doesn't fail the loop. Only a failure of the Tasks of a Step instance of the
 iteration in progress can be recovered, by a retry or requeue of those Tasks; which failures are final, and when each
 check of a loop is made, is also in §3.8.5.
 
