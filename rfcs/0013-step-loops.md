@@ -179,7 +179,8 @@ A loop has the Step states of [RFC 0011 §Step states](0011-control-flow.md#step
 A loop is `RUNNING` while its iterations run. When *until* or *while* ends it, or its first *while* is `false`, the
 `minLength` of each `APPEND` loop output is checked: the loop is `SUCCEEDED` if every one holds and `FAILED` if one does
 not. Edge (1) is the recovery from the one recoverable failure, a failure of the Tasks of a body Step instance of the
-iteration in progress; [Failure](#failure) says what fails a loop and which failures are final.
+iteration in progress; [Failure](#failure) says what fails a loop and which failures are final. A failed Task of a body
+Step whose *onFailure* is `CONTINUE` fails neither its instance nor the loop.
 
 ## Basic Examples
 
@@ -868,7 +869,8 @@ Where:
     3. No two elements in this list may have the same value for the `name` property.
 
 A `<StepLoop>` has no other properties: in particular no `script`, `parameterSpace`, `hostRequirements`,
-`stepEnvironments`, or `let`. Its `dependencies` may not have an `environment:` entry (RFC 0010): a loop has no
+`stepEnvironments`, `let`, or *onFailure* ([RFC 0011 Design Choice
+14](0011-control-flow.md#14-a-step-may-continue-after-its-tasks-fail)); its body Steps may have *onFailure*. Its `dependencies` may not have an `environment:` entry (RFC 0010): a loop has no
 Sessions, so it requests no Environment, and it has no Environment selection (see [RFC 0011
 §`<Environment>`](0011-control-flow.md#environment)). Its body Steps may have them.
 
@@ -1058,7 +1060,8 @@ additions and exceptions:
    any Step is.
 5. **A loop's symbols.** `Steps.<L>.Output.<VarName>` and `Steps.<L>.RawOutput.<VarName>` name loop output
    `<VarName>`. `Steps.<L>.TaskParam.*` and `Steps.<L>.TaskRawParam.*` are not available: a loop has no Task
-   parameters.
+   parameters. Nor is `Steps.<L>.TaskFailed`: a loop has no *onFailure*. A body Step's `TaskFailed`, when its
+   *onFailure* is `CONTINUE`, is available wherever rules 1 and 3 make its `Output` available.
 
 The types of a body Step's symbols are those RFC 0011 gives any Step's. The types of a loop's symbols, where `T` is
 the expression type of a `LAST` output's *type* and `list[E]` that of an `APPEND` output's:
@@ -1130,8 +1133,9 @@ When a loop starts iteration `N`:
 3. Each instance's groups whose inputs are concrete at the start of the iteration MUST be evaluated then, as a
    Step's groups whose inputs are concrete at Job creation are. An error in one fails the instance, and so the loop,
    finally (see [Failure](#failure)).
-4. Iteration `N` is complete when every instance of it is `SUCCEEDED` or `SKIPPED`. The loop then evaluates the
-   iteration boundary. A re-run of a Task that has already succeeded leaves its instance `SUCCEEDED` here, so the
+4. Iteration `N` is complete when every instance of it is `SUCCEEDED` or `SKIPPED`, including an instance of a body
+   Step whose *onFailure* is `CONTINUE` that succeeded with failed Tasks. The loop then evaluates the iteration
+   boundary. A re-run of a Task that has already succeeded leaves its instance `SUCCEEDED` here, so the
    boundary does not wait for it (see
    [RFC 0012 §Retries and re-runs](0012-step-output-variables.md#retries-and-re-runs)).
 
@@ -1190,7 +1194,14 @@ for loop variables.
   succeeded fails or one of its groups fails to evaluate, fails the loop at once. No further iteration starts, and the
   loop does not satisfy the `dependsOn` of the Steps that depend on it, as a failed Step does not. Other instances of
   the same iteration that do not depend on the failed one may still run, as independent Steps of a Job may today after a
-  Step fails.
+  Step fails. The exception is an instance of a body Step whose *onFailure* is `CONTINUE`: a failed attempt of one of
+  its Tasks, final or not, fails neither the instance nor the loop ([RFC 0011 §Continuing after Task
+  failures](0011-control-flow.md#continuing-after-task-failures-onfailure)). Once each of its Tasks has succeeded or
+  failed finally, the instance is `SUCCEEDED`, and the iteration's boundary can read its `TaskFailed`, as in
+  `until: "not any(Steps.Render.TaskFailed)"`. Its `Output` is `null` once any of its Tasks has failed, so a boundary
+  expression that uses it unguarded fails the loop finally (see [The iteration boundary](#the-iteration-boundary));
+  such an expression guards with `TaskFailed` or `or`, as any reader of a `T?` symbol does. A group of such an
+  instance that fails to evaluate, or a canceled Task, still fails the loop.
 * An error in one of the loop's own groups (*enableIf*, *maxIterations*, an *initial*, or the first *while*) fails the
   loop at once, or fails Job creation if the group is evaluated then (see [Loop binding](#loop-binding)).
 * Exceeding a limit of [Limits](#limits) item 2 or 4 fails the loop; for item 4 checked at Job creation, it fails Job
@@ -1238,7 +1249,10 @@ Environments, and values (see [RFC 0011 §`<Environment>`](0011-control-flow.md#
 instance, with one addition to when an output is **consumed**: any `Steps.*` output, of a body Step instance or of one
 of the loop's dependencies, that a loop's *while*, *until*, *next*, *initial*, or loop output *value* references, as
 found by symbol collection, is consumed once that expression has been evaluated, consistent with
-[RFC 0012 §Retries and re-runs](0012-step-output-variables.md#retries-and-re-runs). So a re-run of a Task of a completed
+[RFC 0012 §Retries and re-runs](0012-step-output-variables.md#retries-and-re-runs). So is a caught failure of a Task of
+a body Step whose *onFailure* is `CONTINUE`, once such an expression that references that Step's `TaskFailed`,
+`Output`, or `RawOutput` has been evaluated: a retry of that Task that succeeds afterward is reported as failed, under
+RFC 0012's rule for a retry of a caught failure. So a re-run of a Task of a completed
 iteration, after the loop has gone past its boundary, that succeeds with different values for a consumed output fails
 under rule 3, because the next iteration was built from them. Loop variables and loop outputs are never re-evaluated,
 and an iteration is never run again. A failed attempt of a Task of the iteration in progress that has not yet succeeded
@@ -1290,7 +1304,8 @@ Add a section, *Step Loops*: a loop runs its body Steps once per iteration, one 
 has its own instance of every body Step, with its own Tasks; at the end of each iteration the scheduler evaluates the
 loop's outputs and decides, from `until` or `while`, whether another iteration runs, where `while` is checked before
 each iteration and `until` after it, each written as an expression without `{{ }}`, as `enableIf` is; a loop that would
-exceed `maxIterations` fails; and a failure of a body Step instance of the iteration in progress fails the loop. Only a
+exceed `maxIterations` fails; and a failure of a body Step instance of the iteration in progress fails the loop, where a
+failed Task of a body Step whose *onFailure* is `CONTINUE` does not fail its instance. Only a
 failure of the Tasks of a body Step instance of the iteration in progress can be recovered, by a retry or requeue of
 those Tasks. The section points to Template Schemas §3.8.5, the wiki's text of [Running a loop](#running-a-loop), for
 which failures are final, when each check of a loop is made, when a loop's expressions consume Step outputs, what a
@@ -1322,7 +1337,8 @@ Every rule this RFC adds, and when it is checked, in the form of
    in format strings resolved on the worker host.
 9. `Steps.*` symbols in a loop's expressions and in its body Steps name only the Steps that
    [`Steps.*` in and around a loop](#steps-in-and-around-a-loop) allows; no top-level Step or job output names a body
-   Step; `Steps.<L>.*` of a loop `L` names a declared loop output and is not `TaskParam` or `TaskRawParam`.
+   Step; `Steps.<L>.*` of a loop `L` names a declared loop output and is not `TaskParam`, `TaskRawParam`, or
+   `TaskFailed`. A `<StepLoop>` has no *onFailure*.
 10. Every expression type-checks with `Loop.*` and `RawLoop.*` as `unresolved` values of their types, except that a
     value that Job creation may not evaluate is checked as [RFC 0011 §`<Environment>`](0011-control-flow.md#environment)
     item 3 says. The loop's *enableIf*, *while*, and *until* are expression fields of type `bool`, each checked as a
@@ -1535,6 +1551,7 @@ Each of these was deferred from this draft and can be added later without breaki
 | Nested loops | No accepted use case in this draft's discussion; needs scoping rules (Open Question 1). |
 | Loops with a parameter space, one loop per combination | Can be written out by hand or with a body that fans out (Open Question 3). |
 | Re-running a loop from an iteration | Scheduler policy, like cascade recompute in RFC 0012. |
+| *onFailure* on a loop, to catch a loop that fails | A loop's failures are mostly final failures of its own expressions; a body Step may have *onFailure* ([RFC 0011 Design Choice 14](0011-control-flow.md#14-a-step-may-continue-after-its-tasks-fail)). |
 | Step Environments on a loop | Each body Step instance can enter its own (Open Question 7). |
 | `TASK_DEPENDENCIES` between iterations | Iterations do not overlap in this draft. |
 | Overlapping or pipelined iterations | Parallelism inside the body covers the known cases. |
