@@ -1,0 +1,49 @@
+# RFC 0011 §Continuing after Task failures item 5: for a Step without a parameterSpace,
+# TaskFailed is a bool, read directly in an enableIf.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: P
+    onFailure: CONTINUE
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            import sys; sys.exit(3)
+  - name: C
+    dependencies:
+    - dependsOn: P
+    enableIf: 'Steps.P.TaskFailed'
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('C_' + 'RAN')
+  - name: D
+    dependencies:
+    - dependsOn: P
+    enableIf: 'not Steps.P.TaskFailed'
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('D_' + 'RAN')
+expected:
+  output:
+  - C_RAN
+  forbidden:
+  - D_RAN

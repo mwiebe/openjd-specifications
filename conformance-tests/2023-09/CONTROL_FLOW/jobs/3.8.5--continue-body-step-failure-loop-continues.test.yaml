@@ -1,0 +1,60 @@
+# RFC 0013 §Failure and §Iterations item 4: a failed Task of a body Step whose onFailure is
+# CONTINUE fails neither its instance nor the loop. Work fails in iteration 1, Check reads
+# its TaskFailed in each iteration, the loop runs every iteration, and a loop output
+# collects TaskFailed.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: L
+    loop:
+      until: 'Loop.Iteration >= 2'
+      maxIterations: 5
+      steps:
+      - name: Work
+        onFailure: CONTINUE
+        script:
+          actions:
+            onRun:
+              command: python
+              args:
+              - -c
+              - |-
+                import sys; sys.exit(3 if {{Loop.Iteration}} == 1 else 0)
+      - name: Check
+        dependencies:
+        - dependsOn: Work
+        script:
+          actions:
+            onRun:
+              command: python
+              args:
+              - -c
+              - |-
+                print('K_' + str({{Loop.Iteration}}) + '_' + {{repr_py('F' if Steps.Work.TaskFailed else 'S')}})
+    outputVariables:
+    - name: Fails
+      type: LIST[BOOL]
+      collect: APPEND
+      value: '{{Steps.Work.TaskFailed}}'
+  - name: C
+    dependencies:
+    - dependsOn: L
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            import json; print('FAILS:' + json.dumps(json.loads({{repr_py(repr_json(Steps.L.Output.Fails))}})))
+expected:
+  output:
+  - K_0_S
+  - K_1_F
+  - K_2_S
+  - 'FAILS:[false, true, false]'

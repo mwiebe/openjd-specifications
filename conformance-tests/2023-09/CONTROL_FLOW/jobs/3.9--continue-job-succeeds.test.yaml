@@ -1,0 +1,57 @@
+# RFC 0011 §Job success: a Job whose only failures were caught succeeds, so every Step after
+# the caught one runs, through a chain, and a job output that reads TaskFailed is evaluated
+# without failing. The runner checks the output only; an implementation must also end the
+# run successfully.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  jobOutputDefinitions:
+  - name: Failed
+    type: LIST[BOOL]
+    value: '{{Steps.P.TaskFailed}}'
+  steps:
+  - name: P
+    onFailure: CONTINUE
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: I
+        type: INT
+        range: 0-1
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            import sys; sys.exit(3 if {{Task.Param.I}} == 0 else 0)
+  - name: C
+    dependencies:
+    - dependsOn: P
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('C_' + 'RAN')
+  - name: D
+    dependencies:
+    - dependsOn: C
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('D_' + 'RAN')
+expected:
+  output:
+  - C_RAN
+  - D_RAN

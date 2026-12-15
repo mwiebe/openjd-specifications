@@ -1,0 +1,42 @@
+# RFC 0011 §<StepTemplate> onFailure and §Conditional execution, Failure is not skipping:
+# with onFailure: FAIL, written out, a failed Task fails the Step, and its dependent never
+# runs, as without the field.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: P
+    onFailure: FAIL
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: I
+        type: INT
+        range: 0-2
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            import sys; sys.exit(3 if {{Task.Param.I}} == 1 else 0)
+  - name: C
+    dependencies:
+    - dependsOn: P
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('C_' + 'RAN')
+expected:
+  taskFailure:
+    exitCode: 3
+  forbidden:
+  - C_RAN

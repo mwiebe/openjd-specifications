@@ -1,0 +1,50 @@
+# RFC 0012 §Chunked Steps item 3 and RFC 0011 §Continuing after Task failures: a chunk that
+# fails fails each of its Tasks, so with onFailure: CONTINUE both Tasks of the failed chunk
+# have TaskFailed true, even though each reported its value before the chunk failed.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  - TASK_CHUNKING
+  name: TestJob
+  steps:
+  - name: P
+    onFailure: CONTINUE
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: Frame
+        type: CHUNK[INT]
+        range: 1-4
+        chunks:
+          defaultTaskCount: 2
+          rangeConstraint: CONTIGUOUS
+    outputVariables:
+    - name: X
+      type: INT
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            import sys
+            frames = {{repr_py(list(Task.Param.Frame))}}
+            for f in frames: print('openjd_output_var: X[%d]=%d' % (f, f))
+            sys.exit(3 if 3 in frames else 0)
+  - name: C
+    dependencies:
+    - dependsOn: P
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            import json; print('TF:' + json.dumps(json.loads({{repr_py(repr_json(Steps.P.TaskFailed))}})))
+expected:
+  output:
+  - 'TF:[false, false, true, true]'

@@ -1,0 +1,31 @@
+# RFC 0011 §The Steps.* scope and §Validation item 2: Steps.<S>.TaskFailed is available only
+# for a Step whose onFailure is CONTINUE, not for one whose onFailure is FAIL.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+steps:
+- name: P
+  onFailure: FAIL
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('ok')
+- name: C
+  dependencies:
+  - dependsOn: P
+  enableIf: 'Steps.P.TaskFailed'
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('ok')
