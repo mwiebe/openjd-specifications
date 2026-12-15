@@ -420,7 +420,9 @@ the Job.
 > **TODO (deferred): producer-declared defaults.** A `default` for an output that a Task doesn't report, or that a
 > skipped Step would otherwise leave `null`, was proposed by Argo's `valueFrom.default` and Tekton's TEP-0048. The
 > `or` operator and conditional expressions cover the use cases at the consumer. Adding an optional `default` later is
-> backward compatible.
+> backward compatible. It would also let a Step whose *onFailure* is `CONTINUE` give full lists, with the default as a
+> failed Task's element, rather than `null` ([RFC 0011 Design Choice
+> 14](0011-control-flow.md#14-a-step-may-continue-after-its-tasks-fail)).
 
 > **TODO (deferred): display hints.** `description` and `unit`, and `objectType` on a `PATH` output, are the only
 > display fields in this draft. A user interface that shows many outputs side by side, such as a sweep's results as
@@ -502,6 +504,12 @@ Environment. In a Session running a Job that lists `CONTROL_FLOW`:
   *outputVariables*, is invalid, and cancels and fails that Action;
 * a directive attributed to an Action defined in an Environment Template, which has not opted in to `CONTROL_FLOW`, is
   ordinary output.
+
+A wrapper that runs code it doesn't control, such as a user's script run by a Task in a Job that lists `CONTROL_FLOW`,
+should keep that code's lines that begin with `openjd_output_var:` from being read as directives, for example by
+filtering them or adding a prefix, because the runtime reads every such line: in a Step that declares
+*outputVariables*, one fails the Task on an undeclared name, or sets a declared output or repeats a `ONCE` one, and in
+any other Action of the Job Template it fails the Action.
 
 > **TODO (deferred): outputs from Environment actions.** No use case requires them yet. A candidate is an
 > Environment whose `onEnter` discovers a license server address that a later Step needs. Adding them later is
@@ -599,7 +607,10 @@ has its own outputs. A directive says which Task it is for with a `<TaskSelector
    check of item 2 fails for any Task of the chunk, the whole chunk fails and no Task in it commits any output, as no
    Task in a failed chunk succeeds under `TASK_CHUNKING`; a Task of the chunk that had already succeeded keeps its
    earlier state and values (see [Retries and re-runs](#retries-and-re-runs)). The selector is required whatever the
-   chunk's size, including chunks of one Task.
+   chunk's size, including chunks of one Task. In a Step whose *onFailure* is `CONTINUE` ([RFC 0011 §Continuing after
+   Task failures](0011-control-flow.md#continuing-after-task-failures-onfailure)), each Task of the failed chunk that had
+   not already succeeded has failed, so once that failure is final its `TaskFailed` is `true`, even if its own work
+   finished before the chunk failed.
 4. **Consumers see Tasks, not chunks.** `Steps.<Name>.Output.*` and `Steps.<Name>.TaskParam.*` have one element per
    Task in parameter-space iteration order, however the Tasks were chunked.
 
@@ -755,7 +766,9 @@ stored value is the one compared for [Retries and re-runs](#retries-and-re-runs)
 
 #### Committing values
 
-A Task's output values are committed when the Task succeeds. The values of every Task of a Step are retained by the
+A Task's output values are committed when the Task succeeds. A Task that fails commits nothing, including a Task whose
+failure is caught by its Step's *onFailure* `CONTINUE` ([RFC 0011 §Continuing after Task
+failures](0011-control-flow.md#continuing-after-task-failures-onfailure)). The values of every Task of a Step are retained by the
 scheduler for the life of the Job. A scheduler SHOULD make each Task's committed outputs visible to users, for example
 beside the Task's parameters, using the declared *unit* and *description*, since they are often useful with no
 consumer at all.
@@ -816,6 +829,24 @@ anything, under the rules below and [RFC 0011 §Job outputs](0011-control-flow.m
 
   So a metric that no Step reads never blocks a re-run, but a consumed value that varies from run to run, such as a
   measured frame rate that a later Step reduces, makes every differing re-run of its Task fail once it is consumed.
+* **Retry of a caught failure.** In a Step whose *onFailure* is `CONTINUE`, a Task whose failure was final and caught
+  ([RFC 0011 §Continuing after Task failures](0011-control-flow.md#continuing-after-task-failures-onfailure)) may
+  still be retried or requeued. Its failure is a value that consumers read, through the Step's `TaskFailed` and through
+  its `Output` and `RawOutput`, which are `null` because of it. It is **consumed** once a consumer that references the
+  Step's `TaskFailed`, or any of its `Output` or `RawOutput` symbols, has evaluated a materialization group whose
+  inputs include it, or has started a Task. Job outputs don't count, as above. A Step that only depends on the Step and
+  reads none of these consumes nothing.
+    1. If the failure has not been consumed, a retry that succeeds commits its values as any successful attempt does.
+       The Task is `SUCCEEDED`, its element of `TaskFailed` becomes `false`, the Step's outputs become its Tasks'
+       values if no other Task is still failed, and job outputs that read the Step are evaluated again ([RFC 0011 §Job
+       outputs](0011-control-flow.md#job-outputs) item 5).
+    2. If the failure has been consumed, a retry that succeeds is reported as failed, with a message that names a
+       consumer that has consumed it, as rule 3 does for a re-run. The Task stays `FAILED`, commits nothing, and
+       nothing that a consumer read changes.
+    3. A retry that fails commits nothing and changes nothing.
+
+  If the Step has already ended, it stays `SUCCEEDED`, with its committed `TaskFailed` and outputs, while the retry is
+  pending or running; if it has not, it stays `RUNNING` until the retry ends.
 
 > **TODO (deferred): cascade recompute.** A scheduler could instead invalidate and re-bind every Step that consumed
 > the changed values, transitively. That has a large blast radius and is scheduler policy, so this draft only defines
@@ -837,7 +868,8 @@ context, before it is stored, and mapped forward again in each Session that read
 > A modification to [Step States and Step Input Binding](https://github.com/OpenJobDescription/openjd-specifications/wiki/How-Jobs-Are-Run#step-states-and-step-input-binding)
 
 Add the rules of [Retries and re-runs](#retries-and-re-runs) for a retry or re-run of a succeeded Task: that it leaves
-the Task succeeded, what makes an output consumed, and rules 1 to 4 with their all-or-nothing check. Template Schemas
+the Task succeeded, what makes an output consumed, and rules 1 to 4 with their all-or-nothing check; and the rules for a
+retry of a caught failure. Template Schemas
 points to this section of How Jobs Are Run for them.
 
 #### Stdout messages
@@ -1058,7 +1090,7 @@ Each has a **TODO** block at the place in the specification it would change, exc
 
 | Deferred | Why it can wait |
 |---|---|
-| Producer-declared `default` | `or` and conditional expressions cover the cases. |
+| Producer-declared `default` | `or` and conditional expressions cover the cases. It would also give full lists for a Step with `onFailure: CONTINUE` whose Tasks failed. |
 | Cascade recompute on re-run | Large blast radius; scheduler policy. |
 | Outputs from Environment actions | No use case yet. |
 | A reducing `collect` mode (sum, min, max, count) | Consumers reduce with EXPR; only needed if collected lists become too large. |
