@@ -1009,16 +1009,17 @@ The render management system handles Job outputs as follows:
 4. **Missing producers.** A Step's Task parameters are concrete once its Tasks are known, which can be before the Step
    can run, and an output evaluated then stays committed even if that Step later fails; the Job then fails as it
    otherwise would. If a Step that an output not yet evaluated references fails, or can never run because one of its
-   dependencies failed, the output is not evaluated while that remains so (if a requeue later makes the Step succeed,
-   it is evaluated then), and it should be shown as unavailable, naming the Step, rather than as pending. If the Step
-   is skipped, its values are `null` and the output is evaluated with them. A Step whose *onFailure* is `CONTINUE` and
-   one or more of whose Tasks failed has not failed: it succeeded, and the output is evaluated with its `null` `Output` values, as for
-   a skipped Step, and with its `TaskFailed` ([3.9](#39-continuing-after-task-failures-extension-control_flow)). An
-   output that reduces such a value, such as `sum(Steps.Train.Output.X)`, fails the Job as in item 3 unless it guards,
-   as in `sum(Steps.Train.Output.X) if not any(Steps.Train.TaskFailed) else null`. A Job that such an output has failed
-   stays failed, even if a later retry of a caught Task succeeds and the output then evaluates. A Step with zero Tasks gives empty lists, so
-   `min(Steps.P.Output.X)` fails the Job when the parameter space is empty; write
-   `min(Steps.P.Output.X) if len(Steps.P.Output.X) > 0 else null` where emptiness is expected.
+   dependencies failed, the output is not evaluated while that remains so (if a requeue later makes the Step succeed, it
+   is evaluated then), and it should be shown as unavailable, naming the Step, rather than as pending. If the Step is
+   skipped, its values are `null` and the output is evaluated with them. A Step whose *onFailure* is `CONTINUE` and one
+   or more of whose Tasks failed has not failed: it succeeded, and the output is evaluated with its `null` `Output`
+   values, as for a skipped Step, and with its `TaskFailed`
+   ([3.9](#39-continuing-after-task-failures-extension-control_flow)). An output that reduces such a value, such as
+   `sum(Steps.Train.Output.X)`, fails the Job as in item 3 unless it guards, as in `sum(Steps.Train.Output.X) if not
+   any(Steps.Train.TaskFailed) else null`. A Job that such an output has failed stays failed, even if a later retry of a
+   caught Task succeeds and the output then evaluates. A Step with zero Tasks gives empty lists, so
+   `min(Steps.P.Output.X)` fails the Job when the parameter space is empty; write `min(Steps.P.Output.X) if
+   len(Steps.P.Output.X) > 0 else null` where emptiness is expected.
 5. **Re-runs.** Job outputs do not count as consumers for the re-run rules of
    [How Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding). When a re-run of a Task commits new values,
    or a retry of a Task whose failure was caught succeeds and changes its Step's `TaskFailed`, every Job output that
@@ -1130,8 +1131,8 @@ Where:
     * Note: The scope of a Step Environment's `name` is the Step that defines it. Different Steps may each define a
       Step Environment with the same `name`; a Session only ever contains the Step Environments of a single Step, so
       these names never collide.
-8. *hostRequirements* — Describes the requirements on Worker host's capabilities that must be satisfied for the Task(s) of
-   the Step to be scheduled to the host. See: [&lt;HostRequirements&gt;](#33-hostrequirements).
+8. *hostRequirements* — Describes the requirements on Worker host's capabilities that must be satisfied for the Task(s)
+   of the Step to be scheduled to the host. See: [&lt;HostRequirements&gt;](#33-hostrequirements).
 9. *parameterSpace* — Defines the parameterization of the Step's action; the available parameters, the values that they
    take on, and how those parameters' values are combined to produce the Tasks of the Step. Absent this property the Step
    is run a single time.
@@ -1872,13 +1873,14 @@ With the `CONTROL_FLOW` extension:
    the worker host, as a range from `RawParam.*` is. Expressions over output values are evaluated under the Expression
    Language's existing memory and operation limits.
 2. A task parameter `range` given as a Format String may evaluate to an empty list, for any Task parameter type.
-   Combined by product, it makes the parameter space empty; associated with a non-empty range, it is an error when
-   that range is evaluated, and associated empty ranges give an empty space. A Step with an empty parameter space has
-   zero Tasks and completes successfully once its dependencies are satisfied, and its `Steps.*.Output` and
-   `Steps.*.TaskParam` lists are `[]`. A range expression string such as `"1-{{N}}"` cannot be empty (with `N = 0` it
-   is `1-0`); write `"{{range(1, N + 1)}}"` for zero Tasks when `N = 0`. A `range` written as a list literal must have
-   at least one item as written; after its items are evaluated (where the Expression Language flattens a list-valued
-   item), it follows the same rules as a `range` given as a Format String, and so may be empty.
+   Combined by product, it makes the parameter space empty; associated with a non-empty range, it is an error when that
+   range is evaluated, and associated empty ranges give an empty space. A Step with an empty parameter space has zero
+   Tasks and completes successfully once its dependencies are satisfied, and its `Steps.*.Output` and
+   `Steps.*.TaskParam` lists are `[]`, as is its `Steps.*.TaskFailed` if its *onFailure* is `CONTINUE`. A range
+   expression string such as `"1-{{N}}"` cannot be empty (with `N = 0` it is `1-0`); write `"{{range(1, N + 1)}}"` for
+   zero Tasks when `N = 0`. A `range` written as a list literal must have at least one item as written; after its items
+   are evaluated (where the Expression Language flattens a list-valued item), it follows the same rules as a `range`
+   given as a Format String, and so may be empty.
 3. The maximum of 1024 elements on a task parameter range list applies to the items of a list literal, counted as
    written. The number of values a `range` given as a Format String evaluates to is not constrained by this
    specification, as for [&lt;IntRangeExpr&gt;](#34111-intrangeexpr). An implementation may impose a maximum number
@@ -2502,13 +2504,14 @@ the chunk being run, not merely of the parameter's whole range. In a Step that d
 `CHUNK[INT]` parameter's values must be distinct, so that a value names exactly one Task. When its `range` is a list
 literal, its integer elements are checked at template validation (a range expression cannot repeat a value); format
 string elements and computed ranges are checked when the parameter space is materialized, where a duplicate fails the
-Step (or fails Job creation, if that is when it is materialized). In any other Step a `<TaskSelector>` is not allowed. Collect modes, constraint properties, and the
-size limit apply to each Task of the chunk separately, and when the action exits successfully each Task must have its
-required values; if any Task doesn't, or the action fails, the whole chunk fails and no Task of it commits any
-output; a Task of the chunk that had already succeeded keeps its earlier state and values. In a Step whose *onFailure*
-is `CONTINUE`, each Task of the failed chunk that had not already succeeded has failed, so once that failure is final its
-`TaskFailed` is `true`, even if its own work finished before the chunk failed
-([3.9](#39-continuing-after-task-failures-extension-control_flow)). The selector is matched by integer value and is required even in a chunk of one Task.
+Step (or fails Job creation, if that is when it is materialized). In any other Step a `<TaskSelector>` is not allowed.
+Collect modes, constraint properties, and the size limit apply to each Task of the chunk separately, and when the action
+exits successfully each Task must have its required values; if any Task doesn't, or the action fails, the whole chunk
+fails and no Task of it commits any output; a Task of the chunk that had already succeeded keeps its earlier state and
+values. In a Step whose *onFailure* is `CONTINUE`, each Task of the failed chunk that had not already succeeded has
+failed, so once that failure is final its `TaskFailed` is `true`, even if its own work finished before the chunk failed
+([3.9](#39-continuing-after-task-failures-extension-control_flow)). The selector is matched by integer value and is
+required even in a chunk of one Task.
 
 A relative `<FilePath>` is resolved against the Session's Working Directory; an absolute one is used as written. Either
 way, the file the runtime opens must be a regular file inside the Session's Working Directory, after following symbolic links, and the runtime must read it
@@ -2529,19 +2532,19 @@ as a `float`, or nesting deeper than the target type, does not convert.
 
 A directive is invalid, and cancels and fails the action it is attributed to as soon as it is read, whatever the exit
 code, using the action's normal cancelation, with a message that names the output, the problem, and the offending text,
-if it: does not match the grammar or is not valid JSON; names an undeclared output; has a value that
-is `null`, an object, or does not convert; violates a constraint property; repeats a `collect: ONCE` output (for the
-same Task, in a chunk); lacks a required `<TaskSelector>`, has one where none is allowed, or names a value not in the
-chunk; names a file that is not a regular file inside the Session's Working Directory, is unreadable, or is not UTF-8,
-contains NUL, or is not exactly one JSON value; is on a line that is not valid UTF-8; is on a line longer than the
-runtime's line limit, which must be at least 64 KiB (65,536 bytes of UTF-8, not counting the line terminator; an
-over-long directive is never truncated and parsed, and its discarded remainder is never recognized as a directive); has
-a `PATH` value that is not a URI and not absolute, or has no submission-context form (see below); or takes the size of
-the values the Task holds over the runtime's limit. That limit must be at least 1 MiB (1,048,576 bytes) per Task
-attempt, per Task of a chunk. The size counted is that of the values the Task currently holds, as the bytes that
-reported them (the inline `<JSON>` text without the whitespace around it, or the whole content of an `@` file): the
-`ONCE` value, the current `LAST` value (a value it replaces stops counting), and every `APPEND` element. For a `PATH` or
-`LIST[PATH]` value, or a `PATH` element under `APPEND`, the larger of its reported bytes and the [JSON
+if it: does not match the grammar or is not valid JSON; names an undeclared output; has a value that is `null`, an
+object, or does not convert; violates a constraint property; repeats a `collect: ONCE` output (for the same Task, in a
+chunk); lacks a required `<TaskSelector>`, has one where none is allowed, or names a value not in the chunk; names a
+file that is not a regular file inside the Session's Working Directory, is unreadable, or is not UTF-8, contains NUL, or
+is not exactly one JSON value; is on a line that is not valid UTF-8; is on a line longer than the runtime's line limit,
+which must be at least 64 KiB (65,536 bytes of UTF-8, not counting the line terminator; an over-long directive is never
+truncated and parsed, and its discarded remainder is never recognized as a directive); has a `PATH` value that is not a
+URI and not absolute, or has no submission-context form (see below); or takes the size of the values the Task holds over
+the runtime's limit. That limit must be at least 1 MiB (1,048,576 bytes) per Task attempt, per Task of a chunk. The size
+counted is that of the values the Task currently holds, as the bytes that reported them (the inline `<JSON>` text
+without the whitespace around it, or the whole content of an `@` file): the `ONCE` value, the current `LAST` value (a
+value it replaces stops counting), and every `APPEND` element. For a `PATH` or `LIST[PATH]` value, or a `PATH` element
+under `APPEND`, the larger of its reported bytes and the [JSON
 serialization](#217-joboutputdefinition-extension-control_flow) of its stored form counts. When reading an `@` file, the
 runtime reads at most as many bytes as remain of that limit (not counting the current value of a `LAST` output that the
 directive replaces), plus one to detect a file that exceeds it. The render management system should encourage authors to
@@ -2553,11 +2556,11 @@ hook counts as output of the action it runs in place of, so `onWrapTaskRun` repo
 template defines it. For an action of an Environment Template, a directive is ordinary output. A wrapper that runs code
 it doesn't control, such as a user's script, in a Job that lists `CONTROL_FLOW` should keep that code's lines that begin
 with `openjd_output_var:` from being read as directives, for example by filtering them or adding a prefix: in a Step
-that declares *outputVariables* such a line sets a declared output, or fails the Task if it names an undeclared output
-or repeats a `collect: ONCE` one, and in any other action of the Job Template it fails the action. If the attempt fails for
-any reason, it has no outputs, including when the Step's *onFailure* catches the failure. Like the other messages, a directive line appears in the action's log by default. A
-runtime option to hide recognized messages may hide a valid directive, but an invalid one always stays in the log with
-the error.
+that declares *outputVariables* such a line sets a declared output, or fails the Task if it is invalid, such as one that
+names an undeclared output or repeats a `collect: ONCE` one, and in any other action of the Job Template it fails the
+action. If the attempt fails for any reason, it has no outputs, including when the Step's *onFailure* catches the
+failure. Like the other messages, a directive line appears in the action's log by default. A runtime option to hide
+recognized messages may hide a valid directive, but an invalid one always stays in the log with the error.
 
 A `PATH` value, or each element of a `LIST[PATH]` value, is stored in the **submission path context**, the form in which
 `PATH` Job Parameter values are given, by applying the Session's path mapping rules in reverse. A value that is not a
@@ -2810,17 +2813,18 @@ The limits of a loop are:
    evaluated.
 
 A failed Step instance in the iteration in progress, or an error in any of the loop's expressions, fails the loop at
-once, and no further iteration starts. Other Step instances of the same iteration that do not depend on the failed
-one may still run, as independent Steps of a Job may after a Step fails. A failed attempt of a Task of a Step of the
-body whose *onFailure* is `CONTINUE`, final or not, fails neither its instance nor the loop: once each of the instance's
+once, and no further iteration starts. Other Step instances of the same iteration that do not depend on the failed one
+may still run, as independent Steps of a Job may after a Step fails. A failed attempt of a Task of a Step of the body
+whose *onFailure* is `CONTINUE`, final or not, fails neither its instance nor the loop: once each of the instance's
 Tasks has succeeded or failed finally, the instance has succeeded, and the iteration can complete
-([3.9](#39-continuing-after-task-failures-extension-control_flow)). The loop's *until*, *next*, and output *value*s can
-read its `TaskFailed`, as in `until: "not any(Steps.Render.TaskFailed)"`; its `Output` values are `null` once one of its
-Tasks has failed, so an expression of the loop that fails on `null`, such as arithmetic or a reduction over it, fails
-the loop. Only a failure of the Tasks of a Step instance
-of the iteration in progress can be recovered, as any failed Step can: a loop whose failure is recoverable is `FAILED`
-until every failed body Step instance of the iteration in progress has succeeded after a retry or requeue of its Tasks;
-it then returns to `RUNNING`, and the iteration continues to its boundary. Until then the Steps that depend on it are
+([3.9](#39-continuing-after-task-failures-extension-control_flow)). The loop's *until*, *next*, and output *value*s, and
+the Steps of the body that depend on that Step, can read that Step's `TaskFailed`, as in `until: "not
+any(Steps.Render.TaskFailed)"`. Its `Output` values are `null` if one of its Tasks failed finally, so an expression of
+the loop whose result is then `null`, such as an output *value* that passes the value through, or that fails on `null`,
+such as arithmetic or a reduction over it, fails the loop. Only a failure of the Tasks of a Step instance of the
+iteration in progress can be recovered, as any failed Step can: a loop whose failure is recoverable is `FAILED` until
+every failed body Step instance of the iteration in progress has succeeded after a retry or requeue of its Tasks; it
+then returns to `RUNNING`, and the iteration continues to its boundary. Until then the Steps that depend on it are
 blocked, and a Job output that reads it is not evaluated. Every other failure of a loop is final: an error in a
 materialization expression of a Step instance or of the loop (its *enableIf*, *maxIterations*, an *initial*, or the
 first *while*), exceeding a limit of the list above, including an instance whose Tasks would take the loop or the Job
@@ -2892,10 +2896,10 @@ requeue of a Task whose failure was final is a retry of it.
 5. `Steps.<StepName>.TaskFailed` ([7.3.1](#731-value-references)) is committed when the Step completes: `true` for each
    Task whose failure was final then and `false` for each that had succeeded, and `null` if the Step was skipped, which
    tells a Step whose Tasks failed from one that was skipped. It changes later only when a retry succeeds, as [How Jobs
-   Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding) says. It is available only for a Step whose *onFailure* is `CONTINUE`. A Step that must not run after a
-   failure says so, as in `enableIf: "not any(Steps.Train.TaskFailed)"`, and a Step that handles the failed Tasks can
-   take its parameter space from them, as in
-   `range: "{{[Steps.Train.TaskParam.Shard[i] for i in range(len(Steps.Train.TaskFailed)) if Steps.Train.TaskFailed[i]]}}"`.
+   Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding) says. It is available only for a Step whose *onFailure*
+   is `CONTINUE`. A Step that must not run after a failure says so, as in `enableIf: "not any(Steps.Train.TaskFailed)"`,
+   and a Step that handles the failed Tasks can take its parameter space from them, as in `range:
+   "{{[Steps.Train.TaskParam.Shard[i] for i in range(len(Steps.Train.TaskFailed)) if Steps.Train.TaskFailed[i]]}}"`.
 6. A Job whose only failures were caught succeeds ([How Jobs Are
    Run](How-Jobs-Are-Run#step-states-and-step-input-binding)). Job outputs that read such a Step are evaluated as
    [2.17](#217-joboutputdefinition-extension-control_flow) item 4 says.
@@ -3869,7 +3873,7 @@ specification for the extended grammar, type system, and evaluation semantics.
 |`Steps.<StepName>.RawOutput.<VarName>`|The same value as `Steps.<StepName>.Output.<VarName>` with no path mapping applied: a `PATH` value is in the submission path context. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.Output.*`, including TEMPLATE-scope fields for `PATH` values.|
 |`Steps.<StepName>.TaskParam.<ParamName>`|A `list` of the values of Task parameter `<ParamName>`, which Step `<StepName>` must have (a Step without a *parameterSpace* has none), for every Task of Step `<StepName>`, in parameter-space iteration order, aligned element-for-element with the Step's `Output` lists. The element type is the Task parameter's type (`int` for `CHUNK[INT]`). Optional, and `null` when skipped, if the Step has an *enableIf*. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.Output.*`. For a `PATH` Task parameter, only in format strings annotated `@fmtstring[host]`, with path mapping rules applied.|
 |`Steps.<StepName>.TaskRawParam.<ParamName>`|The same values as `Steps.<StepName>.TaskParam.<ParamName>` with no path mapping applied. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.RawOutput.*`.|
-|`Steps.<StepName>.TaskFailed`|Whether each Task of Step `<StepName>` had failed finally when the Step completed, which Step `<StepName>` must allow by having *onFailure* `CONTINUE` (see [3.9](#39-continuing-after-task-failures-extension-control_flow)); for any other Step, including a loop, a reference is an error. If the Step has no *parameterSpace* its type is `bool`; otherwise it is `list[bool]`, one element per Task in parameter-space iteration order, aligned element-for-element with the Step's `TaskParam` lists. Optional, and `null` when skipped, if the Step has an *enableIf*. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.RawOutput.*`.|
+|`Steps.<StepName>.TaskFailed`|Whether each Task of Step `<StepName>` had failed finally when the Step completed (it changes later only when a retry succeeds, as [How Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding) says), which Step `<StepName>` must allow by having *onFailure* `CONTINUE` (see [3.9](#39-continuing-after-task-failures-extension-control_flow)); for any other Step, including a loop, a reference is an error. If the Step has no *parameterSpace* its type is `bool`; otherwise it is `list[bool]`, one element per Task in parameter-space iteration order, aligned element-for-element with the Step's `TaskParam` lists. Optional, and `null` when skipped, if the Step has an *enableIf*. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.Output.*`.|
 |`Loop.<VarName>`|The value of loop variable `<VarName>` for the current iteration (see [3.8.2](#382-loopvariabledefinition)). Its type is the expression type of the variable's *type*. A `PATH` value has the consuming Session's path mapping rules applied. Requires the `CONTROL_FLOW` extension.|Available in a Step of the loop's body in the fields where `Steps.*` is available (*enableIf*, *let*, *hostRequirements*, *parameterSpace* ranges and its other format strings but not *combination*, *stepEnvironments*, *script*, and, with `TASK_DEPENDENCIES`, the subspace ranges of its *dependencies*), with the values of the iteration the Step instance belongs to, and in the loop's *while* (with the values of the iteration about to start) and *until*, *next*, and output *value*s (with the values of the iteration that just finished). A value whose type is or contains `path` only in format strings annotated `@fmtstring[host]`. Not available in the loop's *enableIf*, *maxIterations*, or *initial*, or anywhere outside the loop.|
 |`RawLoop.<VarName>`|The same value as `Loop.<VarName>` with no path mapping applied: a `PATH` value is in the submission path context. Requires the `CONTROL_FLOW` extension.|As for `Loop.<VarName>`, including TEMPLATE-scope fields for `PATH` values.|
 |`Loop.Iteration`|The index of the current iteration of the loop, an `int` starting at 0. Requires the `CONTROL_FLOW` extension.|As for `Loop.<VarName>`.|
