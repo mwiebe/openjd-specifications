@@ -1,5 +1,6 @@
 # RFC 0011 §Job outputs item 4: a job output over a caught Step that guards with TaskFailed
-# has no value when a Task failed, which is not an error, so the Job runs on.
+# has no value when a Task failed, which is not an error, so the Job runs on: C runs. The
+# runner checks only output, so it doesn't check that the run then ends successfully.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:
