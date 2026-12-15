@@ -1,0 +1,46 @@
+# RFC 0011 §Continuing after Task failures item 2 and Design Choice 14: every Task failure
+# is caught, including a directive that names an undeclared output, which fails the Task
+# (RFC 0012 §Processing a directive). Task 1 prints one; its Task fails, and the Step goes
+# on.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: P
+    onFailure: CONTINUE
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: I
+        type: INT
+        range: 0-1
+    outputVariables:
+    - name: X
+      type: INT
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('openjd_output_var: X=5') if {{Task.Param.I}} == 0 else print('openjd_output_var: Undeclared=5')
+  - name: C
+    dependencies:
+    - dependsOn: P
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('C_' + 'RAN')
+            import json; print('TF:' + json.dumps(json.loads({{repr_py(repr_json(Steps.P.TaskFailed))}})))
+expected:
+  output:
+  - C_RAN
+  - 'TF:[false, true]'

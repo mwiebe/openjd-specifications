@@ -1,5 +1,6 @@
 # RFC 0011 §The Steps.* scope, Types: TaskFailed is bool for a Step without a
-# parameterSpace, list[bool] for one with, and bool? for a conditional Step; it is read in
+# parameterSpace, list[bool] for one with, and is accepted in an enableIf as bool? for a
+# conditional Step; it is read in
 # an enableIf, a range, a let, and a job output, which may read any Step without a
 # dependency.
 specificationVersion: jobtemplate-2023-09

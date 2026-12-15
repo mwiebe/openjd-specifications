@@ -508,8 +508,8 @@ Environment. In a Session running a Job that lists `CONTROL_FLOW`:
 A wrapper that runs code it doesn't control, such as a user's script run by a Task in a Job that lists `CONTROL_FLOW`,
 should keep that code's lines that begin with `openjd_output_var:` from being read as directives, for example by
 filtering them or adding a prefix, because the runtime reads every such line: in a Step that declares
-*outputVariables*, one fails the Task on an undeclared name, or sets a declared output or repeats a `ONCE` one, and in
-any other Action of the Job Template it fails the Action.
+*outputVariables*, such a line sets a declared output, or fails the Task if it names an undeclared output or repeats a
+`ONCE` one, and in any other Action of the Job Template it fails the Action.
 
 > **TODO (deferred): outputs from Environment actions.** No use case requires them yet. A candidate is an
 > Environment whose `onEnter` discovers a license server address that a later Step needs. Adding them later is
@@ -822,8 +822,9 @@ anything, under the rules below and [RFC 0011 §Job outputs](0011-control-flow.m
        committed values, as in rule 3.
 
   The check is all or nothing: if any output falls under rule 3, nothing from the re-run is committed, and in a
-  chunked Step the check covers every Task of the re-run chunk. A chunk that mixes succeeded and not-yet-succeeded
-  Tasks can only run before any of the Step's outputs is consumed, so rule 3 never applies to it. Values are the same if
+  chunked Step the check covers every Task of the re-run chunk. Without RFC 0011's *onFailure* `CONTINUE`, a chunk that
+  mixes succeeded and not-yet-succeeded Tasks can only run before any of the Step's outputs is consumed, so rule 3 never
+  applies to it; with it, see the retry of a caught failure below. Values are the same if
   their converted, typed values are equal, a `PATH` value in its stored form in the submission path context (see [Path
   values](#path-values)).
 
@@ -834,7 +835,7 @@ anything, under the rules below and [RFC 0011 §Job outputs](0011-control-flow.m
   still be retried or requeued. Its failure is a value that consumers read, through the Step's `TaskFailed` and through
   its `Output` and `RawOutput`, which are `null` because of it. It is **consumed** once a consumer that references the
   Step's `TaskFailed`, or any of its `Output` or `RawOutput` symbols, has evaluated a materialization group whose
-  inputs include it, or has started a Task. Job outputs don't count, as above. A Step that only depends on the Step and
+  inputs include one of those symbols, or has started a Task. Job outputs don't count, as above. A Step that only depends on the Step and
   reads none of these consumes nothing.
     1. If the failure has not been consumed, a retry that succeeds commits its values as any successful attempt does.
        The Task is `SUCCEEDED`, its element of `TaskFailed` becomes `false`, the Step's outputs become its Tasks'
@@ -844,6 +845,11 @@ anything, under the rules below and [RFC 0011 §Job outputs](0011-control-flow.m
        consumer that has consumed it, as rule 3 does for a re-run. The Task stays `FAILED`, commits nothing, and
        nothing that a consumer read changes.
     3. A retry that fails commits nothing and changes nothing.
+
+  In a chunked Step, a retried chunk may hold both Tasks whose failure was caught and Tasks that had succeeded. The
+  check is all or nothing across the chunk: if any of its succeeded Tasks falls under rule 3 above, or any of its
+  caught Tasks under rule 2 here, nothing from the chunk is committed, and every Task of it keeps its earlier state and
+  values.
 
   If the Step has already ended, it stays `SUCCEEDED`, with its committed `TaskFailed` and outputs, while the retry is
   pending or running; if it has not, it stays `RUNNING` until the retry ends.
