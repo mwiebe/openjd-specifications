@@ -1,6 +1,8 @@
-# RFC 0011 §Job outputs item 4: a job output over a caught Step that guards with TaskFailed
-# has no value when a Task failed, which is not an error, so the Job runs on: C runs. The
-# runner checks only output, so it doesn't check that the run then ends successfully.
+# RFC 0011 §Job outputs items 1 and 4: a job output over a caught Step that guards with
+# TaskFailed has no value when a Task failed, which is not an error, so the Job runs on: C
+# runs. C_RAN shows this only because job outputs are evaluated as soon as their inputs are
+# concrete (item 1), before C is dispatched. The runner checks only output, so it doesn't
+# check that the run then ends successfully.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:
