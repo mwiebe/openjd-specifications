@@ -1,0 +1,36 @@
+# RFC 0011 §The Steps.* scope, Types: TaskFailed of a Step with a parameterSpace is
+# list[bool], so it is a type error as an enableIf, which must be bool.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+steps:
+- name: P
+  onFailure: CONTINUE
+  parameterSpace:
+    taskParameterDefinitions:
+    - name: I
+      type: INT
+      range: 0-2
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('ok')
+- name: C
+  dependencies:
+  - dependsOn: P
+  enableIf: 'Steps.P.TaskFailed'
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('ok')

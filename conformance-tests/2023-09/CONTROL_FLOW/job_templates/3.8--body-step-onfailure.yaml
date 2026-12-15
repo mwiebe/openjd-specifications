@@ -1,0 +1,36 @@
+# RFC 0013 §Failure and RFC 0011 §<StepTemplate> onFailure: a body Step of a loop may have
+# onFailure: CONTINUE, and the loop's until and a later body Step may read its TaskFailed.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+steps:
+- name: L
+  loop:
+    until: 'not Steps.W.TaskFailed'
+    maxIterations: 5
+    steps:
+    - name: W
+      onFailure: CONTINUE
+      script:
+        actions:
+          onRun:
+            command: python
+            args:
+            - -c
+            - |-
+              print('ok')
+    - name: K
+      dependencies:
+      - dependsOn: W
+      enableIf: 'Steps.W.TaskFailed'
+      script:
+        actions:
+          onRun:
+            command: python
+            args:
+            - -c
+            - |-
+              print('ok')
