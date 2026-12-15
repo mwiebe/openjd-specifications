@@ -298,14 +298,14 @@ dependency on a failed Step today.
 A Step may instead declare that its Tasks' failures are acceptable, with `onFailure: CONTINUE`. A Task's failure is
 **final** once the Task has failed and the scheduler has no retry of it pending or running; which failures a scheduler
 retries, and how often, is its choice. Under `CONTINUE`, a final failure of a Task is **caught**, whatever made the Task
-fail, and doesn't fail the Step: the Step runs until each of its Tasks has succeeded or failed finally, and then
-succeeds, so it satisfies the dependencies of the Steps that depend on it, and the scheduler shows it as succeeded with
+fail, and doesn't fail the Step: the failed Task's **Session** ends as for any failed Task, the Step's other Tasks run in
+other **Sessions**, and once each of its Tasks has succeeded or failed finally the Step succeeds, so it satisfies the dependencies of the Steps that depend on it, and the scheduler shows it as succeeded with
 failed Tasks. Its output variables are `null` to the Steps that read them if any Task failed, as a skipped Step's are,
-and `Steps.<StepName>.TaskFailed` tells those Steps which Tasks failed. A canceled Task, and an evaluation or check of
-step input binding that fails, are not caught. [Template Schemas
+and `Steps.<StepName>.TaskFailed` tells those Steps which Tasks failed. A Task that a user cancels, or that is
+canceled with its Step or Job, and an evaluation or check of step input binding that fails, are not caught. [Template Schemas
 §3.9](2023-09-Template-Schemas#39-continuing-after-task-failures-extension-control_flow) gives the rules.
 
-A Job succeeds when every one of its Steps has succeeded or been skipped and every Job output whose values are known
+A Job succeeds when every one of its Steps has succeeded or been skipped and every Job output whose inputs are available
 has been evaluated without failing, so a Job whose only failures were caught succeeds. A scheduler should show that
 such a Job has failed Tasks.
 
@@ -340,7 +340,7 @@ re-runs](https://github.com/OpenJobDescription/openjd-specifications/blob/mainli
 
 A Task whose failure was caught may still be retried or requeued. Its failure is **consumed** once a Step that
 references its Step's `TaskFailed`, or any of its Step's `Output` or `RawOutput` values, has evaluated a group whose
-inputs include it, or has started a Task (for loops, see [Template Schemas
+inputs include one of those values, or has started a Task (for loops, see [Template Schemas
 §3.8.5](2023-09-Template-Schemas#385-running-a-loop)). Job outputs do not count, and a Step that only depends on its
 Step, reading none of those values, consumes nothing. If the failure has not been consumed, a retry that succeeds
 commits its values: the Task succeeds, its element of `TaskFailed` becomes `false`, and its Step's output variables

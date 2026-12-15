@@ -1,0 +1,58 @@
+# RFC 0011 §Continuing after Task failures item 3: a CONTINUE Step with zero Tasks succeeds
+# with [] outputs and a TaskFailed of [].
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: A
+    outputVariables:
+    - name: N
+      type: INT
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('openjd_output_var: N=0')
+  - name: P
+    dependencies:
+    - dependsOn: A
+    onFailure: CONTINUE
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: I
+        type: INT
+        range: '{{range(Steps.A.Output.N)}}'
+    outputVariables:
+    - name: X
+      type: INT
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('openjd_output_var: X=1')
+  - name: C
+    dependencies:
+    - dependsOn: P
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            import json; print('OUT:' + json.dumps(json.loads({{repr_py(repr_json(Steps.P.Output.X))}})))
+            import json; print('TF:' + json.dumps(json.loads({{repr_py(repr_json(Steps.P.TaskFailed))}})))
+expected:
+  output:
+  - 'OUT:[]'
+  - 'TF:[]'
