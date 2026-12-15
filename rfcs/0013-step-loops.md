@@ -643,8 +643,8 @@ the body, where any Step can fan out.
 
 Instantiating the body afresh, rather than appending Tasks to the same Steps, keeps each iteration's outputs and
 states separate, so `Steps.CheckPass.Output.NoisyFrames` always means this iteration's check, a scheduler can show
-iterations side by side, and RFC 0011's rule that a producer's outputs are complete only when all of its Tasks have
-succeeded needs no exception.
+iterations side by side, and RFC 0011's rule that a producer's outputs are never partial (complete only when every
+Task has succeeded, or `null` once a Task has failed under *onFailure* `CONTINUE`) needs no exception.
 
 ### 4. Exactly one of `while` and `until`
 
@@ -1199,8 +1199,9 @@ for loop variables.
   failures](0011-control-flow.md#continuing-after-task-failures-onfailure)). Once each of its Tasks has succeeded or
   failed finally, the instance is `SUCCEEDED`, and the iteration's boundary can read its `TaskFailed`, as in
   `until: "not any(Steps.Render.TaskFailed)"`. Its `Output` is `null` once any of its Tasks has failed, so a boundary
-  expression that uses it unguarded fails the loop finally (see [The iteration boundary](#the-iteration-boundary));
-  such an expression guards with `TaskFailed` or `or`, as any reader of a `T?` symbol does. A group of such an
+  expression that fails on `null`, such as arithmetic or a reduction over it, fails the loop finally (see [The
+  iteration boundary](#the-iteration-boundary)); such an expression guards with `TaskFailed` or `or`, as any reader of a
+  `T?` symbol does. A group of such an
   instance that fails to evaluate, or a canceled Task, still fails the loop.
 * An error in one of the loop's own groups (*enableIf*, *maxIterations*, an *initial*, or the first *while*) fails the
   loop at once, or fails Job creation if the group is evaluated then (see [Loop binding](#loop-binding)).
@@ -1249,12 +1250,12 @@ Environments, and values (see [RFC 0011 §`<Environment>`](0011-control-flow.md#
 instance, with one addition to when an output is **consumed**: any `Steps.*` output, of a body Step instance or of one
 of the loop's dependencies, that a loop's *while*, *until*, *next*, *initial*, or loop output *value* references, as
 found by symbol collection, is consumed once that expression has been evaluated, consistent with
-[RFC 0012 §Retries and re-runs](0012-step-output-variables.md#retries-and-re-runs). So is a caught failure of a Task of
-a body Step whose *onFailure* is `CONTINUE`, once such an expression that references that Step's `TaskFailed`,
-`Output`, or `RawOutput` has been evaluated: a retry of that Task that succeeds afterward is reported as failed, under
-RFC 0012's rule for a retry of a caught failure. So a re-run of a Task of a completed
+[RFC 0012 §Retries and re-runs](0012-step-output-variables.md#retries-and-re-runs). So a re-run of a Task of a completed
 iteration, after the loop has gone past its boundary, that succeeds with different values for a consumed output fails
-under rule 3, because the next iteration was built from them. Loop variables and loop outputs are never re-evaluated,
+under rule 3, because the next iteration was built from them. In the same way, a caught failure of a Task of a body Step
+whose *onFailure* is `CONTINUE` is consumed once such an expression that references that Step's `TaskFailed`, `Output`,
+or `RawOutput` has been evaluated, so a retry of that Task that succeeds afterward is reported as failed, under RFC
+0012's rule for a retry of a caught failure. Loop variables and loop outputs are never re-evaluated,
 and an iteration is never run again. A failed attempt of a Task of the iteration in progress that has not yet succeeded
 may be retried as any Task's may, and the loop recovers as [Failure](#failure) describes. A re-run of a body Task that
 has already succeeded leaves its instance `SUCCEEDED`, as RFC 0012 says, so it never fails the loop and the boundary

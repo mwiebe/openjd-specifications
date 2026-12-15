@@ -5,15 +5,15 @@ Conformance tests for the draft `CONTROL_FLOW` extension defined in
 [RFC 0012 — Step Output Variables](../../../rfcs/0012-step-output-variables.md), and
 [RFC 0013 — Step Loops](../../../rfcs/0013-step-loops.md).
 
-> **Status.** There are 595 tests: 4 in `env_templates`, 300 in `job_templates`, and 291 in
+> **Status.** There are 599 tests: 4 in `env_templates`, 300 in `job_templates`, and 295 in
 > `jobs`. Every Job Template that lists `CONTROL_FLOW` lists `ENV_PARAMS`, except
 > `1.1--control-flow-without-env-params`, because a Job Template that lists `CONTROL_FLOW`
 > must also list `ENV_PARAMS` and `EXPR` (RFC 0011 Design Choice 13). The `CONTROL_FLOW`
 > prototype of openjd-rs, built on its `ENV_PARAMS` prototype, passes every test here except
-> the 25 tests of a Step's `onFailure` and `Steps.<S>.TaskFailed` (see *Continuing after Task
+> the 29 tests of a Step's `onFailure` and `Steps.<S>.TaskFailed` (see *Continuing after Task
 > failures* below), which it doesn't implement yet: it rejects `onFailure` as an unknown
-> field, so the 15 tests that need it accepted fail, and the 10 that expect a rejected
-> template or a failed run pass without testing the rule. No released implementation supports
+> field, so the 20 tests that need it accepted fail, and the 9 that expect a rejected
+> template, or a failed run with no exit code or marker, pass without testing the rule. No released implementation supports
 > `CONTROL_FLOW` yet. The `ENV_PARAMS` prototype of openjd-rs checked the
 > `ENV_PARAMS` parts of the new Environment tests whose only other `CONTROL_FLOW` feature is
 > a Step's `enableIf` that reads Job Parameters: with `CONTROL_FLOW` and that `enableIf`
@@ -140,7 +140,7 @@ and its section.
   null`, `or`), skipped Steps don't evaluate their `let`, a `null` `enableIf` result is an
   error (here at Job creation), while an `enableIf` of type `bool?` is accepted, and a
   skipped Step whose own dependency failed never satisfies `dependsOn` (failure is not
-  skipping, except under `onFailure: CONTINUE`, below).
+  skipping; a Step whose caught failures leave it `SUCCEEDED` is a different case, below).
 - **Errors reported whatever the `enableIf`** (RFC 0011 §Validation item 10, Open Question
   16, and for Environments §`<Environment>` item 3's "What stays at Job creation" and
   "Before Job creation" bullets): template validation reports an error it can compute in a
@@ -281,7 +281,7 @@ and its section.
   (`jobs/2.17--job-output-range-expr-*`).
 - **Continuing after Task failures** (`job_templates/1.1--onfailure-*`, `3--onfailure-*`,
   `3.8--*onfailure*`, `3.8.4--loop-taskfailed`, `7.3.1--taskfailed-*`, `jobs/3.9--*`,
-  `jobs/3.8.5--continue-*`, `jobs/2.17--*-caught-step-output`; RFC 0011 §Continuing after Task
+  `jobs/3.8.5--continue-*`, `jobs/2.17--*-caught-step-output*`; RFC 0011 §Continuing after Task
   failures, Template Schemas §3.9): `onFailure` is `FAIL` or `CONTINUE`, needs
   `CONTROL_FLOW`, and is not allowed on a loop but is on a body Step; `Steps.<S>.TaskFailed`
   only for a Step whose `onFailure` is `CONTINUE` (not `FAIL` or none, nor a loop), only from a
@@ -289,7 +289,9 @@ and its section.
   `enableIf` there), and `bool?` for a conditional Step, read in an `enableIf`, a range, a
   `let`, and job outputs. At run time, with no retries in `openjd run`, so that a Task's first
   failure is final: one failing Task of a fan-out, or every Task, is caught, the Step's other
-  Tasks run, and its dependent runs; `onFailure: FAIL` written out still blocks it; a dependent
+  Tasks run, and its dependent runs; a Task that exits non-zero, reaches its `timeout`, prints a
+  directive with an undeclared name, or leaves a `ONCE` output unreported is caught; a Step
+  with zero Tasks has a `TaskFailed` of `[]`; `onFailure: FAIL` written out still blocks it; a dependent
   fans out over the failed Tasks or reads a single Task's `bool`; the outputs are `null` once a
   Task failed, even one that reported a value before failing, and full lists, with
   `TaskFailed` all `false`, when none did; every Step after a caught failure runs
@@ -298,7 +300,9 @@ and its section.
   `null`; a range that fails at step input binding is not caught; both Tasks of a failed chunk
   are marked failed; a body Step's caught failure lets its loop go on, and a loop output
   collects its `TaskFailed`; and a job output that sums a caught Step's `null` output fails the
-  Job, while one that guards with `TaskFailed` does not.
+  Job, while one that guards with `TaskFailed` does not. The failing one also reads a Step that
+  runs only after the caught failure, so an implementation that fails the Step instead
+  doesn't pass it.
 - **Loop schema** (`1.1--loop-*`, `job_templates/3.8--*`, `3.8.1--*`, `3.8.2--*`,
   `3.8.3--*`): gating; no `script` or `parameterSpace` on a loop; names unique across
   top-level Steps, loops, and body Steps (also across two loops, and a loop and its own body

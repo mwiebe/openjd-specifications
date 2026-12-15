@@ -1,5 +1,5 @@
-# RFC 0013 §Failure and RFC 0011 §<StepTemplate> onFailure: a body Step of a loop may have
-# onFailure: CONTINUE, and the loop's until and a later body Step may read its TaskFailed.
+# RFC 0013 §<StepLoop> and §Steps.* in and around a loop rule 5: a body Step of a loop may
+# have onFailure: CONTINUE, and the loop's until and a later body Step may read its TaskFailed.
 specificationVersion: jobtemplate-2023-09
 extensions:
 - EXPR

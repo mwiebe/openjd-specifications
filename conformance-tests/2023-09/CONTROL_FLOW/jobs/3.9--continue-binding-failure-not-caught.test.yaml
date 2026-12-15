@@ -1,5 +1,5 @@
 # RFC 0011 §Continuing after Task failures item 2: a materialization group that fails is not
-# caught. P's range fails at step input binding, so P fails with onFailure: CONTINUE, and C
+# caught. P's range fails at step input binding, so P fails even with onFailure: CONTINUE, and C
 # never runs.
 template:
   specificationVersion: jobtemplate-2023-09
