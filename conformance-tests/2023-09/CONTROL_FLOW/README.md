@@ -287,30 +287,31 @@ and its section.
   Task failures, Template Schemas §3.9): `onFailure` is `FAIL` or `CONTINUE`, needs
   `CONTROL_FLOW`, and is not allowed on a loop but is on a body Step; `Steps.<S>.TaskFailed`
   only for a Step whose `onFailure` is `CONTINUE` (not `FAIL` or none, nor a loop), and only
-  from a direct dependency. It is `bool` for a Step without a `parameterSpace` and
-  `list[bool]` for one with, which is a type error as an `enableIf`; a conditional Step's is
-  `bool?`, which an `enableIf` accepts. The tests read it in an `enableIf`, a range, a
-  `let`, job outputs, a loop's `until` for a body Step, and a loop's `while`, `initial`,
-  `next`, and output `value` and a body Step for a Step the loop depends on. At run time,
-  with no retries in `openjd run`, so that a Task's first failure is final: one failing Task
-  of a fan-out, or every Task, is caught, the Step's other Tasks run, and its dependent
-  runs; a Task that exits non-zero, reaches its `timeout`, prints a directive with an
-  undeclared name, leaves a `ONCE` output unreported, or fails on a format string resolved
-  when it starts is caught; a Step with zero Tasks has a `TaskFailed` of `[]`; `onFailure:
-  FAIL` written out still blocks the dependent; a dependent fans out over the failed Tasks
-  or reads a single Task's `bool`; the outputs are `null` if a Task failed finally, even one
-  that reported a value before failing, and full lists, with `TaskFailed` all `false`, when
-  none did; every Step after a caught failure runs (`3.9--continue-job-succeeds`, which
-  can't check the run's exit status, since the runner can't assert that a run succeeded); a
-  skipped Step's `TaskFailed` is `null`; a range that fails at step input binding is not
-  caught; both Tasks of a failed chunk are marked failed; a body Step's caught failure lets
-  its loop go on, and a loop output collects its `TaskFailed`; and a job output that sums a
-  caught Step's `null` output fails the run, while one that guards with `TaskFailed` is
-  accepted and lets a later Step run. The failing one also reads a Step that runs only after
-  the caught failure, so an implementation that fails the producer Step instead doesn't pass
-  it. Neither test can show that the job output itself decided the run's exit status (the
-  runner can't assert that a run succeeded, and *Ambiguities* item 5 leaves open whether
-  dependents may be dispatched before a job output is evaluated).
+  where the Step's `Output` is available (a direct dependency, or as RFC 0013 allows in a
+  loop). It is `bool` for a Step without a `parameterSpace` and `list[bool]` for one with,
+  which is a type error as an `enableIf`; a conditional Step's is `bool?`, which an
+  `enableIf` accepts. The tests read it in an `enableIf`, a range, a `let`, job outputs, a
+  loop's `until` for a body Step, and a loop's `while`, `initial`, `next`, and output
+  `value` and a body Step for a Step the loop depends on. At run time, with no retries in
+  `openjd run`, so that a Task's first failure is final: one failing Task of a fan-out, or
+  every Task, is caught, the Step's other Tasks run, and its dependent runs; a Task that
+  exits non-zero, reaches its `timeout`, prints a directive with an undeclared name, leaves
+  a `ONCE` output unreported, or fails on a format string resolved when it starts is caught;
+  a Step with zero Tasks has a `TaskFailed` of `[]`; `onFailure: FAIL` written out still
+  blocks the dependent; a dependent fans out over the failed Tasks or reads a single Task's
+  `bool`; the outputs are `null` if a Task failed finally, even one that reported a value
+  before failing, and full lists, with `TaskFailed` all `false`, when none did; every Step
+  after a caught failure runs (`3.9--continue-job-succeeds`, which can't check the run's
+  exit status, since the runner can't assert that a run succeeded); a skipped Step's
+  `TaskFailed` is `null`; a range that fails at step input binding is not caught; both Tasks
+  of a failed chunk are marked failed; a body Step's caught failure lets its loop go on, and
+  a loop output collects its `TaskFailed`; and a job output that sums a caught Step's `null`
+  output fails the run, while one that guards with `TaskFailed` is accepted and lets a later
+  Step run. The failing one also reads a Step that runs only after the caught failure, so an
+  implementation that fails the producer Step instead doesn't pass it. Neither test can show
+  that the job output itself decided the run's exit status (the runner can't assert that a
+  run succeeded, and *Ambiguities* item 5 leaves open whether dependents may be dispatched
+  before a job output is evaluated).
 - **Loop schema** (`1.1--loop-*`, `job_templates/3.8--*`, `3.8.1--*`, `3.8.2--*`,
   `3.8.3--*`): gating; no `script` or `parameterSpace` on a loop; names unique across
   top-level Steps, loops, and body Steps (also across two loops, and a loop and its own body

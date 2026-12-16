@@ -1271,7 +1271,9 @@ Step's *onFailure* is `CONTINUE`, is consumed once such an expression of that in
 Step's `TaskFailed`, `Output`, or `RawOutput` has been evaluated, and a caught failure of a Task of a Step the loop
 depends on is consumed once any such expression that references that Step's `TaskFailed`, `Output`, or `RawOutput` has
 been evaluated. In either case, a retry of the Task that succeeds afterward is reported as failed, under RFC 0012's rule
-for a retry of a caught failure. Loop variables and loop outputs are never re-evaluated, and an iteration is never run
+for a retry of a caught failure. A loop starts no Task of its own: a body Step instance that starts a Task consumes only
+what that instance references, and a `Steps.*` symbol that only the loop's own expressions reference is consumed only
+when one of them is evaluated. Loop variables and loop outputs are never re-evaluated, and an iteration is never run
 again. A failed attempt of a Task of the iteration in progress that has not yet succeeded may be retried as any Task's
 may, and the loop recovers as [Failure](#failure) describes; for a body Step whose *onFailure* is `CONTINUE` the loop
 has not failed, so there is nothing to recover. A re-run of a body Task that has already succeeded leaves its instance

@@ -2513,10 +2513,11 @@ values. In a Step whose *onFailure* is `CONTINUE`, each Task of the failed chunk
 failed, so once that failure is final its `TaskFailed` is `true`, even if its own work finished before the chunk failed,
 including when the action is canceled for an invalid directive
 ([3.9](#39-continuing-after-task-failures-extension-control_flow)); a chunk that a user cancels, or that is canceled
-with its Step or Job, has its Tasks canceled instead, and they are not caught (for a canceled retry of caught Tasks, see
-[3.9](#39-continuing-after-task-failures-extension-control_flow) item 2, and for a retried chunk that mixes caught and
-succeeded Tasks, [How Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding)). The selector is matched by
-integer value and is required even in a chunk of one Task.
+with its Step or Job, including because the Job has failed, has its Tasks canceled instead, and they are not caught (for
+a canceled retry of caught Tasks, see [3.9](#39-continuing-after-task-failures-extension-control_flow) item 2, and for a
+retried chunk that mixes caught and succeeded Tasks, [How Jobs Are
+Run](How-Jobs-Are-Run#step-states-and-step-input-binding)). The selector is matched by integer value and is required
+even in a chunk of one Task.
 
 A relative `<FilePath>` is resolved against the Session's Working Directory; an absolute one is used as written. Either
 way, the file the runtime opens must be a regular file inside the Session's Working Directory, after following symbolic links, and the runtime must read it
@@ -2848,15 +2849,18 @@ of the body, an expression of that instance's iteration), so a re-run of a Task 
 with a different value for it is reported as a failed attempt under the consumed-output rule, and the Task keeps its
 earlier values. In the same way, a caught failure of a Task of a Step instance of the body counts as consumed once such
 an expression of that instance's iteration that references the Step's `TaskFailed`, `Output`, or `RawOutput` has been
-evaluated, and a caught failure of a Task of a Step the loop depends on once any such expression that references that
-Step's `TaskFailed`, `Output`, or `RawOutput` has been evaluated. Loop variables and loop outputs are never evaluated
-again, and an iteration is never run again. A re-run of a body Task that has already succeeded leaves the Task and its
-Step instance `SUCCEEDED` (see [How Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding)), so it never
-fails the loop or changes its state, variables, or outputs, and the iteration boundary does not wait for it. Likewise, a
-retry of a Task whose failure was caught, in a Step instance that has succeeded, leaves the instance succeeded, and the
-iteration boundary does not wait for it. Only a failed attempt of a Task that has not yet succeeded counts as a failure
-of a Step instance, and not even that for a Step of the body whose *onFailure* is `CONTINUE`. The loop's outputs are
-available to the Steps that depend on it when it succeeds.
+evaluated, and a caught failure of a Task of a Step the loop depends on counts as consumed once any such expression that
+references that Step's `TaskFailed`, `Output`, or `RawOutput` has been evaluated. A loop starts no Task of its own: a
+Step instance of the body that starts a Task consumes only what that instance references, and a `Steps.*` value that
+only the loop's own expressions reference is consumed only when one of them is evaluated. Loop variables and loop
+outputs are never evaluated again, and an iteration is never run again. A re-run of a body Task that has already
+succeeded leaves the Task and its Step instance `SUCCEEDED` (see [How Jobs Are
+Run](How-Jobs-Are-Run#step-states-and-step-input-binding)), so it never fails the loop or changes its state, variables,
+or outputs, and the iteration boundary does not wait for it. Likewise, a retry of a Task whose failure was caught, in a
+Step instance that has succeeded, leaves the instance succeeded, and the iteration boundary does not wait for it. Only a
+failed attempt of a Task that has not yet succeeded counts as a failure of a Step instance, and not even that for a Step
+of the body whose *onFailure* is `CONTINUE`. The loop's outputs are available to the Steps that depend on it when it
+succeeds.
 
 When each Step instance's Environment selection is made is in `CONTROL_FLOW` rule 3 of [4](#4-environment).
 
@@ -2932,9 +2936,9 @@ requeue of a Task whose failure was final is a retry of it.
    [2.17](#217-joboutputdefinition-extension-control_flow) items 4 and 5 say.
 7. With the `TASK_CHUNKING` extension, a chunk that fails fails each of its Tasks that had not already succeeded, and
    each has `TaskFailed` `true` once its failure is final ([3.7.1](#371-reporting-output-values)); a chunk canceled by a
-   user or with its Step or Job has its Tasks canceled, not caught (for a canceled retry of caught Tasks, see item 2,
-   and for a retried chunk that mixes caught and succeeded Tasks, [How Jobs Are
-   Run](How-Jobs-Are-Run#step-states-and-step-input-binding)).
+   user, or with its Step or Job, including because the Job has failed, has its Tasks canceled, not caught (for a
+   canceled retry of caught Tasks, see item 2, and for a retried chunk that mixes caught and succeeded Tasks, [How Jobs
+   Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding)).
 8. With a future task-task dependencies extension (`TASK_DEPENDENCIES`), a subspace dependency on a Task whose failure
    was caught is satisfied, as the whole-Step dependency is, so a dependent Task runs once each Task it selects has
    succeeded or failed finally. It reads nothing of the depended-upon Step through that dependency; a dependent that
