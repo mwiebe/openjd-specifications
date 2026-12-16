@@ -5,16 +5,16 @@ Conformance tests for the draft `CONTROL_FLOW` extension defined in
 [RFC 0012 — Step Output Variables](../../../rfcs/0012-step-output-variables.md), and
 [RFC 0013 — Step Loops](../../../rfcs/0013-step-loops.md).
 
-> **Status.** There are 599 tests: 4 in `env_templates`, 300 in `job_templates`, and 295 in
+> **Status.** There are 600 tests: 4 in `env_templates`, 300 in `job_templates`, and 296 in
 > `jobs`. Every Job Template that lists `CONTROL_FLOW` lists `ENV_PARAMS`, except
 > `1.1--control-flow-without-env-params`, because a Job Template that lists `CONTROL_FLOW`
 > must also list `ENV_PARAMS` and `EXPR` (RFC 0011 Design Choice 13). The `CONTROL_FLOW`
 > prototype of openjd-rs, built on its `ENV_PARAMS` prototype, passes every test here except
-> the 29 tests of a Step's `onFailure` and `Steps.<S>.TaskFailed` (see *Continuing after Task
+> the 30 tests of a Step's `onFailure` and `Steps.<S>.TaskFailed` (see *Continuing after Task
 > failures* below), which it doesn't implement yet: it rejects `onFailure` as an unknown
-> field, so the 20 tests that need it accepted fail, and the 9 that expect a rejected
-> template, or a failed run with no exit code or marker, pass without testing the rule. No released implementation supports
-> `CONTROL_FLOW` yet. The `ENV_PARAMS` prototype of openjd-rs checked the
+> field, so the 21 tests that need it accepted fail, and the 9 that expect a rejected
+> template, or a failed run with no exit code or marker, pass without testing the rule. No
+> released implementation supports `CONTROL_FLOW` yet. The `ENV_PARAMS` prototype of openjd-rs checked the
 > `ENV_PARAMS` parts of the new Environment tests whose only other `CONTROL_FLOW` feature is
 > a Step's `enableIf` that reads Job Parameters: with `CONTROL_FLOW` and that `enableIf`
 > removed, it reports every check that the test defers for a Step not known to be enabled,
@@ -287,12 +287,13 @@ and its section.
   failures, Template Schemas §3.9): `onFailure` is `FAIL` or `CONTINUE`, needs
   `CONTROL_FLOW`, and is not allowed on a loop but is on a body Step; `Steps.<S>.TaskFailed`
   only for a Step whose `onFailure` is `CONTINUE` (not `FAIL` or none, nor a loop), only from a
-  direct dependency, `bool` for a Step without a `parameterSpace` and `list[bool]` for one with
-  (so not an `enableIf` there), and accepted as `bool?` for a conditional Step, read in an `enableIf`, a range, a
+  direct dependency, `bool` for a Step without a `parameterSpace` and `list[bool]` for one with,
+  which is a type error as an `enableIf`, and accepted as `bool?` for a conditional Step, read in an `enableIf`, a range, a
   `let`, and job outputs. At run time, with no retries in `openjd run`, so that a Task's first
   failure is final: one failing Task of a fan-out, or every Task, is caught, the Step's other
   Tasks run, and its dependent runs; a Task that exits non-zero, reaches its `timeout`, prints a
-  directive with an undeclared name, or leaves a `ONCE` output unreported is caught; a Step
+  directive with an undeclared name, leaves a `ONCE` output unreported, or fails on a format
+  string resolved when it starts is caught; a Step
   with zero Tasks has a `TaskFailed` of `[]`; `onFailure: FAIL` written out still blocks the
   dependent; a dependent fans out over the failed Tasks or reads a single Task's `bool`; the
   outputs are `null` if a Task failed, even one that reported a value before failing, and full lists, with
@@ -444,7 +445,9 @@ and its section.
   as an implementation that read it as an omitted field, which rejects a loop with neither
   `while` nor `until`, and beside the other of the two it also breaks the rule that a loop
   has exactly one of them. The `null` value tests are for `enableIf`, which may be omitted.
-- For `onFailure: CONTINUE`: a canceled Task, which is not caught; retries of a caught failure,
+- For `onFailure: CONTINUE`: a canceled Task, which is not caught; a Task on a lost host, or
+  one that a scheduler stops on its own account, which is caught; an Environment that a
+  Session can't enter; retries of a caught failure,
   before and after it is consumed; when a failure counts as final under a scheduler's retries;
   a scheduler's display of a succeeded Step or Job with failed Tasks; the null-discard warning
   for a `CONTINUE` Step's outputs; and a subspace dependency on a caught Task with

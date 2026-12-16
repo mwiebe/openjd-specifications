@@ -1,6 +1,7 @@
 # RFC 0012 §Chunked Steps item 3 and RFC 0011 §Continuing after Task failures: a chunk that
 # fails fails each of its Tasks, so with onFailure: CONTINUE both Tasks of the failed chunk
-# have TaskFailed true, even though each reported its value before the chunk failed.
+# have TaskFailed true, even though each reported its value before the chunk failed. This
+# assumes chunks of defaultTaskCount (2) Tasks, [1, 2] and [3, 4], as openjd run forms them.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:

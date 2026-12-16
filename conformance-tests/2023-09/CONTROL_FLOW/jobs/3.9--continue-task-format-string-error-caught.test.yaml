@@ -1,0 +1,42 @@
+# RFC 0011 §Continuing after Task failures item 2: an error in a format string resolved when
+# the Task starts fails the Task, and under onFailure: CONTINUE that failure is caught. Task
+# 1's script calls fail(...).
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: P
+    onFailure: CONTINUE
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: I
+        type: INT
+        range: 0-1
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print({{repr_py(fail('bad Task') if Task.Param.I == 1 else 'ok')}})
+  - name: C
+    dependencies:
+    - dependsOn: P
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('C_' + 'RAN')
+            import json; print('TF:' + json.dumps(json.loads({{repr_py(repr_json(Steps.P.TaskFailed))}})))
+expected:
+  output:
+  - C_RAN
+  - 'TF:[false, true]'

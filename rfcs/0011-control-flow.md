@@ -61,17 +61,16 @@ values), and lets the Steps that depend on it use those values in EXPR expressio
 fan-out**), decide whether it runs at all (**conditional execution** with `enableIf`), and reduce the values of every
 Task of a multi-Task Step (**fan-in**) with the existing EXPR function library. A Step can also declare that a final
 failure of one of its Tasks is acceptable (`onFailure: CONTINUE`), so that the Steps that depend on it still run and can
-read which of its Tasks failed. The Job's Steps and their dependencies
-stay fixed and are validated before submission; only what a Step's materialization expressions compute (whether it runs,
-its Tasks and their parameter values, its host requirements, and its other TEMPLATE-scope fields) is late-bound, at a
-new per-Step evaluation stage called **step input binding**. A **loop** repeats a group of Steps until a condition
-holds, within a declared bound, carrying typed state from one iteration to the next, with evaluation stages of its own
-at the start and end of each iteration. Output variables are also how a Task reports **metrics**, such as an error score
-or a frame rate, for a scheduler to show beside the Task's parameters: a metric is an output variable that no Step
-reads. A Job can also declare **job outputs**, typed values computed from its parameters and its Steps' outputs, which
-complement job parameters by reporting results back to the submitter as soon as each one is known. `PATH` values that
-flow out of a Task are stored in the submission path context, so a path a Task reports on a Linux worker reaches a
-Windows submitter in a form it can use.
+read which of its Tasks failed. The Job's Steps and their dependencies stay fixed and are validated before submission;
+only what a Step's materialization expressions compute (whether it runs, its Tasks and their parameter values, its host
+requirements, and its other TEMPLATE-scope fields) is late-bound, at a new per-Step evaluation stage called **step input
+binding**. A **loop** repeats a group of Steps until a condition holds, within a declared bound, carrying typed state
+from one iteration to the next, with evaluation stages of its own at the start and end of each iteration. Output
+variables are also how a Task reports **metrics**, such as an error score or a frame rate, for a scheduler to show
+beside the Task's parameters: a metric is an output variable that no Step reads. A Job can also declare **job outputs**,
+typed values computed from its parameters and its Steps' outputs, which complement job parameters by reporting results
+back to the submitter as soon as each one is known. `PATH` values that flow out of a Task are stored in the submission
+path context, so a path a Task reports on a Linux worker reaches a Windows submitter in a form it can use.
 
 Like EXPR, the extension is specified in more than one RFC. All of them define parts of the one extension name
 `CONTROL_FLOW`, so a template that lists it gets everything below:
@@ -107,10 +106,10 @@ The `CONTROL_FLOW` extension adds the following, each specified in the section l
   entities. A disabled Step is `SKIPPED`: [`enableIf`](#conditional-execution-enableif). The *enableIf* of an
   Environment is RFC 0010's, and with `CONTROL_FLOW` a Step Environment's can read `Steps.*`:
   [`<Environment>`](#environment).
-* **Continuing after Task failures.** An `onFailure` field on Steps. With `CONTINUE`, a Task's final failure, after
-  the scheduler's retries, does not fail the Step: the Step runs its other Tasks and succeeds, its outputs are `null`
-  if any Task failed, and `Steps.<StepName>.TaskFailed` says which Tasks failed:
-  [Continuing after Task failures](#continuing-after-task-failures-onfailure).
+* **Continuing after Task failures.** An `onFailure` field on Steps. With `CONTINUE`, a Task's final failure, after the
+  scheduler's retries, does not fail the Step: the Step runs its other Tasks and succeeds, its outputs are `null` if any
+  Task failed, and `Steps.<StepName>.TaskFailed` says which Tasks failed: [Continuing after Task
+  failures](#continuing-after-task-failures-onfailure).
 * **Fan-in.** A multi-Task producer's outputs are ordered lists in parameter-space iteration order, reduced with
   RFC 0006 functions: [Reductions](#reductions).
 * **Job outputs.** A `jobOutputDefinitions` list on the Job Template, each an expression over job parameters and
@@ -219,11 +218,10 @@ each of its Tasks has succeeded or failed finally, and then ends `SUCCEEDED`, po
 [Continuing after Task failures](#continuing-after-task-failures-onfailure)).
 
 `SKIPPED` and a zero-Task `SUCCEEDED` both satisfy `dependsOn`, and so does a `SUCCEEDED` Step with failed Tasks.
-`FAILED` does not. A Step whose `enableIf` is absent
-or decided at Job creation goes directly to `SKIPPED` (if it is `false`) or to one of the other two paths: to `READY`
-if every group evaluates then, and to `PENDING_INPUTS` otherwise. A group that fails at Job creation fails Job
-creation. A `PENDING_INPUTS` Step stays in that state while it gains facts: none of them makes its Tasks dispatchable
-before it is bound (see [Step input binding](#step-input-binding)).
+`FAILED` does not. A Step whose `enableIf` is absent or decided at Job creation goes directly to `SKIPPED` (if it is
+`false`) or to one of the other two paths: to `READY` if every group evaluates then, and to `PENDING_INPUTS` otherwise.
+A group that fails at Job creation fails Job creation. A `PENDING_INPUTS` Step stays in that state while it gains facts:
+none of them makes its Tasks dispatchable before it is bound (see [Step input binding](#step-input-binding)).
 
 A Step with no Tasks to run, because it is `SKIPPED` or its parameter space is empty, still respects its own
 dependencies: the Steps that depend on it are released only once its own dependencies are satisfied. So skipping a
@@ -910,9 +908,9 @@ locations, and a downstream system has to know the Job's internals to find them.
 type, and for a `PATH`, where it is in the caller's own filesystem.
 
 U19 needs a failure that satisfies `dependsOn`. Without one, a Task that fails after every retry fails its Step, and
-every Step after it is blocked, even where the rest of the work could use the Tasks that succeeded. A Task can catch an
-error in its own code, but not a failure that ends the Task: an Action's `timeout`, a lost host, or an Environment that
-fails to enter.
+every Step that depends on it is blocked, even where the rest of the work could use the Tasks that succeeded. A Task can
+catch an error in its own code, but not a failure that ends the Task: an Action's `timeout`, a lost host, or an
+Environment that fails to enter.
 
 ### Workarounds in use today
 
@@ -981,10 +979,10 @@ This RFC is additive and gated by the `CONTROL_FLOW` extension name declared und
 5. **Fail at the cause.** A value that violates its declared type or constraints fails the Task that produced it, not
    a consumer that reads it later. A consumer whose expressions fail on valid values fails before any of its Tasks
    runs.
-6. **Deterministic results.** The value a consumer sees does not depend on the order in which the producer's Tasks
-   ran or finished. A Job run twice on the same data has the same structure. Under *onFailure* `CONTINUE`, which of a
-   Step's Tasks failed can also depend on failures outside the data and on the scheduler's retries, which `TaskFailed`
-   reports, so the Task count of a Step that fans out over `TaskFailed` can differ too (see [Design Choice
+6. **Deterministic results.** The value a consumer sees does not depend on the order in which the producer's Tasks ran
+   or finished. A Job run twice on the same data has the same structure. Under *onFailure* `CONTINUE`, which Tasks fail
+   can also depend on causes outside the data and on the scheduler's retries. `TaskFailed` reports which did, so a Step
+   that fans out over it can have a different Task count from run to run (see [Design Choice
    14](#14-a-step-may-continue-after-its-tasks-fail)).
 7. **Bounded.** Output values have a size limit with a guaranteed minimum, a computed parameter space can be bounded
    by a scheduler limit, and reductions are evaluated under EXPR's existing memory and operation limits.
@@ -1331,15 +1329,15 @@ which Tasks failed. It is the same idea as Metaflow's `@catch`, GitHub Actions' 
   Tasks, where `all([])` is `true`, and in that `TaskFailed` doesn't tell a non-zero exit from another error, as Argo's
   `.Failed` and `.Errored` do. Argo has both forms and forbids using them together; one is enough.
 * **`null` outputs if any Task failed.** Element `i` of every `Output` and `TaskParam` list belongs to the `i`-th Task
-  ([Reductions](#reductions) item 2), and a list can't hold `null`, so a failed Task's element needs a value or the
-  list can't exist. Lists over the succeeded Tasks only would silently misalign them with `TaskParam`, so that
-  `Steps.Sweep.TaskParam.Window[best_i]` names the wrong Task; filtering `TaskParam` as well would keep them aligned
-  but make `TaskParam` depend on which Tasks fail, so it could no longer be known before the Tasks run. Full lists with
-  a default for each failed Task's element would need each output to declare that default, which [RFC 0012 Future
+  ([Reductions](#reductions) item 2), and a list can't hold `null`, so a failed Task's element needs a value or the list
+  can't exist. Lists over the succeeded Tasks only would silently misalign them with `TaskParam`, so that
+  `Steps.Sweep.TaskParam.Window[best_i]` names the wrong Task; filtering `TaskParam` as well would keep them aligned but
+  make `TaskParam` depend on which Tasks fail, so it could no longer be known before the Tasks run. Full lists with a
+  default for each failed Task's element would need each output to declare that default, which [RFC 0012 Future
   Work](0012-step-output-variables.md#future-work) defers. So the whole `Output` is `null`, as a skipped Step's is
   (Design Choice 5), and its symbols are typed `T?`, with the same validation warnings where EXPR discards a `null`
-  ([Modifications to the Expression Language](#modifications-to-the-expression-language)). The successful Tasks'
-  values are still committed, and a scheduler SHOULD show them to users ([RFC 0012 §Committing
+  ([Modifications to the Expression Language](#modifications-to-the-expression-language)). The successful Tasks' values
+  are still committed, and a scheduler SHOULD show them to users ([RFC 0012 §Committing
   values](0012-step-output-variables.md#committing-values)). A producer-declared default can be added later without
   breaking a template.
 * **A failed Task is told from a skipped Step by `TaskFailed`.** It is `null` for a skipped Step and a value for a Step
@@ -1348,16 +1346,17 @@ which Tasks failed. It is the same idea as Metaflow's `@catch`, GitHub Actions' 
   the statuses a string would leave room for, such as canceled, are not caught. It exists only for a Step with
   `onFailure: CONTINUE`; anywhere else it would always be `false`, so a reference to it is a validation error that
   names the fix.
-* **Every Task failure is caught.** Each of these fails the Task, and each is caught: an Action that exits non-zero
-  or times out; a Session that can't enter an Environment; a Task on a lost host, or one that the scheduler stops on
-  its own account, once the scheduler stops retrying it; an invalid output directive or a missing output value ([RFC
-  0012 §Processing a directive](0012-step-output-variables.md#processing-a-directive)); and an error in a format string
-  resolved when the Task starts. Leaving some of them uncaught, such as an undeclared output name,
-  which fails every attempt alike, would need the scheduler to keep each Task's failure reason, and Metaflow's `@catch`
-  catches everything a step raises. The cost is that such a bug in a `CONTINUE` Step yields `null` outputs and a
-  successful Step rather than a failed one. The failed Tasks' messages still name the cause, and each Task still fails
-  on an invalid directive, so [Technical Requirements](#technical-requirements) 5 and 8 hold for each Task; only the
-  Step goes on.
+* **Every Task failure is caught.** Each of these fails the Task, and each is caught: an Action that exits non-zero or
+  times out; a Session that can't enter an Environment; a Task on a lost host, or one that the scheduler stops on its
+  own account, once the scheduler stops retrying it; an invalid output directive or a missing output value ([RFC 0012
+  §Processing a directive](0012-step-output-variables.md#processing-a-directive)); and an error in a format string
+  resolved when the Task starts. Leaving some of them uncaught, such as an undeclared output name, which fails every
+  attempt alike, would need the scheduler to keep each Task's failure reason, and Metaflow's `@catch` catches everything
+  a step raises. The cost is that such a bug in a `CONTINUE` Step yields `null` outputs and a successful Step rather
+  than a failed one. So does a host-scope expression of a `CONTINUE` Step that fails on another Step's `null` output,
+  which it can guard with `TaskFailed` or `or`. The failed Tasks' messages still name the cause, and each Task still
+  fails on an invalid directive, so [Technical Requirements](#technical-requirements) 5 and 8 hold for each Task; only
+  the Step goes on.
 * **Cancellation and binding failures are not caught.** A Task that a user cancels, or that the scheduler cancels
   because the Step or the Job is canceled, is not caught: canceling is a decision about the Job, not a result of the
   Task. A Task that the scheduler stops on its own account, such as when its host is lost or it reaches a run-time
@@ -1365,9 +1364,9 @@ which Tasks failed. It is the same idea as Metaflow's `@catch`, GitHub Actions' 
   scheduler limit, happens before or instead of the Tasks, so there is no Task for `TaskFailed` to mark, and it still
   fails the Step.
 * **After the scheduler's retries.** The specification leaves retries to the scheduler, so it says only that a failure
-  is caught once it is final: the Task is `FAILED` and the scheduler has no retry of it pending or running. Two
-  schedulers with different retry policies can release a `CONTINUE` Step's dependents at different times, and one may
-  retry a flaky Task to success where another gives up; the template sees which happened, through `TaskFailed`, but
+  is caught once it is final: the Task is `FAILED` and the scheduler has no retry or requeue of it pending or running.
+  Two schedulers with different retry policies can release a `CONTINUE` Step's dependents at different times, and one
+  may retry a flaky Task to success where another gives up; the template sees which happened, through `TaskFailed`, but
   can't choose.
 * **The Job succeeds.** A Job whose only failures were caught succeeds, as a Metaflow run with a caught step does and a
   GitHub Actions workflow with a `continue-on-error` step does. The failures were declared acceptable, and a scheduler
@@ -1447,7 +1446,7 @@ Template whose `extensions` list includes `CONTROL_FLOW`.
 | **Job output** | A typed value declared in the Job Template's `jobOutputDefinitions`, computed from job parameters and `Steps.*`, and reported to the Job's callers. |
 | **`PENDING_INPUTS`** | The state of a Step that is not yet bound and is neither `SKIPPED` nor `FAILED`: its *enableIf* is undecided, or at least one of its materialization groups has not been evaluated yet, usually because an input is not concrete. Its Tasks, and separately its host requirements, may already be known. |
 | **`SKIPPED`** | The terminal state of a Step whose `enableIf` evaluated to `false`. |
-| **`SUCCEEDED` with failed Tasks** | The terminal state of a Step whose *onFailure* is `CONTINUE` and one or more of whose Tasks failed finally. It is `SUCCEEDED` for every rule of these RFCs; a scheduler shows the failed Tasks. |
+| **`SUCCEEDED` with failed Tasks** | A `SUCCEEDED` Step whose *onFailure* is `CONTINUE` and one or more of whose Tasks failed finally. A retry that succeeds can later make it an ordinary `SUCCEEDED` Step. It is `SUCCEEDED` for every rule of these RFCs; a scheduler shows the failed Tasks. |
 
 The terms *output directive*, *collect mode*, and *submission path context* are defined in
 [RFC 0012 §Terminology](0012-step-output-variables.md#terminology), and the terms for loops in
@@ -1531,11 +1530,11 @@ New properties:
        loop](0013-step-loops.md#steps-in-and-around-a-loop) allow.
     2. It may not reference names bound by the Step's own `let`, `Task.*`, or `Session.*`.
 * *onFailure* — What a final failure of one of the Step's Tasks does: a failure once the Task is `FAILED` and the
-  scheduler has no retry of it pending or running. `FAIL`, the default, fails the Step, as a failed Task does without
-  this field. `CONTINUE` catches the failure: the Step runs all of its Tasks until each has succeeded or failed finally,
-  and then ends `SUCCEEDED`, so it satisfies `dependsOn`; its `Output` and `RawOutput` symbols are `null` if any Task
-  failed; and `Steps.<StepName>.TaskFailed` says which Tasks failed. A canceled Task and a materialization group that
-  fails are not caught. See [Continuing after Task failures](#continuing-after-task-failures-onfailure). A
+  scheduler has no retry or requeue of it pending or running. `FAIL`, the default, fails the Step, as a failed Task does
+  without this field. `CONTINUE` catches the failure: the Step runs all of its Tasks until each has succeeded or failed
+  finally, and then ends `SUCCEEDED`, so it satisfies `dependsOn`; its `Output` and `RawOutput` symbols are `null` if
+  any Task failed; and `Steps.<StepName>.TaskFailed` says which Tasks failed. A canceled Task and a materialization
+  group that fails are not caught. See [Continuing after Task failures](#continuing-after-task-failures-onfailure). A
   `<StepLoop>` has no *onFailure*; a body Step of a loop may have one (see [RFC 0013
   §Failure](0013-step-loops.md#failure)).
 
@@ -1985,8 +1984,8 @@ reference to it is a validation error. The `RawOutput` and `TaskRawParam` forms 
 Tasks of a Step are defined before they are grouped into chunks.
 
 Element `i` of an `Output` list, element `i` of every `TaskParam` list, and element `i` of the `TaskFailed` list of the
-same Step belong to the same Task:
-the `i`-th Task in the Step's parameter-space iteration order (see [Reductions](#reductions)).
+same Step belong to the same Task: the `i`-th Task in the Step's parameter-space iteration order (see
+[Reductions](#reductions)).
 
 A loop's outputs have types of their own, given by their *collect* mode and by whether the loop has *while* or
 *enableIf*: for example `T?` for a `LAST` output of a loop with *while*, which is `null` after zero iterations. See
@@ -2066,17 +2065,17 @@ CONTROL_FLOW adds no types, functions, or operators to EXPR, and no new kind of 
   which expressions are evaluated after Job creation (see [Validation](#validation) item 10 and [When groups are
   evaluated](#when-groups-are-evaluated)).
 * A validation warning. EXPR discards a `null` silently in three places (§1.3.2 of the Expression Language): an
-  interpolation with text around it becomes the empty string, so `"--size {{Steps.P.Output.X}}"` becomes
-  `"--size "`; a list item (such as an entry of `args`) is dropped; and an optional field is omitted. An
-  implementation of template validation MUST emit a warning (not an error) for every interpolated expression in one
-  of those three positions whose static type includes `nulltype` and that references, directly or through a `let`
-  binding, a `Steps.*` symbol of a conditional Step, an `Output` or `RawOutput` symbol of a Step whose *onFailure* is
-  `CONTINUE`, or a `LAST` output of a loop with *while*, whose type is `T?`
-  (see [RFC 0013 §`Steps.*` in and around a loop](0013-step-loops.md#steps-in-and-around-a-loop)). The warning names
-  the expression and suggests a conditional expression or an `or` default. An expression whose type has no
-  `nulltype`, such as `'frames only' if x == null else string(x)`, draws no warning. Nor does an expression field such
-  as *enableIf*, or a loop's *while* or *until*: it interpolates nothing, and its target type, `bool`, does not admit
-  `nulltype`, so a `null` result is an error (RFC 0010's Template Schemas §7.6 rule 2).
+  interpolation with text around it becomes the empty string, so `"--size {{Steps.P.Output.X}}"` becomes `"--size "`; a
+  list item (such as an entry of `args`) is dropped; and an optional field is omitted. An implementation of template
+  validation MUST emit a warning (not an error) for every interpolated expression in one of those three positions whose
+  static type includes `nulltype` and that references, directly or through a `let` binding, a `Steps.*` symbol of a
+  conditional Step, an `Output` or `RawOutput` symbol of a Step whose *onFailure* is `CONTINUE`, or a `LAST` output of a
+  loop with *while*, whose type is `T?` (see [RFC 0013 §`Steps.*` in and around a
+  loop](0013-step-loops.md#steps-in-and-around-a-loop)). The warning names the expression and suggests a conditional
+  expression or an `or` default. An expression whose type has no `nulltype`, such as `'frames only' if x == null else
+  string(x)`, draws no warning. Nor does an expression field such as *enableIf*, or a loop's *while* or *until*: it
+  interpolates nothing, and its target type, `bool`, does not admit `nulltype`, so a `null` result is an error (RFC
+  0010's Template Schemas §7.6 rule 2).
 
 Symbol collection (RFC 0005) is how an implementation finds a Step's `Steps.*` references, both to check them and to
 decide whether the Step needs step input binding and what the inputs of each of its materialization groups are.
@@ -2286,11 +2285,13 @@ run.
   exception is a Step whose *onFailure* is `CONTINUE`: a final failure of its Tasks doesn't fail it, so it ends
   `SUCCEEDED` and satisfies `dependsOn` (see [Continuing after Task
   failures](#continuing-after-task-failures-onfailure)). Its `Output` symbols are then `null`, as a skipped Step's are,
-  and its `TaskFailed` tells the two apart: `null` for a skipped Step, a value for one that ran. Such a Step still
-  fails when a materialization group fails, and a canceled Task still keeps it from succeeding, so in both cases its
+  and its `TaskFailed` tells the two apart: `null` for a skipped Step, a value for one that ran. Such a Step still fails
+  when a materialization group fails, and a canceled Task still keeps it from succeeding, so in both cases its
   dependents stay blocked.
 
 ### Continuing after Task failures: `onFailure`
+
+> A new section of the template schema, [`3.9. Continuing after Task failures`](https://github.com/OpenJobDescription/openjd-specifications/wiki/2023-09-Template-Schemas#39-continuing-after-task-failures-extension-control_flow)
 
 A Step's *onFailure* says whether a Task's final failure fails the Step (`FAIL`, the default) or is caught
 (`CONTINUE`). [Design Choice 14](#14-a-step-may-continue-after-its-tasks-fail) gives the reasons for each rule below.
@@ -2324,16 +2325,15 @@ A Step's *onFailure* says whether a Task's final failure fails the Step (`FAIL`,
 
    A failure that is not a Task's, such as an Environment's `onExit` that fails after its Session's Tasks have
    succeeded, is outside *onFailure*: it has whatever effect it has without it.
-3. **The Step.** Under `CONTINUE`, the Step stays `RUNNING` until each of its Tasks has succeeded or failed finally,
-   including while a retry is pending or running, and
-   completes when every Task has succeeded or failed finally. If every Task succeeded, it ends as under `FAIL`. If any
-   failed finally, the Step ends `SUCCEEDED` with failed Tasks: it is `SUCCEEDED` for every rule of these RFCs,
-   including `dependsOn`, so ordering stays transitive, and its failed Tasks stay `FAILED`. A scheduler SHOULD show
-   such a Step as succeeded with failed Tasks, and show which Tasks failed. A Step with zero Tasks succeeds with `[]`
-   outputs and a `TaskFailed` of `[]` (Design Choice 6). Once the Step is `SUCCEEDED`, a retry or requeue of one of its
-   failed Tasks leaves it `SUCCEEDED`, with its `TaskFailed` and outputs unchanged, while the retry is pending or
-   running and after it fails; only a retry that succeeds can change them, under [RFC 0012 §Retries and
-   re-runs](0012-step-output-variables.md#retries-and-re-runs).
+3. **The Step.** Under `CONTINUE`, the Step stays `RUNNING`, including while a retry of one of its Tasks is pending or
+   running, until each of its Tasks has succeeded or failed finally, and then completes. If every Task succeeded, it
+   ends as under `FAIL`. If any failed finally, the Step ends `SUCCEEDED` with failed Tasks: it is `SUCCEEDED` for every
+   rule of these RFCs, including `dependsOn`, so ordering stays transitive, and its failed Tasks stay `FAILED`. A
+   scheduler SHOULD show such a Step as succeeded with failed Tasks, and show which Tasks failed. A Step with zero Tasks
+   succeeds with `[]` outputs and a `TaskFailed` of `[]` (Design Choice 6). Once the Step is `SUCCEEDED`, a retry or
+   requeue of one of its failed Tasks leaves it `SUCCEEDED`, with its `TaskFailed` and outputs unchanged, while the
+   retry is pending or running and after it fails; only a retry that succeeds can change them, under [RFC 0012 §Retries
+   and re-runs](0012-step-output-variables.md#retries-and-re-runs).
 4. **Outputs.** If any Task failed finally, the Step's `Output` and `RawOutput` symbols are `null`, as a skipped Step's
    are. Its succeeded Tasks' values are committed, and a scheduler SHOULD show them to users ([RFC 0012 §Committing
    values](0012-step-output-variables.md#committing-values)), but they are not visible to consumers or job outputs. If
@@ -2341,12 +2341,12 @@ A Step's *onFailure* says whether a Task's final failure fails the Step (`FAIL`,
    `Steps.*` scope](#the-steps-scope)). `TaskParam` and `TaskRawParam` are unchanged.
 5. **`TaskFailed`.** `Steps.<StepName>.TaskFailed` is committed when the Step completes. It is `true` for a Task whose
    failure was final then, and `false` for one that had succeeded: a `bool` for a Step without a *parameterSpace*, and
-   otherwise a `list[bool]` in parameter-space iteration order, aligned with `TaskParam` ([Reductions](#reductions)
-   item 2). It changes later only when a retry succeeds under [RFC 0012 §Retries and
+   otherwise a `list[bool]` in parameter-space iteration order, aligned with `TaskParam` ([Reductions](#reductions) item
+   2). It changes later only when a retry succeeds under [RFC 0012 §Retries and
    re-runs](0012-step-output-variables.md#retries-and-re-runs). It is concrete when `Output` is: when the Step is
    `SUCCEEDED`, or `SKIPPED`, where it is `null`. It is available only for a Step whose *onFailure* is `CONTINUE`. A
-   consumer that must not run after a failure says so, as in `enableIf: "not any(Steps.Train.TaskFailed)"`, and one
-   that handles the failed Tasks fans out over them, as in the example [Fan-out that tolerates failed
+   consumer that must not run after a failure says so, as in `enableIf: "not any(Steps.Train.TaskFailed)"`, and one that
+   handles the failed Tasks fans out over them, as in the example [Fan-out that tolerates failed
    Tasks](#fan-out-that-tolerates-failed-tasks).
 6. **The Job.** A Job whose only failures were caught succeeds (see [Job success](#job-success)).
 
@@ -2397,8 +2397,8 @@ let:
 3. **Completeness.** The list is concrete only when every Task of the producer has succeeded, so there are no partial
    values. A producer with zero Tasks has empty lists. For a producer whose *onFailure* is `CONTINUE`, the symbol is
    concrete once every Task has succeeded or failed finally and the Step has succeeded, and it is `null` if any of them
-   failed finally (see [Continuing after Task
-   failures](#continuing-after-task-failures-onfailure) item 4), so it never holds only some Tasks' values either.
+   failed finally (see [Continuing after Task failures](#continuing-after-task-failures-onfailure) item 4), so it never
+   holds only some Tasks' values either.
 4. **Nesting.** A per-Task `LIST[T]` output becomes `list[list[T]]`. A per-Task `LIST[LIST[INT]]` output is not
    allowed on a multi-Task producer (see [RFC 0012 §`<OutputVariableDefinition>`](0012-step-output-variables.md#outputvariabledefinition)).
 5. **Cost.** An implementation may assemble a list when it is first used rather than when the producer finishes.
@@ -2540,11 +2540,11 @@ A re-run of a Task does not move a `SUCCEEDED` Step out of `SUCCEEDED` (see
 [RFC 0012 §Retries and re-runs](0012-step-output-variables.md#retries-and-re-runs)).
 
 A Step whose *onFailure* is `CONTINUE` is not made `FAILED` by its Tasks' final failures, though a canceled Task has the
-effect it has without *onFailure*. It stays `RUNNING` until each of its Tasks has succeeded or failed finally,
-including while a retry is pending or running, and ends
-`SUCCEEDED` once each has succeeded or failed finally, with any failed Tasks shown as `FAILED` (see [Continuing after
-Task failures](#continuing-after-task-failures-onfailure)). The wiki adds this to How Jobs Are Run §Step States and Step
-Input Binding, with the rules for which failures are caught, and points to Template Schemas §3.9 for the rest.
+effect it has without *onFailure*. It stays `RUNNING`, including while a retry of one of its Tasks is pending or
+running, until each of its Tasks has succeeded or failed finally, and then ends `SUCCEEDED`, with any failed Tasks shown
+as `FAILED` (see [Continuing after Task failures](#continuing-after-task-failures-onfailure)). The wiki adds this to How
+Jobs Are Run §Step States and Step Input Binding, with the rules for which failures are caught, and points to Template
+Schemas §3.9 for the rest.
 
 #### Job success
 
@@ -2554,9 +2554,10 @@ Without `CONTROL_FLOW`, a Job succeeds, as today, when all of its Steps have suc
 every one of its Steps, loops included, is `SUCCEEDED` or `SKIPPED`, every job output whose inputs are concrete has been
 evaluated, and no evaluation of a job output has failed ([Job outputs](#job-outputs) items 1, 3, 4, and 5). A Step whose
 *onFailure* is `CONTINUE` and one or more of whose Tasks failed finally is `SUCCEEDED`, so a Job whose only failures
-were caught succeeds. A scheduler SHOULD show that such a Job has failed Tasks. A retry of a caught Task doesn't keep
-the Job from succeeding, and a Job that has succeeded can still fail later, when a re-run or a retry of a caught Task
-succeeds and a job output that is evaluated again fails ([Job outputs](#job-outputs) item 5).
+were caught succeeds. A scheduler SHOULD show that such a Job has failed Tasks. A retry of a caught Task of a Step that
+has already succeeded doesn't keep the Job from succeeding, and a Job that has succeeded can still fail later, when a
+re-run or a retry of a caught Task succeeds and a job output that is evaluated again fails ([Job outputs](#job-outputs)
+item 5).
 
 #### Environment parameters
 
@@ -2794,9 +2795,9 @@ other than the current one without overloading `Step`.
   output that reads a Step it doesn't run is reported as not evaluated. `openjd summary` reports, for a Step that would
   need binding, whether its Tasks and its host requirements are known at Job creation, with the Task count when they
   are, and the outputs each waits for when they are not. `openjd run` makes each Step's Environment selection when
-  [`<Environment>`](#environment) item 3 says. It has no retries, so a Task's first failure is final: under
-  `onFailure: CONTINUE` it records the failed Task, runs the Step's other Tasks in new Sessions, ends the Step succeeded
-  with failed Tasks, and, if the Job succeeds ([Job success](#job-success)), exits with status 0.
+  [`<Environment>`](#environment) item 3 says. It has no retries, so a Task's first failure is final: under `onFailure:
+  CONTINUE` it records the failed Task, runs the Step's remaining Tasks in other Sessions, ends the Step succeeded with
+  failed Tasks, and, if the Job succeeds ([Job success](#job-success)), exits with status 0.
 - **Schedulers**: The largest work: evaluating job outputs as their inputs complete and returning them to callers, the
   `PENDING_INPUTS` and `SKIPPED` states, advancing binding group by group as `Steps.*` symbols become concrete, and
   displaying pending Steps with what is known of them. RFC 0012 adds storing and displaying output values and the re-run

@@ -2553,15 +2553,15 @@ the action exits, a `ONCE` or `LAST` output has no value or an `APPEND` output h
 In a Job that lists `CONTROL_FLOW`, a directive printed by any action of the Job Template other than the `onRun` of a
 Task of a Step that declares *outputVariables* cancels and fails that action. Under `WRAP_ACTIONS`, a line from a wrap
 hook counts as output of the action it runs in place of, so `onWrapTaskRun` reports the Task's outputs whichever
-template defines it. For an action of an Environment Template, a directive is ordinary output. A program that runs code
-it doesn't control, such as a wrapper script that runs a user's script, in a Job that lists `CONTROL_FLOW` is advised to
-keep that code's lines that begin with `openjd_output_var:` from being read as directives, for example by filtering them
-or adding a prefix. In a Step
-that declares *outputVariables* such a line sets a declared output, or fails the Task if it is invalid, such as one that
-names an undeclared output or repeats a `collect: ONCE` one, and in any other action of the Job Template it fails the
-action. If the attempt fails for any reason, it has no outputs, including when the Step's *onFailure* catches the
-failure. Like the other messages, a directive line appears in the action's log by default. A runtime option to hide
-recognized messages may hide a valid directive, but an invalid one always stays in the log with the error.
+template defines it. For an action of an Environment Template, a directive is ordinary output. In a Job that lists
+`CONTROL_FLOW`, a program that runs code it doesn't control, such as a wrapper script that runs a user's script, is
+advised to keep that code's lines that begin with `openjd_output_var:` from being read as directives, for example by
+filtering them or adding a prefix. In a Step that declares *outputVariables* such a line sets a declared output, or
+fails the Task if it is invalid, such as one that names an undeclared output or repeats a `collect: ONCE` one, and in
+any other action of the Job Template it fails the action. If the attempt fails for any reason, it has no outputs,
+including when the Step's *onFailure* catches the failure. Like the other messages, a directive line appears in the
+action's log by default. A runtime option to hide recognized messages may hide a valid directive, but an invalid one
+always stays in the log with the error.
 
 A `PATH` value, or each element of a `LIST[PATH]` value, is stored in the **submission path context**, the form in which
 `PATH` Job Parameter values are given, by applying the Session's path mapping rules in reverse. A value that is not a
@@ -2626,11 +2626,10 @@ Where:
     * Maximum number of elements: 32.
     * No two elements in this list may have the same value for the `name` property.
 
-A `<StepLoop>` has no other properties, so in particular it has no *onFailure*, though the Steps of its body may. It
-has no Tasks of its own. Its *dependencies* may not have an *environment*
-entry, since a loop has no Sessions; the Steps of its body may. The rules of this section on *dependencies* concern the
-entries that name a Step. Elsewhere in this specification, where a Step is named as a dependency, has a state, or is
-skipped, a loop is a Step.
+A `<StepLoop>` has no other properties, so in particular it has no *onFailure*, though the Steps of its body may. It has
+no Tasks of its own. Its *dependencies* may not have an *environment* entry, since a loop has no Sessions; the Steps of
+its body may. The rules of this section on *dependencies* concern the entries that name a Step. Elsewhere in this
+specification, where a Step is named as a dependency, has a state, or is skipped, a loop is a Step.
 
 #### 3.8.1. `<LoopDefinition>`
 
@@ -2917,7 +2916,8 @@ requeue of a Task whose failure was final is a retry of it.
    each has `TaskFailed` `true` once its failure is final ([3.7.1](#371-reporting-output-values)).
 8. With a future task-task dependencies extension (`TASK_DEPENDENCIES`), a subspace dependency on a Task whose failure
    was caught is satisfied, as the whole-Step dependency is, so a dependent Task runs once each Task it selects has
-   succeeded or failed finally. It reads nothing of the depended-upon Step through that dependency.
+   succeeded or failed finally. It reads nothing of the depended-upon Step through that dependency; a dependent that
+   must not run after a failure depends on the whole Step instead and reads its `TaskFailed`.
 9. A `<StepLoop>` has no *onFailure*. A Step of a loop's body may have one; see [3.8.5](#385-running-a-loop).
 
 ## 4. `<Environment>`
@@ -4015,16 +4015,15 @@ says, which can be before an *enableIf* it depends on is known, in place of the 
 check need not be made.
 
 With the `CONTROL_FLOW` extension, template validation must also emit a warning (not an error) where the Expression
-Language discards a `null` silently: an interpolation with text around it (which becomes the empty string, so
-`"--size {{Steps.P.Output.X}}"` becomes `"--size "`), a list item such as an entry of `args` (which is dropped), and
-an optional field (which is omitted). The warning applies to every interpolated expression in one of those positions
-whose static type includes `nulltype` and that references, directly or through a `let` binding, a `Steps.*` value of
-a Step that has an *enableIf*, an `Output` or `RawOutput` value of a Step whose *onFailure* is `CONTINUE`, or a
-`collect: LAST` output of a loop with *while*. It names the expression and suggests
-a conditional expression or an `or` default. An expression whose type has no `nulltype`, such as
-`'frames only' if x == null else string(x)`, draws no warning, and neither does an expression field such as
-*enableIf* or a loop's *while* or *until*, which interpolates nothing and whose target type, `bool`, makes a `null`
-result an error (see [7.6](#76-expression-fields)).
+Language discards a `null` silently: an interpolation with text around it (which becomes the empty string, so `"--size
+{{Steps.P.Output.X}}"` becomes `"--size "`), a list item such as an entry of `args` (which is dropped), and an optional
+field (which is omitted). The warning applies to every interpolated expression in one of those positions whose static
+type includes `nulltype` and that references, directly or through a `let` binding, a `Steps.*` value of a Step that has
+an *enableIf*, an `Output` or `RawOutput` value of a Step whose *onFailure* is `CONTINUE`, or a `collect: LAST` output
+of a loop with *while*. It names the expression and suggests a conditional expression or an `or` default. An expression
+whose type has no `nulltype`, such as `'frames only' if x == null else string(x)`, draws no warning, and neither does an
+expression field such as *enableIf* or a loop's *while* or *until*, which interpolates nothing and whose target type,
+`bool`, makes a `null` result an error (see [7.6](#76-expression-fields)).
 
 The `@fmtstring` and `@fmtstring[host]` annotations in this specification indicate which stage
 a format string is resolved in. An expression field, marked `@expr <type>` (see [§7.6](#76-expression-fields)),
