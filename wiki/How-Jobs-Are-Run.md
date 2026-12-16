@@ -300,10 +300,10 @@ A Step may instead declare that its Tasks' failures are acceptable, with `onFail
 scheduler retries, and how often, is its choice. Under `CONTINUE`, a final failure of a Task is **caught**, whatever
 made the Task fail, and doesn't fail the Step: the failed Task's **Session** ends as for any failed Task, the Step's
 other Tasks run in other **Sessions**, and once each of its Tasks has succeeded or failed finally the Step succeeds, so
-it satisfies the dependencies of the Steps that depend on it, and the scheduler shows it as succeeded with failed Tasks.
-Its output variables are `null` to the Steps that read them if any Task failed finally, as a skipped Step's are, and
-`Steps.<StepName>.TaskFailed` tells those Steps which Tasks failed. A Task that a user cancels, or that is canceled with
-its Step or Job, and an evaluation or check of step input binding that fails, are not caught. [Template Schemas
+it satisfies the dependencies of the Steps that depend on it, and the scheduler should show it as succeeded with failed
+Tasks. Its output variables are `null` to the Steps that read them if any Task failed finally, as a skipped Step's are,
+and `Steps.<StepName>.TaskFailed` tells those Steps which Tasks failed. A Task that a user cancels, or that is canceled
+with its Step or Job, and an evaluation or check of step input binding that fails, are not caught. [Template Schemas
 §3.9](2023-09-Template-Schemas#39-continuing-after-task-failures-extension-control_flow) gives the rules.
 
 A Job succeeds when every one of its Steps has succeeded or been skipped and every Job output whose inputs are available
@@ -346,14 +346,14 @@ references its Step's `TaskFailed`, or any of its Step's `Output` or `RawOutput`
 inputs include one of those values, or has started a Task (for loops, see [Template Schemas
 §3.8.5](2023-09-Template-Schemas#385-running-a-loop)). Job outputs do not count, and a Step that only depends on its
 Step, reading none of those values, consumes nothing. If the failure has not been consumed, a retry that succeeds
-commits its values: the Task succeeds, its element of `TaskFailed` becomes `false`, and its Step's output variables take
-their Tasks' values if no other Task is still failed. If it has been consumed, a retry that succeeds is reported as
-failed, with a message that names a Step that consumed it, and the Task stays failed. A retry that fails, including one
-that is canceled, changes nothing. In a chunked Step, a retried chunk may hold both Tasks whose failure was caught and
-Tasks that had succeeded: if any of its succeeded Tasks falls under rule 3 above, or any of its caught Tasks' failure
-has been consumed, nothing from the chunk is committed, and every Task of it keeps its earlier state and values. A Step
-that has already succeeded stays succeeded while the retry is pending or running and after it fails; one that has not
-ended stays running until the retry ends.
+commits its values: the Task succeeds, its `TaskFailed` value, or its element of the list, becomes `false`, and its
+Step's output variables take their Tasks' values if no other Task is still failed. If it has been consumed, a retry that
+succeeds is reported as failed, with a message that names a Step that consumed it, and the Task stays failed. A retry
+that fails, including one that is canceled, changes nothing. In a chunked Step, a retried chunk may hold both Tasks
+whose failure was caught and Tasks that had succeeded: if any of its succeeded Tasks falls under rule 3 above, or any of
+its caught Tasks' failure has been consumed, nothing from the chunk is committed, and every Task of it keeps its earlier
+state and values. A Step that has already succeeded stays succeeded while the retry is pending or running and after it
+fails; one that has not ended stays running until the retry ends.
 
 A scheduler may create a pending Step's Tasks only when it is bound, when its Tasks are known, or create the Step at
 submission and fill in its Tasks later. The three are equivalent to a Job's author.
