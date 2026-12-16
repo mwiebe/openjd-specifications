@@ -133,7 +133,7 @@ outputs are in the template, so a validator can check every reference before sub
 produced at run time is how many Tasks a Step has, the values those Tasks receive, its host requirements and its other
 TEMPLATE-scope fields, whether a Step runs, and whether its Step Environments are entered. Steps never create new Steps.
 A loop (RFC 0013) repeats a fixed group of Steps a late-bound number of times, within a declared bound, which is the
-same kind of late binding as a Task count.
+same kind of late binding as a Task count, and a loop with a parameter space does so once per combination.
 
 **Output variables are control data.** An output is a small typed value that shapes the rest of the Job: a count, a
 list of keys, a score, an adjacency list. Bulk data keeps flowing through files and `PATH` job parameters.
@@ -1696,8 +1696,8 @@ Job Template lists `ENV_PARAMS`, RFC 0010's rules apply to every submission of a
    `RawLoop.*`, directly or through a *let* binding that does, however indirectly. So a Step's Environment parameter
    values, and which of the Job's Environments and attached Environments its Sessions enter, depend only on values
    concrete at Job creation and the Step's `Step.Name`, as RFC 0010 says. For a body Step of a loop, `Step.Name` is the
-   body Step's `name` in every iteration (see [RFC 0013 §Terminology](0013-step-loops.md#terminology)), so they are
-   the same for every instance of a loop's body Step.
+   body Step's `name` in every iteration and every strand (see [RFC 0013 §Terminology](0013-step-loops.md#terminology)),
+   so they are the same for every instance of a loop's body Step. `Loop.*` here includes a loop's `Loop.Param.*`.
 3. **Environment selection.** The work that RFC 0010 does for one Step at Job creation is that Step's **Environment
    selection**: evaluating its entries' *enableIf*; checking constraint 5 for its enabled entries, rejecting an enabled
    entry with `required: true` that resolves to no Environment (an enabled `required: true` entry whose Environment is
@@ -1998,8 +1998,10 @@ Element `i` of an `Output` list, element `i` of every `TaskParam` list, and elem
 same Step belong to the same Task: the `i`-th Task in the Step's parameter-space iteration order (see
 [Reductions](#reductions)).
 
-A loop's outputs have types of their own, given by their *collect* mode and by whether the loop has *while* or
-*enableIf*: for example `T?` for a `LAST` output of a loop with *while*, which is `null` after zero iterations. See
+A loop's outputs have types of their own, given by their *collect* mode and by whether the loop has *while*,
+*enableIf*, or a *parameterSpace*: for example `T?` for a `LAST` output of a loop with *while*, which is `null` after
+zero iterations, and `list[T]` for a `LAST` output of a loop with *until* and a *parameterSpace*, one element per
+strand. A loop with a *parameterSpace* also has `TaskParam` and `TaskRawParam` symbols, typed as a Step's are. See
 [RFC 0013 §`Steps.*` in and around a loop](0013-step-loops.md#steps-in-and-around-a-loop).
 
 **Where available.** A `Steps.<StepName>.*` symbol is available in a format string or expression field of Step `S`,
@@ -2413,6 +2415,9 @@ let:
    * A Step with no `combination` uses the product of its Task parameters in the order *taskParameterDefinitions*
      lists them.
 
+   A loop with a *parameterSpace* (RFC 0013) orders its strands, and so its outputs and `TaskParam` lists, the same
+   way ([RFC 0013 §Strands](0013-step-loops.md#strands)).
+
    For example, with `combination: "A * B"` the last parameter varies fastest. With `A = [1, 2, 3, 4]`,
    `B = [10, 11]` and `C = [20, 21]`, `(A, B * C)` gives (A=1, B=10, C=20), (A=2, B=10, C=21), (A=3, B=11, C=20),
    (A=4, B=11, C=21). Template Schemas §3.4.3 lists more examples, including `(A,B) * C`. A multi-dimensional space is
@@ -2456,9 +2461,9 @@ requirements name is at least 50 (its Template Schemas §3.3.3). This RFC adds t
    an error when the Step's Task enumeration group is evaluated, before any of its Tasks runs, with a message that names
    the limit: it fails Job creation if that group is evaluated then, and the Step otherwise. The Job's total is the sum
    of the Task counts of every Step outside a loop body whose Tasks are known and, with RFC 0013, of every body Step
-   instance whose Tasks are known, whatever its state; retries and re-runs add no Tasks to it. With `TASK_CHUNKING`,
-   Tasks are counted, not chunks. When two Steps' Tasks become known
-   after Job creation, which of them exceeds the Job limit can depend on the order in which their groups are evaluated.
+   instance whose Tasks are known, in every iteration and every strand, whatever its state; retries and re-runs add no
+   Tasks to it. With `TASK_CHUNKING`, Tasks are counted, not chunks. When two Steps' Tasks become known after Job
+   creation, which of them exceeds the Job limit can depend on the order in which their groups are evaluated.
 2. Expressions over output values are evaluated under EXPR's existing memory and operation limits.
 
 Where these RFCs measure a value by its **JSON serialization** (job outputs in [Job outputs](#job-outputs) item 7,
@@ -2481,13 +2486,13 @@ an expression over the Job's parameters and its Steps' outputs. A Task never wri
 1. **When an output is evaluated.** Each job output is evaluated on its own, as soon as every `Steps.*` symbol its
    *value* references is concrete (see [The `Steps.*` scope](#the-steps-scope)), by the same rule that decides when a
    Step's materialization group is evaluated. An output that references no `Steps.*` symbol, or only `TaskParam` and
-   `TaskRawParam` symbols of Steps whose Tasks are known at Job creation, is evaluated at Job creation. An output that
-   reads `Output` or `RawOutput` of a Step is evaluated when that Step succeeds or is skipped, because its values are
-   concrete only then ([Reductions](#reductions) item 3). An output that reads `TaskFailed` is evaluated at the same
-   time. A Job does not succeed until every job output whose inputs are concrete has been evaluated, so a Job never
-   reports success and then fails on a job output, except after a re-run, or after a successful retry of a Task whose
-   failure was caught (item 5). A user interface can therefore show each output as soon as it exists, before the Job
-   finishes.
+   `TaskRawParam` symbols of Steps whose Tasks are known at Job creation, or of loops whose strands are ([RFC 0013
+   §Strands](0013-step-loops.md#strands)), is evaluated at Job creation. An output that reads `Output` or `RawOutput`
+   of a Step is evaluated when that Step succeeds or is skipped, because its values are concrete only then
+   ([Reductions](#reductions) item 3). An output that reads `TaskFailed` is evaluated at the same time. A Job does not
+   succeed until every job output whose inputs are concrete has been evaluated, so a Job never reports success and then
+   fails on a job output, except after a re-run, or after a successful retry of a Task whose failure was caught (item
+   5). A user interface can therefore show each output as soon as it exists, before the Job finishes.
 2. **Commit and display.** An evaluated output is committed at once and retained by the scheduler for the life of
    the Job. A scheduler SHOULD make job outputs visible to users and return them to callers, using *description* and
    *unit*, and SHOULD show an output that is not yet evaluated as pending and name what it waits for.
@@ -2945,8 +2950,8 @@ are in [RFC 0012 §Open Questions](0012-step-output-variables.md#open-questions)
    which works today with comprehensions over `TaskParam`, and would read more simply with `zip`.
 5. **Fields that may reference outputs.** The materialization expressions plus host-scope script fields, and job
    output *value*s, which may read any Step except a loop's body Step; not `combination`, other job-level fields, or
-   Environment Templates. With RFC 0013, a loop's *enableIf*, *initial*, *while*, *until*, *next*, and loop output
-   *value*s also read `Steps.*` (see
+   Environment Templates. With RFC 0013, a loop's *enableIf*, *parameterSpace*, *initial*, *while*, *until*, *next*,
+   and loop output *value*s also read `Steps.*` (see
    [RFC 0013 §`Steps.*` in and around a loop](0013-step-loops.md#steps-in-and-around-a-loop)).
 6. **Range length.** This draft lifts the 1024-element cap for ranges given as format strings in `CONTROL_FLOW`
    templates, in favor of the scheduler's per-Step and per-Job Task limits, as `<IntRangeExpr>` already does. Should the
