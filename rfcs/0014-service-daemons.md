@@ -1239,10 +1239,13 @@ tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environm
 fail are `daemon-run-timeout-before-ready-with-ports-relaunches-in-place` and
 `daemon-ready-then-exit-relaunches-in-place`, for the differences that item 2 of the second list below gives), and still
 pass all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under `conformance-tests/2023-09/ENV_PARAMS` that run
-there. `COLOCATED_SERVICE` is not started: the prototype does not know the `placement` field, so the 9 valid templates
-among the 20 tests under `conformance-tests/2023-09/COLOCATED_SERVICE` fail, and its 11 invalid fixtures, the two
-Job-creation ones included, are rejected because the prototype does not know the field or the extension, rather than for
-the rule each tests.
+there. For `COLOCATED_SERVICE` it implements template validation and Job creation of
+[§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service) in `openjd-model`,
+including the dependency check over the combined Job and the combined attribute check, and keeps each Service's
+placement in the Job; its `openjd check` and `openjd run` pass all 23 tests under
+`conformance-tests/2023-09/COLOCATED_SERVICE` (16 job templates, 2 environment templates, and 5 jobs), and each invalid
+one is rejected for the rule it tests. It does not run a `WITH_CONSUMERS` Service: `openjd run` refuses a run that would
+start one, before any Session starts.
 
 These parts of the proposal changed while the prototype was developed alongside it:
 
