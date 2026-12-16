@@ -344,8 +344,8 @@ outputs that read the Step is in [Template Schemas
 re-runs](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0012-step-output-variables.md#retries-and-re-runs)).
 
 A Task whose failure was caught may still be retried or requeued. Its failure is **consumed** once a Step that
-references its Step's `TaskFailed`, or any of its Step's `Output` or `RawOutput` values, has evaluated a group whose
-inputs include one of those values, or has started a Task (for loops, see [Template Schemas
+references the failed Task's Step's `TaskFailed`, `Output`, or `RawOutput` has evaluated a group whose inputs include
+one of those values, or has started a Task (for loops, see [Template Schemas
 §3.8.5](2023-09-Template-Schemas#385-running-a-loop)). Job outputs do not count, and a Step that only depends on its
 Step, reading none of those values, consumes nothing. As for re-runs, an eager and a lazy scheduler may disagree on
 whether a failure has been consumed. If the failure has not been consumed, a retry that succeeds commits its values: the
@@ -358,7 +358,8 @@ Job keeps it from succeeding. In a chunked Step, a retried chunk may hold both T
 that had succeeded: if any of its succeeded Tasks falls under rule 3 above, or any of its caught Tasks' failure has been
 consumed, nothing from the chunk is committed, and every Task of it keeps its earlier state and values. A Step that has
 already succeeded stays succeeded while the retry is pending or running and after it fails; one that has not ended stays
-running until the retry ends.
+running until the retry ends. What a retry that succeeds after its Step has succeeded does to Job outputs is in
+[Template Schemas §2.17](2023-09-Template-Schemas#217-joboutputdefinition-extension-control_flow) item 5.
 
 A scheduler may create a pending Step's Tasks only when it is bound, when its Tasks are known, or create the Step at
 submission and fill in its Tasks later. The three are equivalent to a Job's author.
