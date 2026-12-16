@@ -2637,7 +2637,7 @@ Where:
    allowed. Its ranges and their other format strings, but not its *combination*, may reference `Param.*` (except
    `PATH` and `LIST[PATH]` parameters), `RawParam.*`, `Job.Name`, `Job.EnvNames`, `Step.Name` (the loop's `name`), and
    the `Steps.*` values of the loop's *dependencies*; they may not reference `Loop.*`, `RawLoop.*`, the Steps of the
-   loop's body, `Task.*`, or `Session.*`. Without it, the loop runs one sequence of iterations.
+   loop's body, `Task.*`, `Session.*`, or names bound by `let`. Without it, the loop runs one sequence of iterations.
 6. *loop* — See: [&lt;LoopDefinition&gt;](#381-loopdefinition).
 7. *outputVariables* — The loop's outputs, read by the Steps that depend on the loop and by Job outputs as
    `Steps.<name>.Output.<VarName>`. See: [&lt;LoopOutputVariableDefinition&gt;](#383-loopoutputvariabledefinition).
@@ -2809,25 +2809,26 @@ pass secrets.
 
 The loop's *enableIf* is decided first, as a Step's is. Then, in this order, its *maxIterations*, each variable's
 *initial* in declaration order, and, with *while*, the first *while* are evaluated, as materialization expressions of
-the loop in two groups, each evaluated as soon as its inputs are concrete: *maxIterations*, whose inputs are concrete at
-Job creation, so that it is evaluated as soon as the *enableIf* is `true`; then the *initial*s and the first *while*,
-each *initial* value converted and checked against its variable's type and constraints. When the loop's dependencies are
-satisfied it runs its iterations in order, starting with iteration 0. Each iteration creates a new instance of every
-Step of the body, with its own Tasks, states, and output values, and the body's Steps run as the Steps of a Job do, in
-the order of their *dependencies*. `Loop.*` values are fixed for the whole iteration. The next iteration starts only
-when every Step of the current one has completed successfully or been skipped. After each iteration, in this order:
-every loop output's *value* is evaluated; *until*, if present, is checked, and if it is `true` the loop ends; every
-variable's *next* is evaluated; *while*, if present, is checked with the new values, and if it is `false` the loop ends;
-and if the loop has run *maxIterations* iterations, it fails, with a message that names *maxIterations* and its value.
-An error in any of these steps fails the loop at once, with a message that names the field, the expression, the
-iteration, and the problem, and no later step is evaluated. A loop whose first *while* is `false` ends with zero
-iterations once its dependencies are satisfied. When a loop ends, each `APPEND` output's `minLength` is checked, and
-then the loop succeeds; this check is not a materialization expression and is never part of Job creation. It is made
-only when the loop would succeed, even where everything it depends on is known at template validation or Job creation,
-in place of the first sentence under the [7.4](#74-template-processing-stages) table. Template validation reports an
-error that it can compute in a loop's own expressions whatever the loop's *enableIf*, *while*, and *until*, as it does
-for a Step (see [3](#3-steptemplate)), where the inputs that would otherwise avoid the error also include those that end
-the loop before the expression is evaluated.
+the loop in two groups (three with a *parameterSpace*, which comes between them, as below), each evaluated as soon as
+its inputs are concrete: *maxIterations*, whose inputs are concrete at Job creation, so that it is evaluated as soon as
+the *enableIf* is `true`; then the *initial*s and the first *while*, each *initial* value converted and checked against
+its variable's type and constraints. When the loop's dependencies are satisfied it runs its iterations in order,
+starting with iteration 0. Each iteration creates a new instance of every Step of the body, with its own Tasks, states,
+and output values, and the body's Steps run as the Steps of a Job do, in the order of their *dependencies*. `Loop.*`
+values are fixed for the whole iteration. The next iteration starts only when every Step of the current one has
+completed successfully or been skipped. After each iteration, in this order: every loop output's *value* is evaluated;
+*until*, if present, is checked, and if it is `true` the loop ends; every variable's *next* is evaluated; *while*, if
+present, is checked with the new values, and if it is `false` the loop ends; and if the loop has run *maxIterations*
+iterations, it fails, with a message that names *maxIterations* and its value. An error in any of these steps fails the
+loop at once, with a message that names the field, the expression, the iteration, and the problem, and no later step is
+evaluated. A loop whose first *while* is `false` ends with zero iterations once its dependencies are satisfied. When a
+loop ends, each `APPEND` output's `minLength` is checked, and then the loop succeeds; this check is not a
+materialization expression and is never part of Job creation. It is made only when the loop would succeed, even where
+everything it depends on is known at template validation or Job creation, in place of the first sentence under the
+[7.4](#74-template-processing-stages) table. Template validation reports an error that it can compute in a loop's own
+expressions whatever the loop's *enableIf*, *while*, and *until*, as it does for a Step (see [3](#3-steptemplate)),
+where the inputs that would otherwise avoid the error also include those that end the loop before the expression is
+evaluated.
 
 A loop with a *parameterSpace* runs one *strand* per combination of the space, each the loop described above, run on
 its own:
@@ -2841,10 +2842,10 @@ its own:
 * **Each strand on its own.** Each strand has its own `Loop.Iteration`, from 0, its own loop variables, and its own
   loop output values, and evaluates *while*, *until*, *next*, and the output *value*s with its own values, after each
   of its own iterations. *maxIterations* bounds each strand. Iterations of one strand never overlap, but a strand never
-  waits for another: once the loop's dependencies are satisfied, each strand may start, in any order and at any pace,
-  and a strand may end after one iteration while another is in its third. A strand has started once the Step
-  instances of its first iteration have been created. A Step of the body reads the Steps of the body in its own strand and
-  iteration, and the loop's dependencies.
+  waits for another: once the loop is bound and its dependencies are satisfied, each strand may start, in any order and
+  at any pace, and a strand may end after one iteration while another is in its third. A strand has started once the
+  Step instances of its first iteration have been created. A Step of the body reads the Steps of the body in its own
+  strand and iteration, and the loop's dependencies.
 * **Ending.** A strand ends when *until* or *while* ends it, and then checks each `APPEND` output's `minLength` against
   its own list. A strand whose first *while* is `false` has zero iterations; it ends, and checks its `minLength`s
   against `[]`, when the loop's dependencies are satisfied, without waiting for the other strands. The loop succeeds
@@ -2902,7 +2903,8 @@ the iteration in progress can be recovered, as any failed Step can: a loop whose
 until every failed body Step instance of the iteration in progress has succeeded after a retry or requeue of its Tasks;
 it then returns to `RUNNING`, and the iteration continues to its boundary. Until then the Steps that depend on it are
 blocked, and a Job output that reads it is not evaluated. Every other failure of a loop is final: an error in a
-materialization expression of a Step instance or of the loop (its *enableIf*, *maxIterations*, an *initial*, or the
+materialization expression of a Step instance or of the loop (its *enableIf*, *maxIterations*, *parameterSpace*, an
+*initial*, or the
 first *while*), exceeding a limit of the list above, including an instance whose Tasks would take the loop or the Job
 over a Task limit, an error in *while*, *until*, *next*, or an output *value*, a violated constraint, including
 `minLength` when the loop ends, and reaching *maxIterations*. Once any final failure occurs, the loop cannot return to
@@ -2914,8 +2916,9 @@ strand's iteration in progress, that strand starts no further iteration, and the
 iterations; the render management system may instead hold them until the failed strand recovers. The loop returns to
 `RUNNING` once every failed Step instance of every strand has succeeded after a retry or requeue. After a final failure
 in any strand, no strand starts another iteration, including one that has not started, but every Step instance of an
-iteration that a strand has already started may still run; no strand's iteration boundary is evaluated after that. A canceled Task holds its own strand's iteration, and so the loop's success, while it stays
-canceled, and doesn't affect the other strands.
+iteration that a strand has already started may still run; no strand's iteration boundary is evaluated after that. A
+canceled Task holds its own strand's iteration, and so the loop's success, while it stays canceled, and doesn't affect
+the other strands.
 
 A loop's *enableIf*, *initial*s, and first *while* consume as any Step's groups do, and so does a loop's
 *parameterSpace*. Any `Steps.*` output that a loop's
@@ -2943,12 +2946,12 @@ succeeds.
 When each Step instance's Environment selection is made is in `CONTROL_FLOW` rule 3 of [4](#4-environment).
 
 A Step instance is a Step for Sessions: a Session that runs Tasks of two instances, of the same Step of the body in two
-iterations or of two Steps of the body, exits the first instance's Step Environments and enters the second's. A Session
-may run instances of different iterations, keeping its Job Environments entered, but need not. The instances of one Step
-of the body enter the same Job Environments and attached Environments with the same parameter values in every iteration,
-since their Environment selection reads no `Loop.*` or `Steps.*` value (see [4](#4-environment)) and their `Step.Name`
-is the Step's `name` in every iteration ([7.3.1](#731-value-references)), and their Step Environments may differ. The
-same holds in every strand of a loop with a *parameterSpace*.
+iterations or two strands or of two Steps of the body, exits the first instance's Step Environments and enters the
+second's. A Session may run instances of different iterations or strands, keeping its Job Environments entered, but need
+not. The instances of one Step of the body enter the same Job Environments and attached Environments with the same
+parameter values in every iteration, since their Environment selection reads no `Loop.*` or `Steps.*` value (see
+[4](#4-environment)) and their `Step.Name` is the Step's `name` in every iteration ([7.3.1](#731-value-references)), and
+their Step Environments may differ. The same holds in every strand of a loop with a *parameterSpace*.
 
 The render management system should show each iteration with its index, the loop variable values it ran with, its
 Step instances with their states and Tasks, and the loop outputs evaluated at its boundary, and for the loop as a whole

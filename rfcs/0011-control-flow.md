@@ -1931,8 +1931,8 @@ Job Template lists `ENV_PARAMS`, RFC 0010's rules apply to every submission of a
    *enableIf* can decide which Sessions may run the Step's Tasks. No Task of a Step is dispatched before the Step is
    bound, by which time its Environment selection and every Step Environment *enableIf* are decided, so the rule is
    applied to a fixed set, as RFC 0010 says. By items 1 and 2, the instances of one body Step have the same Job
-   Environments, attached Environments, and Environment parameter values in every iteration; their Step Environments may
-   differ, since a Step Environment's *enableIf* may read `Loop.*` (see [RFC 0013
+   Environments, attached Environments, and Environment parameter values in every iteration and every strand; their Step
+   Environments may differ, since a Step Environment's *enableIf* may read `Loop.*` (see [RFC 0013
    §Sessions](0013-step-loops.md#sessions)).
 8. **`exclusiveGroup`.** It is applied per Step within the Step's Environment selection, as RFC 0010 says (its
    Template Schemas §4 *exclusiveGroup*, which also says what of a superseded Environment is still evaluated for the

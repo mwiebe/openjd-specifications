@@ -42,8 +42,8 @@ outputs of the iteration that just finished. The body's Steps read the current v
 it fails the loop. Steps after the loop read the loop's own declared outputs, each evaluated after every iteration
 and kept as the last iteration's value (`collect: LAST`) or a list with one value per iteration (`collect: APPEND`).
 A loop may also have a `parameterSpace`, as a Step does. It then runs one **strand** per combination of its
-parameters, each strand a loop of its own, with its own iterations, loop variables, and condition, reading its
-parameter values as `Loop.Param.<Name>`, and no strand waits for another; its outputs become lists over the strands,
+parameters. Each strand is a loop of its own, with its own iterations, loop variables, and condition, and reads its
+parameter values as `Loop.Param.<Name>`; no strand waits for another. The loop's outputs become lists over the strands,
 as a multi-Task Step's outputs are lists over its Tasks. The template's Steps, the loop's body included, stay fixed
 and are validated before submission. Only the number of iterations, and of strands, is late-bound, as a Task count is
 under RFC 0011.
@@ -196,7 +196,8 @@ iteration in progress; [Failure](#failure) says what fails a loop and which fail
 Step whose *onFailure* is `CONTINUE` fails neither its instance nor the loop. A loop with strands is `RUNNING` while any
 strand runs and none has failed, ends when every strand has ended, and is `FAILED` while any strand has a failed body
 Step instance, even while its other strands go on iterating ([Strands](#strands)); edge (1) waits for every such
-strand. A loop with zero strands takes the zero-iterations edge from `READY`, with *until* as with *while*.
+strand. A loop with zero strands, or whose every strand has zero iterations, takes the zero-iterations edge from
+`READY`, a loop with zero strands with *until* as with *while*.
 
 ## Basic Examples
 
@@ -913,7 +914,8 @@ and the other fields that only a Step with Tasks has. A separate element:
 * **Reads as what it is.** A loop has no script, Tasks, host requirements, or Step Environments, and its
   `outputVariables` have a required *value* that a Step's do not. Separate elements document separate shapes.
 
-The two share `name`, `description`, `enableIf`, `dependencies`, and `parameterSpace`, with the same schema, so a
+The two share `name`, `description`, `enableIf`, `dependencies`, and `parameterSpace`, with the same schema (except
+that a loop's *parameterSpace* has no `CHUNK[INT]` parameter), so a
 tool that walks the step graph treats both alike. On a loop, `parameterSpace` gives strands rather than Tasks (see
 [Design Choice 13](#13-a-loop-with-a-parameterspace-runs-one-strand-per-combination)).
 
@@ -1422,15 +1424,14 @@ order:
 
 An error in any group, for any strand, fails the loop at once, or fails Job creation if the group is evaluated then, as
 for a Step. A loop is bound when *enableIf* is `true` and every group has evaluated, for every strand, and then is
-`READY`. A bound loop whose first
-*while* is `false` has zero iterations. The `minLength` check of its `APPEND` loop outputs is not a materialization
-group and is never part of Job creation: it runs when the loop would succeed, which for a zero-iteration loop is once
-its own dependencies are satisfied, as a Step with zero Tasks succeeds then under [RFC 0011 §Step
-states](0011-control-flow.md#step-states). It runs then even where everything it depends on is known at template
-validation or Job creation, in place of RFC 0010's Template Schemas §7.4 sentence that a check is made at the first
-stage at which everything it depends on is known. The `minLength` of each `APPEND` loop output is checked against `[]`,
-and if every one holds the loop succeeds; a violation fails the loop. Any other bound loop starts iteration 0 when its
-dependencies are satisfied, and is `RUNNING` until it succeeds or fails. In a loop with a *parameterSpace*, each of
+`READY`. A bound loop whose first *while* is `false` has zero iterations. The `minLength` check of its `APPEND` loop
+outputs is not a materialization group and is never part of Job creation: it runs when the loop would succeed, which for
+a zero-iteration loop is once its own dependencies are satisfied, as a Step with zero Tasks succeeds then under [RFC
+0011 §Step states](0011-control-flow.md#step-states). It runs then even where everything it depends on is known at
+template validation or Job creation, in place of RFC 0010's Template Schemas §7.4 sentence that a check is made at the
+first stage at which everything it depends on is known. The `minLength` of each `APPEND` loop output is checked against
+`[]`, and if every one holds the loop succeeds; a violation fails the loop. Any other bound loop starts iteration 0 when
+its dependencies are satisfied, and is `RUNNING` until it succeeds or fails. In a loop with a *parameterSpace*, each of
 these applies to each strand (see [Strands](#strands)), and a loop with zero strands succeeds once its dependencies are
 satisfied.
 
@@ -1443,11 +1444,11 @@ When a loop starts iteration `N`:
 2. An instance of every body Step is created. Each instance is a Step for every rule of RFC 0011 and RFC 0012: it has
    the states of a Step, is bound progressively, has its own Tasks and outputs, and its *enableIf*, when present, is
    decided first. An instance's Environment selection is made once its *enableIf* is absent or decided `true`, as [RFC
-   0011 §`<Environment>`](0011-control-flow.md#environment) item 3 says, and has the same result in every iteration,
-   because it reads no `Loop.*` or `Steps.*` symbol and the instance's `Step.Name` is the body Step's `name` in every
-   iteration (see [Terminology](#terminology)). An instance's `dependencies` are the instances of the same iteration of
-   the body Steps it names, and are satisfied as RFC 0011 says. An instance with no dependencies is gated only by its
-   own binding.
+   0011 §`<Environment>`](0011-control-flow.md#environment) item 3 says, and has the same result in every iteration and
+   every strand, because it reads no `Loop.*` or `Steps.*` symbol and the instance's `Step.Name` is the body Step's
+   `name` in every iteration (see [Terminology](#terminology)). An instance's `dependencies` are the instances of the
+   same iteration of the body Steps it names, and are satisfied as RFC 0011 says. An instance with no dependencies is
+   gated only by its own binding.
 3. Each instance's groups whose inputs are concrete at the start of the iteration MUST be evaluated then, as a
    Step's groups whose inputs are concrete at Job creation are. An error in one fails the instance, and so the loop,
    finally (see [Failure](#failure)).
@@ -1532,7 +1533,8 @@ and [The iteration boundary](#the-iteration-boundary), run on its own:
    for the loop, and bounds each strand.
 2. **Independent.** A strand reads nothing of another: its body Step instances read the body Step instances of their
    own strand and iteration and the loop's dependencies, and its boundary reads the instances of its own iteration.
-   Once the loop's dependencies are satisfied, each strand that has iterations may start its iteration 0, and no strand
+   Once the loop is bound, which needs the start group of every strand ([Loop binding](#loop-binding)), and its
+   dependencies are satisfied, each strand that has iterations may start its iteration 0, and no strand
    waits for another. A scheduler MAY start and run strands in any order and at any pace, and need not start them all
    at once. A strand has **started** once the body Step instances of its iteration 0 have been created.
 3. **Zero iterations.** A strand of a `while` loop whose first *while* is `false` has zero iterations, which is known
@@ -1623,8 +1625,11 @@ strands:
 
 * A recoverable failure in a strand, a failure of the Tasks of a body Step instance of that strand's iteration in
   progress, stops that strand from starting another iteration, and the other strands go on: they finish their
-  iterations in progress and start further ones. A scheduler MAY instead hold them, starting no further iteration of any
-  strand until the failed strand recovers; the results are the same. So a `FAILED` loop may go on creating body Step
+  iterations in progress and start further ones, including the iteration 0 of a strand that has not started. A
+  scheduler MAY instead hold them, starting no further iteration of any strand until the failed strand recovers. The
+  loop's outcome and outputs are the same either way, apart from whether a later re-run or retry is rejected because
+  its output was consumed, on which an eager and a lazy scheduler may already disagree ([RFC 0012 §Retries and
+  re-runs](0012-step-output-variables.md#retries-and-re-runs)). So a `FAILED` loop may go on creating body Step
   instances and Tasks for its other strands. The loop returns to `RUNNING` once every failed body Step instance of every
   strand has succeeded after a retry or requeue of its Tasks, and each strand that recovers continues to its boundary.
 * A final failure in any strand fails the loop finally, and no strand starts another iteration, including a strand
@@ -1638,22 +1643,23 @@ strands:
 #### Sessions
 
 A body Step instance is a Step for the rules of Sessions: a Session holds the Step Environments of one Step, so a
-Session that runs Tasks of two instances, of the same body Step in two iterations or of two body Steps, exits the first
-instance's Step Environments and enters the second's. A scheduler MAY run instances of different iterations in one
-Session under those rules, keeping its Job Environments entered, but need not. By RFC 0010, a Session runs a Step's
-Tasks only if it entered exactly that Step's Environments, with values equal to that Step's effective values (RFC 0010's
-Template Schemas §3.2.2). By RFC 0011, the instances of one body Step always have the same Job Environments, attached
-Environments, and values (see [RFC 0011 §`<Environment>`](0011-control-flow.md#environment) items 2 and 7), in every
-strand as in every iteration, because an `environment:` entry may not read `Loop.Param.*` either (see [The `Loop.*`
-scope](#the-loop-scope)). Their Step Environments may read `Loop.Param.*`, so two strands' instances of one body Step
-may enter different Step Environments, as two iterations' may.
+Session that runs Tasks of two instances, of the same body Step in two iterations or two strands or of two body
+Steps, exits the first instance's Step Environments and enters the second's. A scheduler MAY run instances of different
+iterations or strands in one Session under those rules, keeping its Job Environments entered, but need not. By RFC 0010,
+a Session runs a Step's Tasks only if it entered exactly that Step's Environments, with values equal to that Step's
+effective values (RFC 0010's Template Schemas §3.2.2). By RFC 0011, the instances of one body Step always have the same
+Job Environments, attached Environments, and values (see [RFC 0011 §`<Environment>`](0011-control-flow.md#environment)
+items 2 and 7), in every strand as in every iteration, because an `environment:` entry may not read `Loop.Param.*`
+either (see [The `Loop.*` scope](#the-loop-scope)). Their Step Environments may read `Loop.Param.*`, so two strands'
+instances of one body Step may enter different Step Environments, as two iterations' may.
 
 #### Retries and re-runs
 
 [RFC 0012 §Retries and re-runs](0012-step-output-variables.md#retries-and-re-runs) applies to every Task of a body Step
 instance, and a loop's own materialization groups (its *enableIf*, *parameterSpace*, *initial*s, and first *while*,
-see [Loop binding](#loop-binding)) consume as any Step's groups do, with one addition to when an output is **consumed**: any
-`Steps.*` output, of a body Step instance or of one of the loop's dependencies, that a loop's *while*, *until*, *next*,
+see [Loop binding](#loop-binding)) consume as any Step's groups do, with one addition to when an output is **consumed**:
+any `Steps.*` output, of a body Step instance or of one of the loop's dependencies, that a loop's *while*, *until*,
+*next*,
 *initial*, or loop output *value* references, as found by symbol collection, is consumed once that expression has been
 evaluated (for a body Step instance, an expression of that instance's iteration), consistent with [RFC 0012 §Retries and
 re-runs](0012-step-output-variables.md#retries-and-re-runs). So a re-run of a Task of a completed iteration, after the

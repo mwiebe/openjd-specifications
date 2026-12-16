@@ -10,10 +10,11 @@ Conformance tests for the draft `CONTROL_FLOW` extension defined in
 > `1.1--control-flow-without-env-params`, because a Job Template that lists `CONTROL_FLOW`
 > must also list `ENV_PARAMS` and `EXPR` (RFC 0011 Design Choice 13). The `CONTROL_FLOW`
 > prototype of openjd-rs, built on its `ENV_PARAMS` prototype, fails only 36 tests here, all
-> among the 60 tests added for a loop's `parameterSpace` (see *Loop strands* below), which it
-> doesn't implement yet. It rejects a loop's `parameterSpace` as an unknown field, so the 35
-> tests that need one accepted fail, and the 24 that expect a rejected template or a failed
-> run pass without testing their rule. The 36th is `3.8.2--variable-named-param`, which
+> among the 61 tests for a loop's `parameterSpace` (see *Loop strands* below): 60 new ones, and
+> `3.8--loop-with-parameter-space`, which replaces a test that expected the field rejected.
+> It doesn't implement them yet. It rejects a loop's `parameterSpace` as an unknown field, so
+> the 35 tests that need one accepted fail, and the 25 that expect a rejected template or a
+> failed run pass without testing their rule. The 36th is `3.8.2--variable-named-param`, which
 > fails until it reserves the loop variable name `Param`. No released
 > implementation supports `CONTROL_FLOW` yet. The `ENV_PARAMS` prototype of openjd-rs checked
 > the `ENV_PARAMS` parts of the new Environment tests whose only other `CONTROL_FLOW` feature
@@ -347,8 +348,8 @@ and its section.
   `Loop.Param.*` and `RawLoop.Param.*` are read in the body and in `while` and, unlike other
   `Loop.*` values, in `initial` (which still can't read `Loop.Iteration` or a variable), but
   not in the loop's `enableIf` or `maxIterations`, an `environment:` entry, or a Step after
-  the loop, and neither is available in a loop without a `parameterSpace` or for an
-  undeclared name. A `PATH` one is read only through `RawLoop.Param.*` outside format
+  the loop; neither is available in a loop without a `parameterSpace`, and `Loop.Param.*`
+  must name a declared parameter. A `PATH` one is read only through `RawLoop.Param.*` outside format
   strings resolved on the worker host (a body Step's `let`, the loop's `initial` and
   `until`), as is a `PATH` loop parameter's `TaskParam` in a consumer's `let`. A loop with
   strands may not have a `LIST[LIST[INT]]` output, under `LAST` or `APPEND`, nor a `LAST`
