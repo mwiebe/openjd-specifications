@@ -509,9 +509,10 @@ Environment. In a Session running a Job that lists `CONTROL_FLOW`:
 
 A program that runs code it doesn't control, such as a wrapper script that runs a user's script in a Task of a Job that
 lists `CONTROL_FLOW`, is advised to keep that code's lines that begin with `openjd_output_var:` from being read as
-directives, for example by filtering them or adding a prefix, because the runtime reads every such line: in a Step that
-declares *outputVariables*, such a line sets a declared output, or fails the Task if it is invalid, such as one that
-names an undeclared output or repeats a `ONCE` one, and in any other Action of the Job Template it fails the Action.
+directives, for example by filtering them or adding a prefix, because the runtime reads every such line printed by an
+action of the Job Template: in a Step that declares *outputVariables*, such a line sets a declared output, or fails the
+Task if it is invalid, such as one that names an undeclared output or repeats a `ONCE` one, and in any other Action of
+the Job Template it fails the Action.
 
 > **TODO (deferred): outputs from Environment actions.** No use case requires them yet. A candidate is an
 > Environment whose `onEnter` discovers a license server address that a later Step needs. Adding them later is
@@ -854,7 +855,8 @@ anything, under the rules below and [RFC 0011 §Job outputs](0011-control-flow.m
     2. If the failure has been consumed, a retry that succeeds is reported as failed, with a message that names a
        consumer that has consumed it, as rule 3 does for a re-run. The Task stays `FAILED`, commits nothing, and
        nothing that a consumer read changes.
-    3. A retry that fails, including one that is canceled, commits nothing and changes nothing.
+    3. A retry that fails, including one that a user cancels on its own, commits nothing and changes nothing. A retry
+       canceled with its Step or Job is as RFC 0011 §Continuing after Task failures item 2 says.
 
   In a chunked Step, a retried chunk may hold both Tasks whose failure was caught and Tasks that had succeeded. The
   check is all or nothing across the chunk: if any of its succeeded Tasks falls under rule 3 above, or any of its

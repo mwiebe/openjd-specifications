@@ -1059,10 +1059,11 @@ additions and exceptions:
 4. **A body Step is never available outside its loop**: not in a top-level Step, another loop or its body, or a job
    output. A loop is available as a producer to the Steps that list it in their `dependencies`, and to job outputs, as
    any Step is.
-5. **A loop's symbols.** `Steps.<L>.Output.<VarName>` and `Steps.<L>.RawOutput.<VarName>` name loop output
-   `<VarName>`. `Steps.<L>.TaskParam.*` and `Steps.<L>.TaskRawParam.*` are not available: a loop has no Task
-   parameters. Nor is `Steps.<L>.TaskFailed`: a loop has no *onFailure*. A body Step's `TaskFailed`, when its
-   *onFailure* is `CONTINUE`, is available wherever rules 1 and 3 make its `Output` available.
+5. **A loop's symbols, and a body Step's `TaskFailed`.** `Steps.<L>.Output.<VarName>` and
+   `Steps.<L>.RawOutput.<VarName>` name loop output `<VarName>`. `Steps.<L>.TaskParam.*` and `Steps.<L>.TaskRawParam.*`
+   are not available: a loop has no Task parameters. Nor is `Steps.<L>.TaskFailed`: a loop has no *onFailure*. A body
+   Step's `TaskFailed`, when its *onFailure* is `CONTINUE`, is available wherever rules 1 and 3 make its `Output`
+   available.
 
 The types of a body Step's symbols are those RFC 0011 gives any Step's. The types of a loop's symbols, where `T` is
 the expression type of a `LAST` output's *type* and `list[E]` that of an `APPEND` output's:
@@ -1313,11 +1314,12 @@ has its own instance of every body Step, with its own Tasks; at the end of each 
 loop's outputs and decides, from `until` or `while`, whether another iteration runs, where `while` is checked before
 each iteration and `until` after it, each written as an expression without `{{ }}`, as `enableIf` is; a loop that would
 exceed `maxIterations` fails; and a failure of a body Step instance of the iteration in progress fails the loop, where a
-failed Task of a body Step whose *onFailure* is `CONTINUE` does not fail its instance. Only a failure of the Tasks of a
-body Step instance of the iteration in progress can be recovered, by a retry or requeue of those Tasks. The section
-points to Template Schemas §3.8.5, the wiki's text of [Running a loop](#running-a-loop), for which failures are final,
-when each check of a loop is made, when a loop's expressions consume Step outputs, what a re-run during or after a loop
-changes, how Sessions run a loop's Step instances, how a loop is shown, and a loop's limits, rather than listing them.
+failed attempt of a Task, final or not, of a body Step whose *onFailure* is `CONTINUE` does not fail its instance. Only
+a failure of the Tasks of a body Step instance of the iteration in progress can be recovered, by a retry or requeue of
+those Tasks. The section points to Template Schemas §3.8.5, the wiki's text of [Running a loop](#running-a-loop), for
+which failures are final, when each check of a loop is made, when a loop's expressions consume Step outputs, what a
+re-run during or after a loop changes, how Sessions run a loop's Step instances, how a loop is shown, and a loop's
+limits, rather than listing them.
 
 ### Validation
 
