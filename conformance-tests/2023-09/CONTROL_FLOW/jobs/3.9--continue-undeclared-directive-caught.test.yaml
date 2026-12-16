@@ -1,7 +1,8 @@
 # RFC 0011 §Continuing after Task failures item 2 and Design Choice 14: every Task failure
 # is caught, including a directive that names an undeclared output, which fails the Task
-# (RFC 0012 §Processing a directive). Task 1 prints one; its Task fails, and the Step goes
-# on.
+# (RFC 0012 §Processing a directive). Each Task first reports X, which is LAST so that it
+# can't fail for a missing value; Task 1 then prints an undeclared name. Its Task fails, and
+# the Step goes on.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:
@@ -20,6 +21,7 @@ template:
     outputVariables:
     - name: X
       type: INT
+      collect: LAST
     script:
       actions:
         onRun:
@@ -27,7 +29,8 @@ template:
           args:
           - -c
           - |-
-            print('openjd_output_var: X=5') if {{Task.Param.I}} == 0 else print('openjd_output_var: Undeclared=5')
+            print('openjd_output_var: X=5')
+            if {{Task.Param.I}} == 1: print('openjd_output_var: Undeclared=5')
   - name: C
     dependencies:
     - dependsOn: P

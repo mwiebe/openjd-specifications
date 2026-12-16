@@ -1,7 +1,7 @@
 # RFC 0011 §Job success: a Job whose only failures were caught succeeds, so every Step after
 # the caught one runs, through a chain, and a job output that reads TaskFailed is evaluated
-# without failing. The runner checks the output only; an implementation must also end the
-# run successfully.
+# without failing. The runner can't assert that a run succeeded; an implementation must also
+# end the run successfully.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:

@@ -303,10 +303,11 @@ other Tasks run in other **Sessions**, and once each of its Tasks has succeeded 
 it satisfies the dependencies of the Steps that depend on it, and the scheduler should show it as succeeded with failed
 Tasks. Its output variables are `null` to the Steps that read them if any Task failed finally, as a skipped Step's are,
 and `Steps.<StepName>.TaskFailed` tells those Steps which Tasks failed. An evaluation or check of step input binding
-that fails is not caught, and neither is canceling: canceling the Step or the Job before the Step ends, including when
-the Job fails, keeps the Step from succeeding, and so does a Task that a user cancels individually, while it stays
-canceled. A failure that is not a Task's, such as an Environment's `onExit` that fails after its Session's Tasks have
-succeeded, is outside `onFailure`. [Template Schemas
+that fails is not caught, and neither is canceling: canceling the Step or the Job before the Step ends, or a Task that
+the scheduler cancels because the Job has failed, keeps the Step from succeeding, and so does a Task that a user cancels
+individually, while it stays canceled. A failure that is not a Task's, such as an Environment's `onExit` that fails
+after its Session's Tasks have succeeded, is outside `onFailure`: it has whatever effect it has without it, even if the
+scheduler records it against a Task. [Template Schemas
 §3.9](2023-09-Template-Schemas#39-continuing-after-task-failures-extension-control_flow) gives the rules.
 
 With CONTROL_FLOW, a Job succeeds when every one of its Steps, loops included, has succeeded or been skipped and every

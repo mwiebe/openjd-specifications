@@ -1,9 +1,9 @@
 # RFC 0011 §Job outputs item 4: a job output over a caught Step that guards with TaskFailed
-# has no value when a Task failed, which is not an error. The runner checks only output, so
-# this test shows only that the template, with its guarded job output, is accepted and that
-# C runs after the caught failure; it can't show that the job output didn't fail the Job,
-# which an implementation must also get right (see Ambiguity 5 in the README on when a job
-# output is evaluated).
+# has no value when a Task failed, which is not an error. The runner can't assert that a run
+# succeeded, so this test shows only that the template, with its guarded job output, is
+# accepted and that C runs after the caught failure; it can't show that the job output
+# didn't fail the Job, which an implementation must also get right (see Ambiguity 5 in the
+# README on when a job output is evaluated).
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:
