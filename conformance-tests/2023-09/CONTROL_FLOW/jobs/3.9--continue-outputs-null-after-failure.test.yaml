@@ -1,6 +1,6 @@
 # RFC 0011 §Continuing after Task failures item 4: if a Task of a CONTINUE Step failed
-# finally, the Step's outputs are null, as a skipped Step's are. Task 1 reports X before it
-# fails, but a failed attempt commits nothing (RFC 0012 §Committing values).
+# finally, the Step's outputs are null, as a skipped Step's are, even though Task 1 reports
+# X before it fails.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:
