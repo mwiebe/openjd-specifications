@@ -1,0 +1,52 @@
+# RFC 0013 §Loop outputs and §Steps.* in and around a loop: an APPEND output of a loop with a
+# parameterSpace is a list over the strands of each strand's own list, so its inner lists have
+# different lengths.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: L
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: T
+        type: INT
+        range:
+        - 2
+        - 1
+        - 3
+    loop:
+      until: Loop.Iteration + 1 >= Loop.Param.T
+      maxIterations: 5
+      steps:
+      - name: W
+        script:
+          actions:
+            onRun:
+              command: python
+              args:
+              - -c
+              - |-
+                print('IT' + '_' + str({{Loop.Param.T}}) + '_' + str({{Loop.Iteration}}))
+    outputVariables:
+    - name: H
+      type: LIST[INT]
+      collect: APPEND
+      value: '{{Loop.Iteration * 10}}'
+  - name: C
+    dependencies:
+    - dependsOn: L
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            import json; print('GOT:' + json.dumps(json.loads({{repr_py(repr_json(Steps.L.Output.H))}})))
+expected:
+  output:
+  - GOT:[[0, 10], [0], [0, 10, 20]]

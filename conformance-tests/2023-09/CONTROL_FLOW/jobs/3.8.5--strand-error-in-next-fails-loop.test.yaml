@@ -1,0 +1,54 @@
+# RFC 0013 §The iteration boundary and §Strands item 1: next is evaluated with each strand's
+# own values, and an error in it for one strand fails the loop finally.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: L
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: X
+        type: INT
+        range:
+        - 1
+        - 0
+    loop:
+      variables:
+      - name: V
+        type: INT
+        initial: '{{1}}'
+        next: '{{Loop.V + 1 if Loop.Param.X > 0 else fail(''bad strand'')}}'
+      until: Loop.Iteration >= 2
+      maxIterations: 5
+      steps:
+      - name: W
+        script:
+          actions:
+            onRun:
+              command: python
+              args:
+              - -c
+              - |-
+                print('IT' + '_' + str({{Loop.Param.X}}) + '_' + str({{Loop.Iteration}}))
+  - name: C
+    dependencies:
+    - dependsOn: L
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('C_' + 'RAN')
+expected:
+  taskFailure: {}
+  output:
+  - IT_0_0
+  forbidden:
+  - IT_0_1
+  - C_RAN

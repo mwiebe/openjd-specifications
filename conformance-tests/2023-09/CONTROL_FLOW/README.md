@@ -5,15 +5,15 @@ Conformance tests for the draft `CONTROL_FLOW` extension defined in
 [RFC 0012 — Step Output Variables](../../../rfcs/0012-step-output-variables.md), and
 [RFC 0013 — Step Loops](../../../rfcs/0013-step-loops.md).
 
-> **Status.** There are 601 tests: 4 in `env_templates`, 301 in `job_templates`, and 296 in
+> **Status.** There are 657 tests: 4 in `env_templates`, 330 in `job_templates`, and 323 in
 > `jobs`. Every Job Template that lists `CONTROL_FLOW` lists `ENV_PARAMS`, except
 > `1.1--control-flow-without-env-params`, because a Job Template that lists `CONTROL_FLOW`
 > must also list `ENV_PARAMS` and `EXPR` (RFC 0011 Design Choice 13). The `CONTROL_FLOW`
-> prototype of openjd-rs, built on its `ENV_PARAMS` prototype, fails only 23 tests here, all
-> among the 31 tests of a Step's `onFailure` and `Steps.<S>.TaskFailed` (see *Continuing after
-> Task failures* below), which it doesn't implement yet: it rejects `onFailure` as an unknown
-> field and `TaskFailed` as an unknown symbol, so the 23 tests that need it accepted fail, and
-> the other 8, which expect a rejected template, pass without testing the rule. No released
+> prototype of openjd-rs, built on its `ENV_PARAMS` prototype, fails only some of the 56 tests
+> of a loop's `parameterSpace` (see *Loop strands* below), which it doesn't implement yet: it
+> rejects a loop's `parameterSpace` as an unknown field, so the tests that need it accepted
+> fail, and those that expect a rejected template pass without testing the rule, except
+> `3.8.2--variable-named-param`, which fails until it reserves the name `Param`. No released
 > implementation supports `CONTROL_FLOW` yet. The `ENV_PARAMS` prototype of openjd-rs checked
 > the `ENV_PARAMS` parts of the new Environment tests whose only other `CONTROL_FLOW` feature
 > is a Step's `enableIf` that reads Job Parameters: with `CONTROL_FLOW` and that `enableIf`
@@ -313,7 +313,7 @@ and its section.
   run succeeded, and *Ambiguities* item 5 leaves open whether dependents may be dispatched
   before a job output is evaluated).
 - **Loop schema** (`1.1--loop-*`, `job_templates/3.8--*`, `3.8.1--*`, `3.8.2--*`,
-  `3.8.3--*`): gating; no `script` or `parameterSpace` on a loop; names unique across
+  `3.8.3--*`): gating; no `script` on a loop; names unique across
   top-level Steps, loops, and body Steps (also across two loops, and a loop and its own body
   Step); top-level Steps depend only on top-level Steps; a loop's `enableIf`, `while`, and
   `until` are expression fields of type `bool`, so a value written with `{{ }}` is rejected,
@@ -322,7 +322,7 @@ and its section.
   `enableIf`, and a YAML bool literal is accepted in each of them; exactly one of `while`
   and `until`; `maxIterations` required, 1 to 1,000, from `Param.*` but not from `Steps.*`
   or `Loop.*`; no nested loops; a non-empty, acyclic body whose dependencies stay inside it;
-  `while` can't read body Steps; 1 to 32 variables, unique, not named `Iteration`, with no
+  `while` can't read body Steps; 1 to 32 variables, unique, not named `Iteration` or `Param`, with no
   `unit`, `initial` without `Loop.*` and only from the loop's dependencies, `next` with the
   variable's type; constraint properties valid for the type (all 12 types; none on `BOOL`,
   none from another type, `minValue` not above `maxValue`); `PATH` variables through
@@ -335,7 +335,37 @@ and its section.
   any body Step; outside Steps and job outputs read loop outputs, never body Steps, and
   need a dependency on the loop; `Loop.*` only in the loop and its body (not in the loop's
   `enableIf` or `maxIterations`, a top-level Step, a job output, or a Job Environment), and
-  only the loop's own variables; no `TaskParam` or undeclared outputs of a loop.
+  only the loop's own variables; no `TaskParam` of a loop without a `parameterSpace`, and no
+  undeclared outputs of a loop.
+- **Loop strands** (`job_templates/3.8*--*parameter-space*`, `*loop-param*`,
+  `3.8.4--raw-loop-param-path`, `3.8.4--loop-taskparam-path-in-template-scope`,
+  `jobs/3.8.5--strand*`; RFC 0013 §Strands and Design Choice 13): a loop may have a
+  `parameterSpace` with `INT`, `STRING`, and `PATH` parameters and a `combination`, but no
+  `CHUNK[INT]` parameter (the test lists `TASK_CHUNKING`); its ranges read the `Output`,
+  `TaskParam`, and `TaskFailed` of the loop's dependencies, and not another Step, a body Step,
+  `Loop.Param.*`, or a loop variable. `Loop.Param.*` and `RawLoop.Param.*` are read in the body
+  and in `while` and, unlike other `Loop.*` values, in `initial` (which still can't read
+  `Loop.Iteration` or a variable), but not in the loop's `enableIf` or `maxIterations`, an
+  `environment:` entry, or a Step after the loop, and not at all in a loop without a
+  `parameterSpace` or for an undeclared name; a `PATH` one only through `RawLoop.Param.*` in
+  TEMPLATE scope (a body Step's `let`, the loop's `initial`), as is a `PATH` loop parameter's
+  `TaskParam` in a consumer's `let`. A loop with strands may not have a `LIST[LIST[INT]]`
+  output, under `LAST` or `APPEND`, nor a `LAST` output with `while`, but may have a
+  `LIST[LIST[INT]]` variable; its `LAST` `INT` output is a `list[int]` (`sum` accepts it and
+  `range` doesn't) and its `APPEND` output a list of lists; `Steps.<L>.TaskParam.*` is
+  available to a consumer and a job output, and `TaskFailed` is not. At run time: strands
+  with their own number of iterations, their own `Loop.Iteration`, `Loop.Param.*`, and
+  variables from their own `initial`; ragged `APPEND` lists; outputs and `TaskParam` in the
+  space's order, also for `A * B`; strands from a dependency's output and from a `CONTINUE`
+  dependency's failed Tasks; zero strands, with `[]` outputs and no `minLength` check; a
+  zero-iteration strand of a `while` loop, contributing `[]`, and its `minLength` failing the
+  loop; a strand reaching `maxIterations`, a failed body Task in one strand, and a `fail(...)`
+  in one strand's `next`, each failing the loop; an error in the space, and an `initial` that
+  fails for one strand, failing Job creation when known then and the loop at binding
+  otherwise; a skipped loop's `null` outputs and `TaskParam`; a body Step's `enableIf`, range,
+  and Step Environment reading `Loop.Param.*`; a chunked body Step per strand; a caught
+  failure in one strand; a consumer that fans out over `TaskParam` and indexes the outputs; a
+  mapped `PATH` loop parameter; and the 1 MiB floor on loop values held per strand.
 - **Running loops** (`jobs/3.8.5--*`): `until` after each iteration, with `APPEND`
   history, `LAST` final value, and `Loop.Iteration` from 0; `while` before each iteration,
   including zero iterations (`LAST` is `null`, `APPEND` is `[]`), and an `APPEND` output's
