@@ -848,7 +848,8 @@ anything, under the rules below and [RFC 0011 §Job outputs](0011-control-flow.m
   Step's `TaskFailed`, or any of its `Output` or `RawOutput` symbols, has evaluated a materialization group whose inputs
   include one of those symbols, or has started a Task. Job outputs don't count ([RFC 0011 §Job
   outputs](0011-control-flow.md#job-outputs) item 5). A Step that only depends on the Step and reads none of these
-  consumes nothing.
+  consumes nothing. A loop's *until*, *next*, and output *value*s consume it too ([RFC 0013 §Retries and
+  re-runs](0013-step-loops.md#retries-and-re-runs)).
     1. If the failure has not been consumed, a retry that succeeds commits its values as any successful attempt does.
        The Task is `SUCCEEDED`, its `TaskFailed` value, or its element of the `TaskFailed` list, becomes `false`, the
        Step's outputs become its Tasks' values if no other Task is still failed, and, if the Step has already succeeded,

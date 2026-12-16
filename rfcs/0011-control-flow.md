@@ -214,9 +214,10 @@ A `FAILED` Step can still become `SUCCEEDED` if a retry or requeue of its failed
 outputs](#job-outputs) item 4); the diagram omits that edge. A Step that failed because a materialization group failed
 has no failed Tasks to retry and stays `FAILED`. A Step whose *onFailure* is `CONTINUE` is not made `FAILED` by its
 Tasks' final failures. It stays `RUNNING` until each of its Tasks has succeeded or failed finally, and then ends
-`SUCCEEDED`, possibly with failed Tasks. Canceling is not caught: canceling the Step or the Job before the Step ends,
-including when the Job fails, keeps it from ending `SUCCEEDED`, and so does a Task that a user cancels individually
-while it stays canceled (see [Continuing after Task failures](#continuing-after-task-failures-onfailure) items 2 and 3).
+`SUCCEEDED`, possibly with failed Tasks. Canceling is not caught: canceling the Step or the Job before the Step ends, or
+a Task that the scheduler cancels because the Job has failed, keeps it from ending `SUCCEEDED`, and so does a Task that
+a user cancels individually while it stays canceled (see [Continuing after Task
+failures](#continuing-after-task-failures-onfailure) items 2 and 3).
 
 `SKIPPED` and a zero-Task `SUCCEEDED` both satisfy `dependsOn`, and so does a `SUCCEEDED` Step with failed Tasks.
 `FAILED` does not. A Step whose `enableIf` is absent or decided at Job creation goes directly to `SKIPPED` (if it is
@@ -996,9 +997,11 @@ This RFC is additive and gated by the `CONTROL_FLOW` extension name declared und
    are known (at the latest, when the Step is bound), or create the Step first and fill it in. The specification
    states the observable contract.
 10. **Composable.** The design composes with `TASK_CHUNKING`, `WRAP_ACTIONS`, and a future `TASK_DEPENDENCIES`
-    extension. The one addition for `TASK_CHUNKING` is a selector on each directive naming the Task of the chunk, with,
-    under *onFailure* `CONTINUE`, the rule that each Task of a failed chunk that had not already succeeded has
-    `TaskFailed` `true` once its failure is final.
+    extension. The additions for `TASK_CHUNKING` are a selector on each directive naming the Task of the chunk and,
+    under *onFailure* `CONTINUE`, the rules for a failed, canceled, or retried chunk, under which each Task of a failed
+    chunk that had not already succeeded has `TaskFailed` `true` once its failure is final ([RFC 0012 §Chunked
+    Steps](0012-step-output-variables.md#chunked-steps) item 3 and [§Retries and
+    re-runs](0012-step-output-variables.md#retries-and-re-runs)).
 11. **Prompt delivery.** A runtime can validate and forward each value as soon as the Task reports it, so the values
     are at the scheduler when the Task ends, and figures such as metrics can be shown while it runs.
 12. **Early visibility.** A waiting Step's Tasks, and separately its host requirements, are known as soon as the
@@ -1364,10 +1367,10 @@ which Tasks failed. It is the same idea as Metaflow's `@catch`, GitHub Actions' 
   only the Step goes on.
 * **Cancellation and binding failures are not caught.** Before the Step ends, a Task that a user cancels, or that the
   scheduler cancels because the Step or the Job is canceled or the Job has failed, is not caught: canceling is a
-  decision about the Job, not a result of the Task. A retry of an already-caught Task that a user cancels individually,
-  and any canceled retry once the Step has ended `SUCCEEDED`, counts as a failed retry instead (see [Continuing after
-  Task failures](#continuing-after-task-failures-onfailure) item 2). A Task that the scheduler stops on its own account,
-  such as when its host is lost or it reaches a run-time limit, and doesn't retry, has failed, and is caught. A
+  decision about the Job, not a result of the Task. If a user individually cancels a retry of an already-caught Task, or
+  any retry is canceled once the Step has ended `SUCCEEDED`, the retry counts as a failed retry instead (see [Continuing
+  after Task failures](#continuing-after-task-failures-onfailure) item 2). A Task that the scheduler stops on its own
+  account, such as when its host is lost or it reaches a run-time limit, and doesn't retry, has failed, and is caught. A
   materialization group that fails, including a Task count over a scheduler limit, happens before or instead of the
   Tasks, so there is no Task for `TaskFailed` to mark, and it still fails the Step.
 * **After the scheduler's retries.** The specification leaves retries to the scheduler, so it says only that a failure
@@ -2331,15 +2334,16 @@ A Step's *onFailure* says whether a Task's final failure fails the Step (`FAIL`,
       canceled, the Step doesn't end `SUCCEEDED` and its dependents don't run, and a scheduler shows the Step as it
       would without *onFailure*. A retry of such a Task that succeeds or fails finally lets the Step complete.
 
-      A retry of a Task whose failure was already caught that a user cancels individually counts as a failed retry, not
-      a canceled Task. Once the Step has ended `SUCCEEDED`, any canceled retry of one of its Tasks counts as a failed
-      retry, whatever canceled it, so the Step stays `SUCCEEDED` ([RFC 0012 §Retries and
+      If a user individually cancels a retry of a Task whose failure was already caught, the retry counts as a failed
+      retry, not a canceled Task. Once the Step has ended `SUCCEEDED`, any canceled retry of one of its Tasks counts as
+      a failed retry, whatever canceled it, so the Step stays `SUCCEEDED` ([RFC 0012 §Retries and
       re-runs](0012-step-output-variables.md#retries-and-re-runs)).
     * A materialization group that fails, including a Task count over a scheduler limit ([How a Step is
       bound](#how-a-step-is-bound) item 3 and [Limits](#limits)). No Task has run, and the Step fails.
 
    A failure that is not a Task's, such as an Environment's `onExit` that fails after its Session's Tasks have
-   succeeded, is outside *onFailure*: it has whatever effect it has without it.
+   succeeded, is outside *onFailure*: it has whatever effect it has without it, and a scheduler that records it against
+   a Task doesn't make it a caught failure.
 3. **The Step.** Under `CONTINUE`, the Step stays `RUNNING`, including while a retry of one of its Tasks is pending or
    running, until each of its Tasks has succeeded or failed finally, and then completes; while one is canceled, item 2
    applies instead. If every Task succeeded, it ends as under `FAIL`. If any failed finally, the Step ends `SUCCEEDED`
@@ -2370,7 +2374,9 @@ With `TASK_CHUNKING`, a chunk that fails fails each of its Tasks that had not al
 canceled, not caught ([RFC 0012 §Chunked Steps](0012-step-output-variables.md#chunked-steps) item 3). Job outputs over a
 Step whose *onFailure* is `CONTINUE` are in [Job outputs](#job-outputs) items 1, 4, and 5, a subspace dependency on it
 with `TASK_DEPENDENCIES` is in [Composition with `TASK_DEPENDENCIES`](#composition-with-task_dependencies) item 5, and a
-body Step of a loop with *onFailure* is in [RFC 0013 §Failure](0013-step-loops.md#failure).
+body Step of a loop with *onFailure* is in [RFC 0013 §Failure](0013-step-loops.md#failure). When a loop's expressions
+consume a caught failure, of a body Step or of a Step the loop depends on, is in [RFC 0013 §Retries and
+re-runs](0013-step-loops.md#retries-and-re-runs).
 
 > **TODO (deferred): the succeeded Tasks' values, and loops.** An output that declares a default for a failed Task's
 > element would let a `CONTINUE` Step give full lists rather than `null`, which a sweep that tolerates failures needs to
@@ -2511,7 +2517,8 @@ an expression over the Job's parameters and its Steps' outputs. A Task never wri
    re-runs](0012-step-output-variables.md#retries-and-re-runs)), the scheduler re-evaluates every job output that
    references the Task's Step and replaces its value. If a re-evaluation fails, the values of the re-run or retry stay
    committed, the job output keeps its earlier value and is marked stale, and the Job fails as in item 3, including a
-   Job that had already succeeded. If it succeeds, a Job that a job output had already failed stays failed (item 4).
+   Job that had already succeeded. If it succeeds, a Job that a job output had already failed stays failed (items 3 and
+   4).
 6. **Paths.** A `PATH` or `LIST[PATH]` job output built from `PATH` values is in the submission path context,
    because every `PATH` value it can read (`RawParam.*`, `Steps.*.RawOutput.*`, `Steps.*.TaskRawParam.*`) is. A value
    built from a `STRING`, which EXPR converts implicitly to `path`, is whatever that string holds, so a path that a
@@ -2559,8 +2566,8 @@ A re-run of a Task does not move a `SUCCEEDED` Step out of `SUCCEEDED` (see
 A Step whose *onFailure* is `CONTINUE` is not made `FAILED` by its Tasks' final failures. It stays `RUNNING`, including
 while a retry of one of its Tasks is pending or running, until each of its Tasks has succeeded or failed finally, and
 then ends `SUCCEEDED`, with any failed Tasks shown as `FAILED`. Canceling is not caught: canceling the Step or the Job
-before the Step ends, including when the Job fails, keeps it from ending `SUCCEEDED`, and so does a Task that a user
-cancels individually while it stays canceled (see [Continuing after Task
+before the Step ends, or a Task that the scheduler cancels because the Job has failed, keeps it from ending `SUCCEEDED`,
+and so does a Task that a user cancels individually while it stays canceled (see [Continuing after Task
 failures](#continuing-after-task-failures-onfailure) items 2 and 3). The wiki adds this to How Jobs Are Run §Step States
 and Step Input Binding, with the rules for which failures are caught, and points to Template Schemas §3.9 for the rest.
 
