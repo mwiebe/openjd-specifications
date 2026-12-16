@@ -2328,10 +2328,11 @@ A Step's *onFailure* says whether a Task's final failure fails the Step (`FAIL`,
    other Tasks run in other Sessions. These are not caught:
     * Canceling before the Step has ended. A Task canceled before its Step ends is not caught, whether the Step or the
       Job is canceled, the scheduler cancels it because the Job has failed, such as after a job output fails ([Job
-      outputs](#job-outputs) item 3), in which case it is canceled with the Job, or a user cancels it individually.
-      While any of the Step's Tasks is canceled, the Step doesn't end `SUCCEEDED`, whatever the states of its other
-      Tasks, its dependents don't run, and a scheduler shows the Step as it would without *onFailure*. A retry or
-      requeue of such a Task that succeeds or fails finally lets the Step complete.
+      outputs](#job-outputs) item 3), or a user cancels it individually. A Task that the scheduler cancels because the
+      Job has failed is canceled with the Job. While any of the Step's Tasks is canceled, the Step doesn't end
+      `SUCCEEDED`, whatever the states of its other Tasks, its dependents don't run, and a scheduler shows the Step as
+      it would without *onFailure*. A retry or requeue of such a Task that succeeds or fails finally lets the Step
+      complete.
 
       If a user individually cancels a retry of a Task whose failure was already caught, the retry counts as a failed
       retry, not a canceled Task. Once the Step has ended `SUCCEEDED`, any canceled retry of one of its Tasks counts as
@@ -2370,11 +2371,13 @@ A Step's *onFailure* says whether a Task's final failure fails the Step (`FAIL`,
 
 With `TASK_CHUNKING`, a chunk that fails fails each of its Tasks that had not already succeeded, so each of them has
 `TaskFailed` `true` once its failure is final, while a chunk canceled by a user or with its Step or Job has its Tasks
-canceled, not caught ([RFC 0012 §Chunked Steps](0012-step-output-variables.md#chunked-steps) item 3). Job outputs over a
-Step whose *onFailure* is `CONTINUE` are in [Job outputs](#job-outputs) items 1, 4, and 5, a subspace dependency on it
-with `TASK_DEPENDENCIES` is in [Composition with `TASK_DEPENDENCIES`](#composition-with-task_dependencies) item 5, and a
-body Step of a loop with *onFailure* is in [RFC 0013 §Failure](0013-step-loops.md#failure). When a loop's expressions
-consume a caught failure, of a body Step or of a Step the loop depends on, is in [RFC 0013 §Retries and
+canceled, not caught ([RFC 0012 §Chunked Steps](0012-step-output-variables.md#chunked-steps) item 3); for a canceled
+retry of caught Tasks, see item 2, and for a retried chunk that mixes caught and succeeded Tasks, [RFC 0012 §Retries and
+re-runs](0012-step-output-variables.md#retries-and-re-runs). Job outputs over a Step whose *onFailure* is `CONTINUE` are
+in [Job outputs](#job-outputs) items 1, 4, and 5, a subspace dependency on it with `TASK_DEPENDENCIES` is in
+[Composition with `TASK_DEPENDENCIES`](#composition-with-task_dependencies) item 5, and a body Step of a loop with
+*onFailure* is in [RFC 0013 §Failure](0013-step-loops.md#failure). When a loop's expressions consume a caught failure,
+of a body Step or of a Step the loop depends on, is in [RFC 0013 §Retries and
 re-runs](0013-step-loops.md#retries-and-re-runs).
 
 > **TODO (deferred): the succeeded Tasks' values, and loops.** An output that declares a default for a failed Task's
