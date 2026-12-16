@@ -1203,15 +1203,16 @@ for loop variables.
   Step fails. The exception is an instance of a body Step whose *onFailure* is `CONTINUE`: a failed attempt of one of
   its Tasks, final or not, fails neither the instance nor the loop ([RFC 0011 §Continuing after Task
   failures](0011-control-flow.md#continuing-after-task-failures-onfailure)). Once each of its Tasks has succeeded or
-  failed finally, the instance is `SUCCEEDED`, and the iteration's boundary can read its `TaskFailed`, as in
-  `until: "not any(Steps.Render.TaskFailed)"`. Its `Output` is `null` if any of its Tasks failed finally. A boundary
-  expression that then evaluates to `null`, such as a loop output *value* that passes the output through, fails the
-  loop finally (see [The iteration boundary](#the-iteration-boundary)), and so does one that fails on `null`, such as
-  arithmetic or a reduction over it. Such an expression guards with `TaskFailed` or `or`, as any reader of a `T?` symbol
-  does. A group of such an instance that fails to evaluate still fails the loop, and a canceled Task still keeps
-  the instance from succeeding, so the iteration doesn't complete, as [RFC 0011 §Continuing after Task
+  failed finally, the instance is `SUCCEEDED`, and the iteration's boundary can read its `TaskFailed`, as in `until:
+  "not any(Steps.Render.TaskFailed)"`. Its `Output` is `null` if any of its Tasks failed finally. A boundary expression
+  that then evaluates to `null`, such as a loop output *value* that passes the output through, fails the loop finally
+  (see [The iteration boundary](#the-iteration-boundary)), and so does one that fails on `null`, such as arithmetic or a
+  reduction over it. Such an expression guards with `TaskFailed` or `or`, as any reader of a `T?` symbol does. A group
+  of such an instance that fails to evaluate still fails the loop, and a canceled Task still keeps the instance from
+  succeeding, so the iteration doesn't complete, as [RFC 0011 §Continuing after Task
   failures](0011-control-flow.md#continuing-after-task-failures-onfailure) item 2 says; under that item, a retry of a
-  Task whose failure was already caught that a user cancels individually is a failed retry, not a canceled Task.
+  Task whose failure was already caught that a user individually cancels, and any canceled retry once the instance has
+  succeeded, each count as a failed retry, not a canceled Task.
 * An error in one of the loop's own groups (*enableIf*, *maxIterations*, an *initial*, or the first *while*) fails the
   loop at once, or fails Job creation if the group is evaluated then (see [Loop binding](#loop-binding)).
 * Exceeding a limit of [Limits](#limits) item 2 or 4 fails the loop; for item 4 checked at Job creation, it fails Job
@@ -1266,13 +1267,13 @@ the next iteration was built from them. In the same way, a caught failure of a T
 Step's *onFailure* is `CONTINUE`, is consumed once such an expression of that instance's iteration that references the
 Step's `TaskFailed`, `Output`, or `RawOutput` has been evaluated, and a caught failure of a Task of one of the loop's
 dependencies, whose *onFailure* is `CONTINUE`, is consumed once any such expression that references that Step's
-`TaskFailed`, `Output`, or `RawOutput` has been evaluated. A retry of that Task that succeeds afterward is reported as
-failed, under RFC 0012's rule for a retry of a caught failure. Loop variables and loop outputs are never re-evaluated,
-and an iteration is never run again. A failed attempt of a Task of the iteration in progress that has not yet succeeded
-may be retried as any Task's may, and the loop recovers as [Failure](#failure) describes; for a body Step whose
-*onFailure* is `CONTINUE` the loop has not failed, so there is nothing to recover. A re-run of a body Task that has
-already succeeded leaves its instance `SUCCEEDED`, as RFC 0012 says, so it never fails the loop and the boundary does
-not wait for it (see [Failure](#failure)).
+`TaskFailed`, `Output`, or `RawOutput` has been evaluated. In either case, a retry of the Task that succeeds afterward
+is reported as failed, under RFC 0012's rule for a retry of a caught failure. Loop variables and loop outputs are never
+re-evaluated, and an iteration is never run again. A failed attempt of a Task of the iteration in progress that has not
+yet succeeded may be retried as any Task's may, and the loop recovers as [Failure](#failure) describes; for a body Step
+whose *onFailure* is `CONTINUE` the loop has not failed, so there is nothing to recover. A re-run of a body Task that
+has already succeeded leaves its instance `SUCCEEDED`, as RFC 0012 says, so it never fails the loop and the boundary
+does not wait for it (see [Failure](#failure)).
 
 #### Limits
 
