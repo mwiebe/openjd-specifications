@@ -1,0 +1,61 @@
+# Template Schemas §9.10 constraint 1, at Job creation: whether the ANY_HOST
+# Service Central's Sessions enter the Job Environment Client, which lists the
+# WITH_CONSUMERS Service Local, depends on the Job Parameter UseClient, so
+# template validation cannot decide the dependency and the Job is checked when
+# it is created. With UseClient true, Central depends on Local, and the Job is
+# rejected. With false, Central does not enter Client, and the Job is valid.
+# Local declines Client, since it cannot wait for itself.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [SERVICE, COLOCATED_SERVICE, ENV_PARAMS, EXPR]
+  name: AnyHostOnWithConsumersAtJobCreation
+  parameterDefinitions:
+  - name: UseClient
+    type: BOOL
+    default: false
+  jobEnvironments:
+  - name: Client
+    dependencies:
+    - service: Local
+    variables:
+      LOCAL_PORT: "{{ Service.Local.main.port }}"
+    script:
+      actions:
+        onEnter:
+          command: python
+          args: ["-c", "print('CLIENT_ENTER')"]
+  services:
+  - name: Local
+    placement: WITH_CONSUMERS
+    dependencies:
+    - environment: Client
+      enableIf: false
+    ports:
+    - name: main
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import socket,sys,time\ns = socket.socket()\ns.bind((sys.argv[1], int(sys.argv[2])))\ns.listen(4)\ntime.sleep(600)", "{{ Service.Local.main.bindAddress }}", "{{ Service.Local.main.port }}"]
+  - name: Central
+    dependencies:
+    - environment: Client
+      enableIf: Param.UseClient
+    ports:
+    - name: main
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import socket,sys,time\ns = socket.socket()\ns.bind((sys.argv[1], int(sys.argv[2])))\ns.listen(4)\ntime.sleep(600)", "{{ Service.Central.main.bindAddress }}", "{{ Service.Central.main.port }}"]
+  steps:
+  - name: Use
+    dependencies:
+    - service: Central
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "print('TASK_RAN')", "{{ Service.Central.main.connectAddress }}"]
+parameters:
+  UseClient: "true"
