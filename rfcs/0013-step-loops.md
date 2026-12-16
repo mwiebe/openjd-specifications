@@ -870,11 +870,11 @@ Where:
     3. No two elements in this list may have the same value for the `name` property.
 
 A `<StepLoop>` has no other properties: in particular no `script`, `parameterSpace`, `hostRequirements`,
-`stepEnvironments`, `let`, or *onFailure* ([RFC 0011 Design Choice
-14](0011-control-flow.md#14-a-step-may-continue-after-its-tasks-fail)); its body Steps may have *onFailure*. Its
+`stepEnvironments`, `let`, or `onFailure` ([RFC 0011 Design Choice
+14](0011-control-flow.md#14-a-step-may-continue-after-its-tasks-fail)); its body Steps may have `onFailure`. Its
 `dependencies` may not have an `environment:` entry (RFC 0010): a loop has no Sessions, so it requests no Environment,
 and it has no Environment selection (see [RFC 0011 §`<Environment>`](0011-control-flow.md#environment)). Its body Steps
-may have them.
+may have `environment:` entries.
 
 Where the base specification and RFC 0011 speak of a Step as a node of the step graph, by its name, its
 `dependencies`, its *enableIf*, its state, or the `dependsOn` of another Step, a loop is a Step. It has no Tasks,
@@ -1442,11 +1442,12 @@ What this RFC does differently:
   including a full run, the CLI's selection of a single top-level loop, and `--run-dependencies` for a `--step` that is
   not a loop, `--maximum-tasks` applies to each body Step instance as it does to any Step. A body Step instance that did
   not run all its Tasks is incomplete. The other instances of its iteration follow the CLI's usual rule for an
-  incomplete producer: only the Steps that read the incomplete instance's outputs are blocked. A failure of another
-  instance of the iteration fails the loop as usual. The iteration never completes, so the boundary is not evaluated,
-  the loop is reported as blocked by an incomplete body Step instance, and every Step that depends on the loop is
-  blocked behind it, as for a blocked dependency. `--step` naming a body Step is rejected with an error that names its
-  loop, because a body Step runs only within its loop's iterations. `openjd summary` reports a loop's bound and body.
+  incomplete producer: only the Steps that read the incomplete instance's outputs, or its `TaskFailed`, are blocked. A
+  failure of another instance of the iteration fails the loop as usual. The iteration never completes, so the boundary
+  is not evaluated, the loop is reported as blocked by an incomplete body Step instance, and every Step that depends on
+  the loop is blocked behind it, as for a blocked dependency. `--step` naming a body Step is rejected with an error that
+  names its loop, because a body Step runs only within its loop's iterations. `openjd summary` reports a loop's bound
+  and body.
 - **Schedulers**: Creating body Step instances as iterations start, running iterations in order, evaluating the
   boundary, storing the loop variables and outputs, and showing iterations. A scheduler whose Jobs have a fixed set
   of Steps from submission must add the ability to create Steps while a Job runs, or represent each iteration's

@@ -12,14 +12,15 @@ Conformance tests for the draft `CONTROL_FLOW` extension defined in
 > prototype of openjd-rs, built on its `ENV_PARAMS` prototype, fails only 22 tests here, all
 > among the 30 tests of a Step's `onFailure` and `Steps.<S>.TaskFailed` (see *Continuing after
 > Task failures* below), which it doesn't implement yet: it rejects `onFailure` as an unknown
-> field, so the 22 tests that need it accepted fail, and the other 8, which expect a rejected
-> template, pass without testing the rule. No released implementation supports `CONTROL_FLOW`
-> yet. The `ENV_PARAMS` prototype of openjd-rs checked the `ENV_PARAMS` parts of the new
-> Environment tests whose only other `CONTROL_FLOW` feature is a Step's `enableIf` that reads
-> Job Parameters: with `CONTROL_FLOW` and that `enableIf` removed, it reports every check that
-> the test defers for a Step not known to be enabled, and with that Step removed, the rest of
-> the Job runs. The tests were written from the RFC text. If a test and the RFC disagree, the
-> RFC wins: fix the test, or raise the question on the RFC.
+> field and `TaskFailed` as an unknown symbol, so the 22 tests that need it accepted fail, and
+> the other 8, which expect a rejected template, pass without testing the rule. No released
+> implementation supports `CONTROL_FLOW` yet. The `ENV_PARAMS` prototype of openjd-rs checked
+> the `ENV_PARAMS` parts of the new Environment tests whose only other `CONTROL_FLOW` feature
+> is a Step's `enableIf` that reads Job Parameters: with `CONTROL_FLOW` and that `enableIf`
+> removed, it reports every check that the test defers for a Step not known to be enabled, and
+> with that Step removed, the rest of the Job runs. The tests were written from the RFC text.
+> If a test and the RFC disagree, the RFC wins: fix the test, or raise the question on the
+> RFC.
 
 ## What this extension does
 
@@ -288,26 +289,27 @@ and its section.
   only for a Step whose `onFailure` is `CONTINUE` (not `FAIL` or none, nor a loop), and only
   from a direct dependency. It is `bool` for a Step without a `parameterSpace` and
   `list[bool]` for one with, which is a type error as an `enableIf`; a conditional Step's is
-  `bool?`, which an `enableIf` accepts. The tests read it in an `enableIf`, a range, a `let`,
-  and job outputs. At run time, with no retries in `openjd run`, so that a Task's first
-  failure is final: one failing Task of a fan-out, or every Task, is caught, the Step's other
-  Tasks run, and its dependent runs; a Task that exits non-zero, reaches its `timeout`, prints
-  a directive with an undeclared name, leaves a `ONCE` output unreported, or fails on a format
-  string resolved when it starts is caught; a Step with zero Tasks has a `TaskFailed` of `[]`;
-  `onFailure: FAIL` written out still blocks the dependent; a dependent fans out over the
-  failed Tasks or reads a single Task's `bool`; the outputs are `null` if a Task failed finally, even
-  one that reported a value before failing, and full lists, with `TaskFailed` all `false`,
-  when none did; every Step after a caught failure runs (`3.9--continue-job-succeeds`, which
-  can't check the run's exit status, since the runner checks only output for a test that isn't
-  `.invalid.`); a skipped Step's `TaskFailed` is `null`; a range that fails at step input
-  binding is not caught; both Tasks of a failed chunk are marked failed; a body Step's caught
-  failure lets its loop go on, and a loop output collects its `TaskFailed`; and a job output
-  that sums a caught Step's `null` output fails the run, while one that guards with
-  `TaskFailed` is accepted and lets a later Step run. The failing one also reads a Step that
-  runs only after the caught failure, so an implementation that fails the producer Step
-  instead doesn't pass it. Neither test can show that the job output itself decided the run's
-  exit status (the runner checks a valid test's output only, and *Ambiguities* item 5 leaves
-  open whether dependents may be dispatched before a job output is evaluated).
+  `bool?`, which an `enableIf` accepts. The tests read it in an `enableIf`, a range, a
+  `let`, and job outputs. At run time, with no retries in `openjd run`, so that a Task's
+  first failure is final: one failing Task of a fan-out, or every Task, is caught, the
+  Step's other Tasks run, and its dependent runs; a Task that exits non-zero, reaches its
+  `timeout`, prints a directive with an undeclared name, leaves a `ONCE` output unreported,
+  or fails on a format string resolved when it starts is caught; a Step with zero Tasks has
+  a `TaskFailed` of `[]`; `onFailure: FAIL` written out still blocks the dependent; a
+  dependent fans out over the failed Tasks or reads a single Task's `bool`; the outputs are
+  `null` if a Task failed finally, even one that reported a value before failing, and full
+  lists, with `TaskFailed` all `false`, when none did; every Step after a caught failure
+  runs (`3.9--continue-job-succeeds`, which can't check the run's exit status, since the
+  runner checks only output for a test that isn't `.invalid.`); a skipped Step's
+  `TaskFailed` is `null`; a range that fails at step input binding is not caught; both Tasks
+  of a failed chunk are marked failed; a body Step's caught failure lets its loop go on, and
+  a loop output collects its `TaskFailed`; and a job output that sums a caught Step's `null`
+  output fails the run, while one that guards with `TaskFailed` is accepted and lets a later
+  Step run. The failing one also reads a Step that runs only after the caught failure, so an
+  implementation that fails the producer Step instead doesn't pass it. Neither test can show
+  that the job output itself decided the run's exit status (the runner checks a valid test's
+  output only, and *Ambiguities* item 5 leaves open whether dependents may be dispatched
+  before a job output is evaluated).
 - **Loop schema** (`1.1--loop-*`, `job_templates/3.8--*`, `3.8.1--*`, `3.8.2--*`,
   `3.8.3--*`): gating; no `script` or `parameterSpace` on a loop; names unique across
   top-level Steps, loops, and body Steps (also across two loops, and a loop and its own body
