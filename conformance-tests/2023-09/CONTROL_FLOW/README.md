@@ -5,14 +5,14 @@ Conformance tests for the draft `CONTROL_FLOW` extension defined in
 [RFC 0012 — Step Output Variables](../../../rfcs/0012-step-output-variables.md), and
 [RFC 0013 — Step Loops](../../../rfcs/0013-step-loops.md).
 
-> **Status.** There are 600 tests: 4 in `env_templates`, 300 in `job_templates`, and 296 in
+> **Status.** There are 601 tests: 4 in `env_templates`, 301 in `job_templates`, and 296 in
 > `jobs`. Every Job Template that lists `CONTROL_FLOW` lists `ENV_PARAMS`, except
 > `1.1--control-flow-without-env-params`, because a Job Template that lists `CONTROL_FLOW`
 > must also list `ENV_PARAMS` and `EXPR` (RFC 0011 Design Choice 13). The `CONTROL_FLOW`
-> prototype of openjd-rs, built on its `ENV_PARAMS` prototype, fails only 22 tests here, all
-> among the 30 tests of a Step's `onFailure` and `Steps.<S>.TaskFailed` (see *Continuing after
+> prototype of openjd-rs, built on its `ENV_PARAMS` prototype, fails only 23 tests here, all
+> among the 31 tests of a Step's `onFailure` and `Steps.<S>.TaskFailed` (see *Continuing after
 > Task failures* below), which it doesn't implement yet: it rejects `onFailure` as an unknown
-> field and `TaskFailed` as an unknown symbol, so the 22 tests that need it accepted fail, and
+> field and `TaskFailed` as an unknown symbol, so the 23 tests that need it accepted fail, and
 > the other 8, which expect a rejected template, pass without testing the rule. No released
 > implementation supports `CONTROL_FLOW` yet. The `ENV_PARAMS` prototype of openjd-rs checked
 > the `ENV_PARAMS` parts of the new Environment tests whose only other `CONTROL_FLOW` feature
@@ -282,7 +282,7 @@ and its section.
   single `{{ }}` expression whose result is a `range_expr` has only its canonical form
   (`jobs/2.17--job-output-range-expr-*`).
 - **Continuing after Task failures** (`job_templates/1.1--onfailure-*`, `3--onfailure-*`,
-  `3.8--*onfailure*`, `3.8.4--loop-taskfailed`, `7.3.1--taskfailed-*`, `jobs/3.9--*`,
+  `3.8--*onfailure*`, `3.8.4--loop-*taskfailed`, `7.3.1--taskfailed-*`, `jobs/3.9--*`,
   `jobs/3.8.5--continue-*`, `jobs/2.17--*-caught-step-output*`; RFC 0011 §Continuing after
   Task failures, Template Schemas §3.9): `onFailure` is `FAIL` or `CONTINUE`, needs
   `CONTROL_FLOW`, and is not allowed on a loop but is on a body Step; `Steps.<S>.TaskFailed`
@@ -290,7 +290,8 @@ and its section.
   from a direct dependency. It is `bool` for a Step without a `parameterSpace` and
   `list[bool]` for one with, which is a type error as an `enableIf`; a conditional Step's is
   `bool?`, which an `enableIf` accepts. The tests read it in an `enableIf`, a range, a
-  `let`, and job outputs. At run time, with no retries in `openjd run`, so that a Task's
+  `let`, job outputs, and a loop's `while`, `initial`, `next`, and output `value` for a Step
+  the loop depends on. At run time, with no retries in `openjd run`, so that a Task's
   first failure is final: one failing Task of a fan-out, or every Task, is caught, the
   Step's other Tasks run, and its dependent runs; a Task that exits non-zero, reaches its
   `timeout`, prints a directive with an undeclared name, leaves a `ONCE` output unreported,
@@ -300,15 +301,15 @@ and its section.
   `null` if a Task failed finally, even one that reported a value before failing, and full
   lists, with `TaskFailed` all `false`, when none did; every Step after a caught failure
   runs (`3.9--continue-job-succeeds`, which can't check the run's exit status, since the
-  runner checks only output for a test that isn't `.invalid.`); a skipped Step's
+  runner can't assert that a run succeeded); a skipped Step's
   `TaskFailed` is `null`; a range that fails at step input binding is not caught; both Tasks
   of a failed chunk are marked failed; a body Step's caught failure lets its loop go on, and
   a loop output collects its `TaskFailed`; and a job output that sums a caught Step's `null`
   output fails the run, while one that guards with `TaskFailed` is accepted and lets a later
   Step run. The failing one also reads a Step that runs only after the caught failure, so an
   implementation that fails the producer Step instead doesn't pass it. Neither test can show
-  that the job output itself decided the run's exit status (the runner checks a valid test's
-  output only, and *Ambiguities* item 5 leaves open whether dependents may be dispatched
+  that the job output itself decided the run's exit status (the runner can't assert that a
+  run succeeded, and *Ambiguities* item 5 leaves open whether dependents may be dispatched
   before a job output is evaluated).
 - **Loop schema** (`1.1--loop-*`, `job_templates/3.8--*`, `3.8.1--*`, `3.8.2--*`,
   `3.8.3--*`): gating; no `script` or `parameterSpace` on a loop; names unique across
@@ -451,8 +452,10 @@ and its section.
   one that a scheduler stops on its own account, which is caught; an Environment that a
   Session can't enter; retries of a caught failure, before and after it is consumed; when a
   failure counts as final under a scheduler's retries; a scheduler's display of a succeeded
-  Step or Job with failed Tasks; the null-discard warning for a `CONTINUE` Step's outputs; and
-  a subspace dependency on a caught Task with `TASK_DEPENDENCIES`.
+  Step or Job with failed Tasks; the null-discard warning for a `CONTINUE` Step's outputs; a
+  Job failed by a job output staying failed after a retry; an Environment's `onExit` failure,
+  which is outside `onFailure`; and a subspace dependency on a caught Task with
+  `TASK_DEPENDENCIES`.
 - Re-runs and retries, including the recovery of a loop, which is `FAILED` until every
   failed body Step instance of the iteration in progress has succeeded after a retry or
   requeue of its Tasks and then returns to `RUNNING`, and the rule that no recovery

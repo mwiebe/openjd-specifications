@@ -1209,7 +1209,9 @@ for loop variables.
   loop finally (see [The iteration boundary](#the-iteration-boundary)), and so does one that fails on `null`, such as
   arithmetic or a reduction over it. Such an expression guards with `TaskFailed` or `or`, as any reader of a `T?` symbol
   does. A group of such an instance that fails to evaluate still fails the loop, and a canceled Task still keeps
-  the instance from succeeding, so the iteration doesn't complete.
+  the instance from succeeding, so the iteration doesn't complete, as [RFC 0011 §Continuing after Task
+  failures](0011-control-flow.md#continuing-after-task-failures-onfailure) item 2 says; under that item, a retry of a
+  Task whose failure was already caught that a user cancels individually is a failed retry, not a canceled Task.
 * An error in one of the loop's own groups (*enableIf*, *maxIterations*, an *initial*, or the first *while*) fails the
   loop at once, or fails Job creation if the group is evaluated then (see [Loop binding](#loop-binding)).
 * Exceeding a limit of [Limits](#limits) item 2 or 4 fails the loop; for item 4 checked at Job creation, it fails Job
@@ -1260,15 +1262,17 @@ of the loop's dependencies, that a loop's *while*, *until*, *next*, *initial*, o
 found by symbol collection, is consumed once that expression has been evaluated, consistent with [RFC 0012 §Retries and
 re-runs](0012-step-output-variables.md#retries-and-re-runs). So a re-run of a Task of a completed iteration, after the
 loop has gone past its boundary, that succeeds with different values for a consumed output fails under rule 3, because
-the next iteration was built from them. In the same way, a caught failure of a Task of a body Step instance, or of one
-of the loop's dependencies, whose *onFailure* is `CONTINUE` is consumed once such an expression that references that
-Step's `TaskFailed`, `Output`, or `RawOutput` has been evaluated, so a retry of that Task that succeeds afterward is
-reported as failed, under RFC 0012's rule for a retry of a caught failure. Loop variables and loop outputs are never
-re-evaluated, and an iteration is never run again. A failed attempt of a Task of the iteration in progress that has not
-yet succeeded may be retried as any Task's may, and the loop recovers as [Failure](#failure) describes; for a body Step
-whose *onFailure* is `CONTINUE` the loop has not failed, so there is nothing to recover. A re-run of a body Task that
-has already succeeded leaves its instance `SUCCEEDED`, as RFC 0012 says, so it never fails the loop and the boundary
-does not wait for it (see [Failure](#failure)).
+the next iteration was built from them. In the same way, a caught failure of a Task of a body Step instance, where the
+Step's *onFailure* is `CONTINUE`, is consumed once such an expression of that instance's iteration that references the
+Step's `TaskFailed`, `Output`, or `RawOutput` has been evaluated, and a caught failure of a Task of one of the loop's
+dependencies, whose *onFailure* is `CONTINUE`, is consumed once any such expression that references that Step's
+`TaskFailed`, `Output`, or `RawOutput` has been evaluated. A retry of that Task that succeeds afterward is reported as
+failed, under RFC 0012's rule for a retry of a caught failure. Loop variables and loop outputs are never re-evaluated,
+and an iteration is never run again. A failed attempt of a Task of the iteration in progress that has not yet succeeded
+may be retried as any Task's may, and the loop recovers as [Failure](#failure) describes; for a body Step whose
+*onFailure* is `CONTINUE` the loop has not failed, so there is nothing to recover. A re-run of a body Task that has
+already succeeded leaves its instance `SUCCEEDED`, as RFC 0012 says, so it never fails the loop and the boundary does
+not wait for it (see [Failure](#failure)).
 
 #### Limits
 
@@ -1318,9 +1322,9 @@ exceed `maxIterations` fails; and a failure of a body Step instance of the itera
 failed attempt of a Task, final or not, of a body Step whose *onFailure* is `CONTINUE` does not fail its instance. Only
 a failure of the Tasks of a body Step instance of the iteration in progress can be recovered, by a retry or requeue of
 those Tasks. The section points to Template Schemas §3.8.5, the wiki's text of [Running a loop](#running-a-loop), for
-which failures are final, when each check of a loop is made, when a loop's expressions consume Step outputs, what a
-re-run during or after a loop changes, how Sessions run a loop's Step instances, how a loop is shown, and a loop's
-limits, rather than listing them.
+which failures are final, when each check of a loop is made, when a loop's expressions consume Step outputs and caught
+failures, what a re-run during or after a loop changes, how Sessions run a loop's Step instances, how a loop is shown,
+and a loop's limits, rather than listing them.
 
 ### Validation
 

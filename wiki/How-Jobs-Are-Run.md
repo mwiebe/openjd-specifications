@@ -305,8 +305,9 @@ Tasks. Its output variables are `null` to the Steps that read them if any Task f
 and `Steps.<StepName>.TaskFailed` tells those Steps which Tasks failed. An evaluation or check of step input binding
 that fails is not caught, and neither is canceling: canceling the Step or the Job before the Step ends, including when
 the Job fails, keeps the Step from succeeding, and so does a Task that a user cancels individually, while it stays
-canceled. [Template Schemas §3.9](2023-09-Template-Schemas#39-continuing-after-task-failures-extension-control_flow)
-gives the rules.
+canceled. A failure that is not a Task's, such as an Environment's `onExit` that fails after its Session's Tasks have
+succeeded, is outside `onFailure`. [Template Schemas
+§3.9](2023-09-Template-Schemas#39-continuing-after-task-failures-extension-control_flow) gives the rules.
 
 With CONTROL_FLOW, a Job succeeds when every one of its Steps, loops included, has succeeded or been skipped and every
 Job output whose inputs are concrete has been evaluated, and no evaluation of a Job output has failed. So a Job whose
@@ -337,6 +338,9 @@ The check is all or nothing: if any output falls under rule 3, nothing from the 
 Step it covers every Task of the re-run chunk. Values are the same if their converted, typed values are equal, a `PATH`
 value in its stored form in the submission path context ([Template Schemas
 §3.7.1](2023-09-Template-Schemas#371-reporting-output-values)). So a metric that no Step reads never blocks a re-run.
+In a Step whose `onFailure` is `CONTINUE` and one of whose Tasks failed finally, the output variables are `null`, yet a
+Step that read them has consumed every succeeded Task's outputs, because consumption depends only on what a Step
+references.
 Because a scheduler should, not must, evaluate a group as soon as its values are available, an eager and a lazy
 scheduler may disagree on whether an output has been consumed. What a re-run that commits new values does to the Job
 outputs that read the Step is in [Template Schemas
@@ -414,8 +418,8 @@ whose `onFailure` is `CONTINUE` doesn't fail its instance, so it doesn't fail th
 Step instance of the iteration in progress can be recovered, by a retry or requeue of those Tasks; which failures are
 final, and when each check of a loop is made, is also in §3.8.5.
 
-[Template Schemas §3.8.5](2023-09-Template-Schemas#385-running-a-loop) says when a Step output that a loop's
-expressions read counts as consumed for the re-run rules of [Step States and Step Input
+[Template Schemas §3.8.5](2023-09-Template-Schemas#385-running-a-loop) says when a Step output, or a caught Task
+failure, that a loop's expressions read counts as consumed for the re-run rules of [Step States and Step Input
 Binding](#step-states-and-step-input-binding), what a re-run during or after a loop changes, how Sessions run the Step
 instances of a loop, how a loop and its iterations are shown, and a loop's limits. See the [Template
 Schemas](2023-09-Template-Schemas#38-steploop-extension-control_flow) for the rest of a loop's definition.
