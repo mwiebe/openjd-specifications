@@ -1,0 +1,33 @@
+# RFC 0013 §The Loop.* scope rule 4: a loop variable is not available in the loop's own
+# parameterSpace.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+steps:
+- name: L
+  parameterSpace:
+    taskParameterDefinitions:
+    - name: X
+      type: INT
+      range: '{{[Loop.V]}}'
+  loop:
+    variables:
+    - name: V
+      type: INT
+      initial: '{{1}}'
+      next: '{{Loop.V}}'
+    until: 'true'
+    maxIterations: 5
+    steps:
+    - name: W
+      script:
+        actions:
+          onRun:
+            command: python
+            args:
+            - -c
+            - |-
+              print('IT' + '_' + str({{Loop.Iteration}}))

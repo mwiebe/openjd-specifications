@@ -1,0 +1,55 @@
+# RFC 0013 §Strands item 3: a strand of a while loop whose first while is false has zero
+# iterations and contributes [] to an APPEND output, while the other strands run.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: L
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: X
+        type: INT
+        range:
+        - 0
+        - 2
+    loop:
+      while: Loop.Iteration < Loop.Param.X
+      maxIterations: 5
+      steps:
+      - name: W
+        script:
+          actions:
+            onRun:
+              command: python
+              args:
+              - -c
+              - |-
+                print('IT' + '_' + str({{Loop.Param.X}}) + '_' + str({{Loop.Iteration}}))
+    outputVariables:
+    - name: H
+      type: LIST[INT]
+      collect: APPEND
+      value: '{{Loop.Iteration}}'
+  - name: C
+    dependencies:
+    - dependsOn: L
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            import json; print('GOT:' + json.dumps(json.loads({{repr_py(repr_json(Steps.L.Output.H))}})))
+expected:
+  output:
+  - IT_2_0
+  - IT_2_1
+  - GOT:[[], [0, 1]]
+  forbidden:
+  - IT_0_0
+  - IT_2_2
