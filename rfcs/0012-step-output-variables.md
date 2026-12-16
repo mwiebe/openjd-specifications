@@ -410,6 +410,8 @@ Constraints:
 
 1. `LIST[LIST[INT]]` may only be declared by a Step without a `parameterSpace`. EXPR allows two levels of list
    nesting, and a multi-Task producer's outputs are collected into a list (see [RFC 0011 §Reductions](0011-control-flow.md#reductions)).
+   The same holds for a loop output of a loop with a `parameterSpace`, whose outputs are collected into a list over its
+   strands ([RFC 0013 §`<LoopOutputVariableDefinition>`](0013-step-loops.md#loopoutputvariabledefinition)).
 2. A constraint property must be valid for the declared type, with the same validity rules as on the job parameter
    definition of that type (for example, `minValue` may not exceed `maxValue`).
 3. `collect: APPEND` requires a `LIST[...]` type.

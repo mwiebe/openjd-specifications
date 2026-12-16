@@ -41,8 +41,12 @@ outputs of the iteration that just finished. The body's Steps read the current v
 `until` condition decides whether another iteration runs, and a required `maxIterations` bounds the loop; reaching
 it fails the loop. Steps after the loop read the loop's own declared outputs, each evaluated after every iteration
 and kept as the last iteration's value (`collect: LAST`) or a list with one value per iteration (`collect: APPEND`).
-The template's Steps, the loop's body included, stay fixed and are validated before submission. Only the number of
-iterations is late-bound, as a Task count is under RFC 0011.
+A loop may also have a `parameterSpace`, as a Step does. It then runs one **strand** per combination of its
+parameters, each strand a loop of its own, with its own iterations, loop variables, and condition, reading its
+parameter values as `Loop.Param.<Name>`, and no strand waits for another; its outputs become lists over the strands,
+as a multi-Task Step's outputs are lists over its Tasks. The template's Steps, the loop's body included, stay fixed
+and are validated before submission. Only the number of iterations, and of strands, is late-bound, as a Task count is
+under RFC 0011.
 
 ## Overview
 
@@ -58,6 +62,8 @@ iterations is late-bound, as a Task count is under RFC 0011.
   Steps and in the loop's own expressions: [The `Loop.*` scope](#the-loop-scope).
 * **Loop outputs.** Values that Steps after the loop and job outputs read as `Steps.<LoopName>.Output.<VarName>`:
   [`<LoopOutputVariableDefinition>`](#loopoutputvariabledefinition) and [Loop outputs](#loop-outputs).
+* **Strands.** An optional `parameterSpace` on a loop, one independent strand per combination, read as
+  `Loop.Param.<Name>` and `RawLoop.Param.<Name>`, with loop outputs collected over the strands: [Strands](#strands).
 * **Running a loop.** Iterations, body Step instances, the iteration boundary, failure, Sessions, re-runs, and
   limits: [Running a loop](#running-a-loop).
 
@@ -73,7 +79,7 @@ steps:
       - name: Baseline
         type: FLOAT
     # ...
-  - name: Refine                  # a loop: it has `loop`, and no `script` or `parameterSpace`
+  - name: Refine                  # a loop: it has `loop`, and no `script`
     dependencies:
       - dependsOn: Setup
     loop:
@@ -136,10 +142,17 @@ iteration hands to the next is declared, typed, and visible as a loop variable.
 submission, as RFC 0011 requires. What is known only at run time is the number of iterations, within the declared
 bound, and through each iteration's body Steps, the Task counts RFC 0011 already late-binds.
 
+**A loop with a parameter space runs strands.** A loop that has a `parameterSpace` runs one **strand** per
+combination, as a Step runs one Task per combination. Each strand is the loop above, run on its own: its iterations
+follow one another, but nothing in one strand waits for another, so one item can stop after one iteration while
+another goes on. Steps after the loop read each output as a list over the strands.
+
 ### Evaluation stages
 
 A loop adds two evaluation stages to those of
-[RFC 0011 §Evaluation stages](0011-control-flow.md#evaluation-stages), both after the loop is bound:
+[RFC 0011 §Evaluation stages](0011-control-flow.md#evaluation-stages), both after the loop is bound. A loop with a
+`parameterSpace` evaluates it at step input binding, after *maxIterations* and before the *initial*s, and then runs
+the last three stages once per strand:
 
 ```
   Step Input Binding        Iteration Start            Body Step binding and         Iteration Boundary
@@ -180,7 +193,10 @@ A loop is `RUNNING` while its iterations run. When *until* or *while* ends it, o
 `minLength` of each `APPEND` loop output is checked: the loop is `SUCCEEDED` if every one holds and `FAILED` if one does
 not. Edge (1) is the recovery from the one recoverable failure, a failure of the Tasks of a body Step instance of the
 iteration in progress; [Failure](#failure) says what fails a loop and which failures are final. A failed Task of a body
-Step whose *onFailure* is `CONTINUE` fails neither its instance nor the loop.
+Step whose *onFailure* is `CONTINUE` fails neither its instance nor the loop. A loop with strands is `RUNNING` while any
+strand runs and none has failed, ends when every strand has ended, and is `FAILED` while any strand has a failed body
+Step instance, even while its other strands go on iterating ([Strands](#strands)); edge (1) waits for every such
+strand.
 
 ## Basic Examples
 
@@ -192,6 +208,7 @@ command lines and Python modules (`render`, `qc`, `solver`, `pipeline`) are illu
 | [Render, check, and re-render until clean](#render-check-and-re-render-until-clean) | Two Steps, one a fan-out | `until` | `INT`, `LIST[INT]` | `LAST`, `APPEND` | A Step and job outputs |
 | [Iterative solver](#iterative-solver) | One Step | `until` | `FLOAT` | `LAST`, `APPEND` | Job outputs |
 | [Paginated listing, then fan out](#paginated-listing-then-fan-out) | One Step | `while` | `STRING` | `APPEND` (`LIST[PATH]`, `LIST[INT]`) | A fan-out Step and a job output |
+| [Refine each shot until clean](#refine-each-shot-until-clean) | Two Steps, one a fan-out, one strand per shot | `until` | `INT`, `LIST[INT]` | `LAST` and `APPEND`, as lists over the shots | A fan-out Step over the shots and a job output |
 
 ### Render, check, and re-render until clean
 
@@ -531,6 +548,126 @@ steps:
 * The scheduler shows each iteration's `ListPage` instance with its outputs as the loop runs, and `ProcessPage`'s Task
   count becomes known when the loop succeeds.
 
+### Refine each shot until clean
+
+The first example's loop, once per shot: each shot renders and checks its frames, and re-renders its noisy frames with
+twice the samples until it is clean. A loop with a `parameterSpace` gives each shot a **strand** of its own, so a shot
+that is clean after one pass stops there while a noisier one goes on, and no shot waits for another.
+
+```yaml
+specificationVersion: jobtemplate-2023-09
+extensions: [EXPR, ENV_PARAMS, CONTROL_FLOW, FEATURE_BUNDLE_1]
+name: "Refine {{len(Param.Shots)}} shots"
+parameterDefinitions:
+  - name: Shots
+    type: LIST[STRING]
+    default: [sh010, sh020, sh030]
+  - name: Frames
+    type: RANGE_EXPR
+    default: "1-48"
+  - name: StartSamples
+    type: INT
+    default: 64
+  - name: NoiseThreshold
+    type: FLOAT
+    default: 0.02
+jobOutputDefinitions:
+  - name: PassesPerShot
+    type: LIST[INT]
+    value: "{{[len(counts) for counts in Steps.Refine.Output.NoisyFrameCounts]}}"
+steps:
+  - name: Refine
+    parameterSpace:                 # one strand per shot
+      taskParameterDefinitions:
+        - name: Shot
+          type: STRING
+          range: "{{Param.Shots}}"
+    loop:
+      variables:
+        - name: Samples
+          type: INT
+          initial: "{{Param.StartSamples}}"
+          next: "{{Loop.Samples * 2}}"
+        - name: Frames
+          type: LIST[INT]
+          minLength: 1
+          initial: "{{list(Param.Frames)}}"
+          next: "{{Steps.CheckPass.Output.NoisyFrames}}"
+      until: "len(Steps.CheckPass.Output.NoisyFrames) == 0"
+      maxIterations: 6
+      steps:
+        - name: RenderPass
+          parameterSpace:
+            taskParameterDefinitions:
+              - name: Frame
+                type: INT
+                range: "{{Loop.Frames}}"
+          bash:
+            script: |
+              render --shot {{repr_sh(Loop.Param.Shot)}} --frame {{Task.Param.Frame}} --samples {{Loop.Samples}}
+
+        - name: CheckPass
+          dependencies:
+            - dependsOn: RenderPass
+          outputVariables:
+            - name: NoisyFrames
+              type: LIST[INT]
+          python:
+            script: |
+              import json
+              from qc import check_shot
+              noisy = check_shot({{repr_py(Loop.Param.Shot)}}, {{repr_py(Loop.Frames)}},
+                                 threshold={{Param.NoiseThreshold}})
+              print("openjd_output_var: NoisyFrames=" + json.dumps(noisy))
+    outputVariables:
+      - name: FinalSamples
+        type: INT
+        collect: LAST
+        value: "{{Loop.Samples}}"
+      - name: NoisyFrameCounts
+        type: LIST[INT]
+        collect: APPEND
+        value: "{{len(Steps.CheckPass.Output.NoisyFrames)}}"
+
+  - name: Encode
+    dependencies:
+      - dependsOn: Refine
+    parameterSpace:
+      taskParameterDefinitions:
+        - name: Shot
+          type: STRING
+          range: "{{Steps.Refine.TaskParam.Shot}}"
+    bash:
+      script: |
+        encode --shot {{repr_sh(Task.Param.Shot)}}
+```
+
+* `Refine` has one strand per shot, in `Param.Shots` order. Each strand has its own `Loop.Iteration`, its own
+  `Samples` and `Frames`, and its own `until`; `Loop.Param.Shot` tells its body Steps which shot it is.
+* Each loop output is a list with one element per strand: `FinalSamples` is a `list[int]` such as `[64, 256, 128]`, and
+  `NoisyFrameCounts` a `list[list[int]]` such as `[[0], [3, 1, 0], [2, 0]]`, whose inner lists have one element per
+  iteration of their strand. The job output gives the passes per shot, `[1, 3, 2]`.
+* `Encode` fans out over `Steps.Refine.TaskParam.Shot`, the strands' parameter values. They are known at Job creation
+  here, because they read only `Param.Shots`, so `Encode`'s Tasks are known before `Refine` starts, though `Encode`
+  waits for the whole loop.
+* If one shot is still noisy after 6 passes, `Refine` fails, and no strand starts another iteration.
+* `FinalSamples` is a `LAST` output, which a loop with strands may have only with `until` (see
+  [`<LoopOutputVariableDefinition>`](#loopoutputvariabledefinition)).
+
+The scheduler's view, with three shots:
+
+```
+Refine             READY ─► RUNNING (3 strands) ─────────────────────────────────────────────► SUCCEEDED
+  [Shot=sh010] [0] RenderPass, CheckPass ─► SUCCEEDED (NoisyFrames=[])           strand ends after 1 iteration
+  [Shot=sh020] [0] ─► SUCCEEDED ([4, 9, 31]) ─► [1] ─► SUCCEEDED ([9]) ─► [2] ─► SUCCEEDED ([])
+  [Shot=sh030] [0] ─► SUCCEEDED ([2, 40]) ─► [1] ─► SUCCEEDED ([])
+Encode             3 Tasks known at Job creation; READY once Refine succeeds
+```
+
+Without a `parameterSpace` on the loop, the same work is a loop whose body fans out over every shot's noisy frames, with
+a condition over all the shots, so every shot's pass waits for the slowest shot's (see [Design Choice
+13](#13-a-loop-with-a-parameterspace-runs-one-strand-per-combination)).
+
 ## Motivation
 
 [RFC 0011](0011-control-flow.md) makes a Job's width depend on data produced while it runs: how many Tasks a Step
@@ -554,6 +691,9 @@ passed to the next. The cases:
   out. One Step per page keeps each output value small.
 * **Refine adaptively.** A coarse pass, an error estimate, and a refined pass over the regions with the largest
   error, repeated until the estimate is below a threshold.
+* **Repeat per item.** Each of a set of items, such as the shots of a sequence or the agents of a workflow that runs
+  several in parallel, repeats its own work until its own condition holds, and the items shouldn't wait for each
+  other. Metaflow's recursive step inside a `foreach` is this case.
 
 ### Workarounds in use today
 
@@ -589,15 +729,17 @@ they mean:
 1. **Fixed step graph (RFC 0011 item 3).** The body's Steps, their names, their dependencies, and their output types
    are in the template and validated before submission. The number of iterations is late-bound, as a Task count is.
 2. **Bounded (RFC 0011 item 7).** Every loop declares a maximum number of iterations, within a limit of this
-   specification, so its number of iterations is bounded when the Job is created. Its Task counts are bounded only
-   by scheduler limits ([Limits](#limits) item 2).
+   specification, so its number of iterations, or of each strand's, is bounded when the Job is created. Its number of
+   strands and its Task counts are bounded only by scheduler limits, as a Step's Task count is ([Limits](#limits)
+   items 2 and 6).
 3. **Fail fast and at the cause (RFC 0011 items 4 and 5).** Every reference in a loop and its body is checked at
    template validation, and an error in a loop's own expressions fails the loop when it is evaluated, naming the
    expression.
 4. **Deterministic (RFC 0011 item 6).** What an iteration sees does not depend on scheduling. Iterations run in order,
-   never overlap, and read only declared state. Under *onFailure* `CONTINUE` on a body Step or on a Step the loop
-   depends on, that Step's `TaskFailed`, and so the number of iterations, can depend on the scheduler's retries (RFC
-   0011 Technical Requirement 6).
+   never overlap, and read only declared state. With strands this holds within each strand: a strand reads nothing of
+   another, so the order in which strands progress changes when results arrive, not what they are. Under *onFailure*
+   `CONTINUE` on a body Step or on a Step the loop depends on, that Step's `TaskFailed`, and so the number of
+   iterations, can depend on the scheduler's retries (RFC 0011 Technical Requirement 6).
 5. **Visible.** A scheduler can show each iteration, its Steps, its Tasks, and the values it ran with, and a reader can
    see from the template exactly what one iteration passes to the next.
 
@@ -643,6 +785,9 @@ need the next iteration's inputs before the current one has produced them. Pipel
 construct, and the dependent half of it is already `TASK_DEPENDENCIES`. A loop that wants parallelism puts it inside
 the body, where any Step can fan out.
 
+In a loop with a `parameterSpace`, this holds within each strand; the strands run independently of each other (see
+[Design Choice 13](#13-a-loop-with-a-parameterspace-runs-one-strand-per-combination)).
+
 Instantiating the body afresh, rather than appending Tasks to the same Steps, keeps each iteration's outputs and
 states separate, so `Steps.CheckPass.Output.NoisyFrames` always means this iteration's check, a scheduler can show
 iterations side by side, and RFC 0011's rule that a producer's outputs are never partial (complete only when every
@@ -678,7 +823,10 @@ and is converted to that type, as a job output's *value* is.
 Whether a loop terminates can't be checked statically, so every loop declares a bound, at most 1,000, that is known
 when the Job is created (see [Limits](#limits)). This is how a loop meets
 [RFC 0011 Technical Requirement 7](0011-control-flow.md#technical-requirements): the work of a Job with loops is
-bounded at Job creation, and a scheduler can show the bound.
+bounded at Job creation, and a scheduler can show the bound. In a loop with a `parameterSpace` the bound applies to
+each strand, and the loop's total is the number of strands times the bound, known once its strands are, as a Step's
+Task count is known once its parameter space is (see [Design Choice
+13](#13-a-loop-with-a-parameterspace-runs-one-strand-per-combination)).
 
 A loop that would start iteration `maxIterations` fails. The alternative, ending the loop quietly with the last
 iteration's values, would hand the Steps after the loop a result that its own condition says isn't done, such as a
@@ -729,13 +877,17 @@ history.
 
 A loop with zero iterations, which only a `while` loop can have, gives `null` for a `LAST` output and `[]` for an
 `APPEND` output, as RFC 0011 gives `null` for a skipped Step and `[]` for an empty fan-out. Its `LAST` outputs are
-therefore typed `T?`, and an `until` loop's `T`.
+therefore typed `T?`, and an `until` loop's `T`. A loop with a `parameterSpace` collects each output over its strands,
+so a zero-iteration strand's `null` would be a list element, which EXPR forbids; such a loop may have `LAST` outputs
+only with `until` (see [Design Choice 13](#13-a-loop-with-a-parameterspace-runs-one-strand-per-combination)).
 
 ### 9. `Loop.Iteration` counts from 0
 
 `Loop.Iteration` is the index of the current iteration, starting at 0. Expression lists, `range`, and the lists of
 RFC 0011 are indexed from 0, and element `i` of an `APPEND` loop output belongs to iteration `i`, as element `i` of a
-multi-Task producer's output belongs to its `i`-th Task. A 1-based counter reads better in a file name or a log
+multi-Task producer's output belongs to its `i`-th Task. In a loop with a `parameterSpace`, each strand counts its
+own iterations from 0, and element `j` of the `i`-th inner list of an `APPEND` output belongs to iteration `j` of
+strand `i`. A 1-based counter reads better in a file name or a log
 (`pass 1`) and is one loop variable away, as in the example in [A loop at a glance](#a-loop-at-a-glance), or
 `Loop.Iteration + 1` in place.
 
@@ -750,8 +902,8 @@ qualified names everywhere else. An author who wants the same body in two loops 
 ### 11. A separate `<StepLoop>` element
 
 The `steps` list accepts two kinds of entry: a `<StepTemplate>`, as today, and a `<StepLoop>`, recognized by its
-`loop` property. A loop could instead be a `<StepTemplate>` with an optional `loop` field that excludes `script`,
-`parameterSpace`, and the other fields that only a Step with Tasks has. A separate element:
+`loop` property. A loop could instead be a `<StepTemplate>` with an optional `loop` field that excludes `script`
+and the other fields that only a Step with Tasks has. A separate element:
 
 * **Validates simply.** In JSON Schema, a `<StepLoop>` is an object with a required `loop` and no other properties
   than its own, and a `<StepTemplate>` is unchanged apart from not allowing `loop`. A `loop` field on
@@ -760,8 +912,9 @@ The `steps` list accepts two kinds of entry: a `<StepTemplate>`, as today, and a
 * **Reads as what it is.** A loop has no script, Tasks, host requirements, or Step Environments, and its
   `outputVariables` have a required *value* that a Step's do not. Separate elements document separate shapes.
 
-The two share `name`, `description`, `enableIf`, and `dependencies`, with the same meaning, so a tool that walks the
-step graph treats both alike.
+The two share `name`, `description`, `enableIf`, `dependencies`, and `parameterSpace`, with the same meaning, so a
+tool that walks the step graph treats both alike. On a loop, `parameterSpace` gives strands rather than Tasks (see
+[Design Choice 13](#13-a-loop-with-a-parameterspace-runs-one-strand-per-combination)).
 
 ### 12. Loops are part of `CONTROL_FLOW`
 
@@ -772,21 +925,112 @@ gives for one extension: a loop needs every other part of `CONTROL_FLOW`, its bo
 to advertise `CONTROL_FLOW`, which makes the extension larger still; [Open Questions](#open-questions) item 4 asks
 whether that cost is worth a separate name.
 
-### 13. Design tenets
+### 13. A loop with a `parameterSpace` runs one strand per combination
+
+"Refine each of 20 shots until clean" is 20 independent loops: each shot repeats its own work until its own condition
+holds. A loop may have a `parameterSpace`, the same element a Step has, and then runs one **strand** per combination,
+each a loop of its own with its own iterations, loop variables, condition, and bound, reading its parameters as
+`Loop.Param.<Name>`. The choices:
+
+* **Strands are independent.** No strand waits for another: strand 0 can end after one iteration while strand 1 is in
+  its third. Metaflow's recursive step inside a `foreach` behaves this way, since each split recurses on its own and
+  only the join after the loop waits for every split, and Metaflow's documentation gives parallel agents that each keep
+  their own state as its example. A loop is still one node of the step graph, and the Steps after it wait for every
+  strand, as they wait for every Task of a Step.
+* **Outputs are lists over strands.** A loop output collects over the strands in parameter-space iteration order, as a
+  multi-Task Step's outputs collect over its Tasks ([RFC 0011 Design Choice
+  4](0011-control-flow.md#4-output-shape-is-determined-by-the-template) and
+  [§Reductions](0011-control-flow.md#reductions)), so a `LAST` output of type `T` is a `list[T]`, an `APPEND` output a
+  ragged `list[list[E]]`, and `Steps.<Loop>.TaskParam.*` gives the strands' parameter values, aligned with the outputs.
+  A consumer writes what it writes for a multi-Task Step. `TaskParam` names a value that is not a Task's; a second name
+  for the same idea, such as `StrandParam`, would make a reader learn two.
+* **Two typing bans keep the lists valid.** A `LIST[LIST[INT]]` loop output would need a third level of list nesting,
+  which EXPR doesn't have, as for a multi-Task Step's outputs ([RFC 0012
+  §`<OutputVariableDefinition>`](0012-step-output-variables.md#outputvariabledefinition)). A `LAST` output of a `while`
+  loop would need a `null` element for a strand that ran zero iterations, and a list can't hold `null`. Typing the whole
+  output `list[T]?`, `null` when any strand ran zero iterations, would lose every strand's value because one had nothing
+  to do; the ban is found by `openjd check`. A `while` loop with strands uses an `APPEND` output instead. Either rule
+  can be relaxed later, with a `default` for a zero-iteration strand, without breaking a template.
+* **A failure in one strand fails the loop.** The loop is one node, so its dependents wait for every strand, and a
+  failed strand blocks them. A recoverable failure, a failed Task of a strand's iteration in progress, stops that strand
+  and makes the loop `FAILED`, but the other strands go on iterating, because a retry may succeed and holding them would
+  turn one flaky Task into a barrier for all. A scheduler MAY hold them instead (Open Question 11). A final failure
+  stops every strand from starting another iteration, since the loop can no longer succeed.
+* **The bound applies per strand.** *maxIterations* is still one value known at Job creation, and bounds each strand.
+  The number of strands is a computed parameter space, bounded only by a scheduler's limit, as a Step's Task count is
+  ([RFC 0011 Technical Requirement 7](0011-control-flow.md#technical-requirements)). A required `maxStrands`, read only
+  from `Param.*`, would restore a Job-creation bound on the loop's total, at the cost of a field no Step has for its
+  Tasks; it can be added later.
+* **Loops still don't nest.** A strand has the loop's body, which may not contain a loop.
+
+The alternatives:
+
+* **A body that fans out over the items, with a condition over all of them.** This needs no new construct. A loop
+  variable holds the items still running, the body fans out over it, `next` keeps the items whose Task asked for
+  another iteration, and `until` stops when none did:
+
+  ```yaml
+  - name: ActLoop
+    dependencies:
+      - dependsOn: Start
+    loop:
+      variables:
+        - name: Active
+          type: LIST[INT]
+          initial: "{{[i for i in range(Steps.Start.Output.Items)]}}"
+          next: "{{[Steps.Act.TaskParam.I[t] for t in range(len(Steps.Act.Output.Again)) if Steps.Act.Output.Again[t]]}}"
+      until: "not any(Steps.Act.Output.Again)"
+      maxIterations: 100
+      steps:
+        - name: Act
+          parameterSpace:
+            taskParameterDefinitions:
+              - name: I
+                type: INT
+                range: "{{Loop.Active}}"
+          outputVariables:
+            - name: Again
+              type: BOOL
+          # ...
+    outputVariables:
+      - name: ActiveHistory
+        type: LIST[LIST[INT]]
+        collect: APPEND
+        value: "{{Loop.Active}}"
+  ```
+
+  It works, and gives each item its own number of iterations, but every item's iteration `N + 1` waits for every
+  item's iteration `N`, so each iteration takes as long as its slowest item, and per-item state has to be carried as
+  lists indexed by item, which a loop variable can hold only while each item's state is a scalar or a `LIST[INT]`. It
+  creates one body Step instance per iteration, where strands create one per strand per iteration, so it remains the
+  pattern for a scheduler that wants fewer instances (Open Question 10).
+* **An outer loop over the items, with an inner loop per item.** This needs nested loops (Open Question 1), and the
+  outer loop's iterations run one after another, so the items would too.
+* **A Task that depends on the previous Task of its own Step**, with `TASK_DEPENDENCIES`. A Step's Tasks are fixed
+  before any of them runs ([RFC 0011 §Step input binding](0011-control-flow.md#step-input-binding)), so such a chain
+  can't stop early, and a Task can't read another Task's outputs, so it can't pass state. It is an ordering feature of
+  `TASK_DEPENDENCIES`.
+* **A per-item group of Steps**, a new step-list entry with a `parameterSpace` whose body may contain loops, run once
+  per combination. It covers more, such as a Step after the loop that runs for each item as soon as that item's loop
+  ends, but it is a second kind of container beside `<StepLoop>`, with its own scope and output rules. A loop with
+  strands is the case of it whose body is one loop, so it can be added later.
+
+### 14. Design tenets
 
 * **Portable.** A loop is defined in terms of Steps, which every scheduler already runs, plus two evaluation stages,
   iteration start and the iteration boundary.
   A scheduler can implement it by creating each iteration's Steps when the iteration starts. The tension is the
   added work for schedulers whose Jobs have a fixed set of Steps once created.
 * **Expressive.** One construct covers loops of one Step and of many, `while` and `until`, carried state of any output
-  type, and histories. The fixed graph rules out loops that change their body or nest, which are Future Work.
+  type, histories, and, with a `parameterSpace`, a loop per item. The fixed graph rules out loops that change their body
+  or nest, which are Future Work.
 * **Human readable and writable.** The body is written as ordinary Steps, and what crosses an iteration is listed in
   `variables`. The tensions: a `while` loop that must run at least once needs `Loop.Iteration == 0 or ...`, and a
   1-based counter needs a variable.
 * **Tooling parseable.** The loop, its body, its state, its bound, and its outputs are declared and checked before
   submission, and the bound is known at Job creation. The tension is that a Job's total Task count is not known until
-  its loops end, which RFC 0011 already accepts for computed parameter spaces; a scheduler reports each iteration as
-  it runs.
+  its loops end, and a loop's number of strands not until its `parameterSpace` is evaluated, which RFC 0011 already
+  accepts for computed parameter spaces; a scheduler reports each iteration as it runs.
 
 ## Specification
 
@@ -804,12 +1048,14 @@ The terms of [RFC 0011 §Terminology](0011-control-flow.md#terminology) and
 | **Loop** | An entry of the Job Template's `steps` list that is a `<StepLoop>`. It is a node of the step graph, with a name, dependencies, an optional `enableIf`, and the states of a Step, and has no Tasks of its own. |
 | **Body** | The Steps listed in a loop's `loop.steps`. Each is a **body Step**. |
 | **Top-level Step** | A Step or loop listed directly in the Job Template's `steps`, not in a body. |
-| **Iteration** | One run of a loop's body. Iterations are numbered from 0 in the order they run. |
-| **Body Step instance** | The Step that a body Step becomes in one iteration, with its own states, binding, Tasks, and outputs. It is identified by its loop, its iteration index, and its body Step's name, written `<LoopName>[<Iteration>].<BodyStepName>` in this RFC. Its `Step.Name` is the body Step's `name`, the same in every iteration. |
+| **Iteration** | One run of a loop's body. Iterations are numbered from 0 in the order they run, within each strand. |
+| **Strand** | One run of a loop for one combination of its `parameterSpace`, with its own iterations, loop variables, condition, and bound. A loop without a `parameterSpace` has one strand, which this RFC calls the loop. Strands are numbered by their position in the parameter space's iteration order. |
+| **Loop parameter** | A Task parameter definition of a loop's `parameterSpace`, read in a strand as `Loop.Param.<Name>`. |
+| **Body Step instance** | The Step that a body Step becomes in one iteration, with its own states, binding, Tasks, and outputs. It is identified by its loop, its strand, its iteration index, and its body Step's name, written `<LoopName>[<Iteration>].<BodyStepName>` in this RFC, or `<LoopName>[<Param>=<Value>, ...][<Iteration>].<BodyStepName>` in a loop with a `parameterSpace`. Its `Step.Name` is the body Step's `name`, the same in every strand and iteration. |
 | **Loop variable** | A typed value declared in a loop's `variables`, set by `initial` before the first iteration and by `next` at each iteration boundary, and read as `Loop.<Name>`. |
 | **Loop output** | A typed value declared in a loop's `outputVariables`, evaluated at each iteration boundary, collected by `LAST` or `APPEND`, and read after the loop as `Steps.<LoopName>.Output.<Name>`. |
-| **Iteration start** | The evaluation stage at which a loop creates an instance of every body Step for an iteration and evaluates each instance's groups whose inputs are concrete. |
-| **Iteration boundary** | The evaluation stage after every body Step instance of an iteration has succeeded or been skipped, at which the loop outputs, `until`, `next`, `while`, and the bound are evaluated. |
+| **Iteration start** | The evaluation stage at which a loop creates an instance of every body Step for an iteration of a strand and evaluates each instance's groups whose inputs are concrete. |
+| **Iteration boundary** | The evaluation stage after every body Step instance of an iteration of a strand has succeeded or been skipped, at which the loop outputs, `until`, `next`, `while`, and the bound are evaluated for that strand. |
 
 ### Schema modifications
 
@@ -843,6 +1089,7 @@ name: <StepName>
 description: <Description> # @optional
 enableIf: <Expression> # @optional @expr bool
 dependencies: [ <StepDependency>, ... ] # @optional
+parameterSpace: <StepParameterSpaceDefinition> # @optional
 loop: <LoopDefinition>
 outputVariables: [ <LoopOutputVariableDefinition>, ... ] # @optional
 ```
@@ -863,14 +1110,24 @@ Where:
    satisfied, and the Steps listed here are those whose `Steps.*` symbols the loop's expressions and its body Steps
    may read (see [`Steps.*` in and around a loop](#steps-in-and-around-a-loop)). Constraints and satisfaction as for a
    `<StepTemplate>` (see [RFC 0011 §`<StepDependency>`](0011-control-flow.md#stepdependency)).
-5. *loop* — The loop's variables, condition, bound, and body. See [`<LoopDefinition>`](#loopdefinition).
-6. *outputVariables* — The loop's outputs. See
+5. *parameterSpace* — The loop's strands: the loop runs one strand per combination of this space, as a Step runs one
+   Task per combination of its own (see [Strands](#strands)). It is a `<StepParameterSpaceDefinition>`, as on a
+   `<StepTemplate>` (Template Schemas §3.4), with the same constraints and the same rules for computed ranges, empty
+   spaces, and range length ([RFC 0011 §Task parameter ranges](0011-control-flow.md#task-parameter-ranges)), except
+   that a Task parameter of type `CHUNK[INT]` is an error: a strand runs no Action, so there is nothing to group into
+   chunks. Its `range`s and their other format strings, but not its *combination*, may reference `Param.*` (except
+   `PATH` and `LIST[PATH]` parameters), `RawParam.*`, `Job.Name`, `Job.EnvNames`, `Step.Name` (the loop's name), and
+   the `Steps.*` symbols of the loop's dependencies (see [`Steps.*` in and around a
+   loop](#steps-in-and-around-a-loop)). It may not reference `Loop.*`, `RawLoop.*`, the body's Steps, `Task.*`,
+   `Session.*`, or names bound by `let`. Without it, the loop has one strand.
+6. *loop* — The loop's variables, condition, bound, and body. See [`<LoopDefinition>`](#loopdefinition).
+7. *outputVariables* — The loop's outputs. See
    [`<LoopOutputVariableDefinition>`](#loopoutputvariabledefinition). Constraints:
     1. Minimum number of elements: If provided, then this list must contain at least one element.
     2. Maximum number of elements: 32.
     3. No two elements in this list may have the same value for the `name` property.
 
-A `<StepLoop>` has no other properties: in particular no `script`, `parameterSpace`, `hostRequirements`,
+A `<StepLoop>` has no other properties: in particular no `script`, `hostRequirements`,
 `stepEnvironments`, `let`, or `onFailure` ([RFC 0011 Design Choice
 14](0011-control-flow.md#14-a-step-may-continue-after-its-tasks-fail)); its body Steps may have `onFailure`. Its
 `dependencies` may not have an `environment:` entry (RFC 0010): a loop has no Sessions, so it requests no Environment,
@@ -878,8 +1135,8 @@ and it has no Environment selection (see [RFC 0011 §`<Environment>`](0011-contr
 may have `environment:` entries.
 
 Where the base specification and RFC 0011 speak of a Step as a node of the step graph, by its name, its
-`dependencies`, its *enableIf*, its state, or the `dependsOn` of another Step, a loop is a Step. It has no Tasks,
-Task parameters, or Sessions of its own.
+`dependencies`, its *enableIf*, its state, or the `dependsOn` of another Step, a loop is a Step. It has no Tasks or
+Sessions of its own, and has Task parameters only in its *parameterSpace*, where each combination is a strand.
 
 ##### `<LoopDefinition>`
 
@@ -939,14 +1196,17 @@ description: <Description> # @optional
 Where:
 
 1. *name* — The name by which the variable is read, as `Loop.<name>` and `RawLoop.<name>`. It may not be
-   `Iteration`.
+   `Iteration` or `Param`, in any loop, so that `Loop.Param` always means a strand's parameters.
 2. *type* — The variable's type, from the vocabulary of
    [RFC 0012 §`<OutputVariableDefinition>`](0012-step-output-variables.md#outputvariabledefinition), with the same
    mapping to expression types and the same constraint properties. `LIST[LIST[INT]]` is allowed.
 3. *initial* — The value for iteration 0, as a format string whose target type is the expression type of *type*. A
    `null` result is an error. It may reference `Param.*` (except `PATH` and `LIST[PATH]` parameters), `RawParam.*`,
-   `Job.Name`, `Job.EnvNames`, and the `Steps.*` symbols of the loop's dependencies. It may not reference `Loop.*`,
-   `RawLoop.*`, the body's Steps, `Step.Name`, `Task.*`, `Session.*`, or names bound by `let`.
+   `Job.Name`, `Job.EnvNames`, the `Steps.*` symbols of the loop's dependencies, and, in a loop with a
+   *parameterSpace*, the strand's `Loop.Param.*` and `RawLoop.Param.*` (with a `PATH` parameter only through
+   `RawLoop.Param.*`), so each strand can start from its own state. It may not reference `Loop.Iteration`, a loop
+   variable through `Loop.*` or `RawLoop.*`, the body's Steps, `Step.Name`, `Task.*`, `Session.*`, or names bound by
+   `let`.
 4. *next* — The value for the following iteration, evaluated at each iteration boundary at which *until*, if
    present, did not end the loop, before *while* and the bound. So a `while` loop evaluates *next* at its final
    boundary too, and an error or constraint violation there fails the loop. Its target type and `null` rule are those
@@ -984,8 +1244,9 @@ Where:
 1. *name* — The name by which the output is read, as `Steps.<LoopName>.Output.<name>`.
 2. *type* — As on [RFC 0012 §`<OutputVariableDefinition>`](0012-step-output-variables.md#outputvariabledefinition),
    with the same mapping to expression types and constraint properties. `LIST[LIST[INT]]` is allowed.
-3. *collect* — Required. How the values of the iterations become the output's value (see
-   [Loop outputs](#loop-outputs)):
+3. *collect* — Required. How the values of the iterations become the output's value, which in a loop with a
+   *parameterSpace* is one element of a list over the strands (see [Loop outputs](#loop-outputs) and
+   [Strands](#strands)):
     * `LAST` — The value of the last iteration.
     * `APPEND` — The *type* must be a `LIST[...]` type. Each iteration supplies one element, and the value is the list
       of them in iteration order.
@@ -996,9 +1257,14 @@ Where:
 6. Constraint properties — Under `LAST`, checked against each iteration's value. Under `APPEND`, `item` constraints
    and `maxLength` are checked as each element is added, and `minLength` when *until* or *while* ends the loop, before
    it succeeds, including after zero iterations; `minLength` is not checked when the loop is skipped. A violation fails
-   the loop.
+   the loop. In a loop with a *parameterSpace*, every one of these applies to each strand's own value or list.
 
 A `PATH` value, read through the `Raw` forms, is in the submission path context, as for a loop variable.
+
+In a loop with a *parameterSpace*, a loop output may not have type `LIST[LIST[INT]]`, under either *collect* mode,
+because collecting it over the strands would need a third level of list nesting; and if the loop has *while*, a loop
+output may not have *collect* `LAST`, because a strand that runs zero iterations has no `LAST` value and a list can't
+hold `null` (see [Design Choice 13](#13-a-loop-with-a-parameterspace-runs-one-strand-per-combination)).
 
 #### Format strings
 
@@ -1006,13 +1272,18 @@ A `PATH` value, read through the `Raw` forms, is in the submission path context,
 
 > A modification to [`7.3.1. Value References`](https://github.com/OpenJobDescription/openjd-specifications/wiki/2023-09-Template-Schemas#731-value-references)
 
-CONTROL_FLOW adds three value references for loops:
+CONTROL_FLOW adds five value references for loops:
 
 | Value | Type | Description |
 |---|---|---|
 | `Loop.<VarName>` | The expression type of the variable's *type* | The value of loop variable `<VarName>` for the current iteration. A `PATH` value has the consuming Session's path mapping rules applied. |
 | `RawLoop.<VarName>` | As `Loop.<VarName>` | The same value with no path mapping applied: a `PATH` value in the submission path context. For other types, identical to `Loop.<VarName>`. |
-| `Loop.Iteration` | `int` | The index of the current iteration, from 0. |
+| `Loop.Iteration` | `int` | The index of the current iteration, from 0. In a loop with a *parameterSpace*, of the current strand's iteration. |
+| `Loop.Param.<ParamName>` | `int`, `float`, `string`, or `path`, for an `INT`, `FLOAT`, `STRING`, or `PATH` loop parameter | The value of loop parameter `<ParamName>` for the current strand. A `PATH` value has the consuming Session's path mapping rules applied. |
+| `RawLoop.Param.<ParamName>` | As `Loop.Param.<ParamName>` | The same value with no path mapping applied. For other types, identical to `Loop.Param.<ParamName>`. |
+
+In a loop with a *parameterSpace*, every `Loop.*` and `RawLoop.*` value is that of the strand the body Step instance or
+the expression belongs to.
 
 **Where available.** For loop `L`:
 
@@ -1024,18 +1295,23 @@ CONTROL_FLOW adds three value references for loops:
 2. In `L`'s *while*, where the values are those of the iteration about to start; and in `L`'s *until*, *next*, and
    loop output *value*s, where the values are those of the iteration that just finished. See
    [The iteration boundary](#the-iteration-boundary).
-3. Nowhere else: not in `L`'s *enableIf*, *maxIterations*, or *initial*; not in another loop or its body; not in a
-   top-level Step, a job output, a Job Environment, or an Environment Template; and not in an `environment:` entry of a
-   body Step's *dependencies*, directly or through a *let* binding (see [RFC 0011
-   §`<Environment>`](0011-control-flow.md#environment) item 2).
+3. `Loop.Param.*` and `RawLoop.Param.*`, in a loop with a *parameterSpace*, also in each of `L`'s *initial*s. No other
+   `Loop.*` or `RawLoop.*` value is available there.
+4. Nowhere else: not in `L`'s *enableIf*, *maxIterations*, or *parameterSpace*, nor in its *initial*s except as rule 3
+   says; not in another loop or its body; not in a top-level Step, a job output, a Job Environment, or an Environment
+   Template; and not in an `environment:` entry of a body Step's *dependencies*, directly or through a *let* binding
+   (see [RFC 0011 §`<Environment>`](0011-control-flow.md#environment) item 2).
 
-A `Loop.<VarName>` whose type is or contains `path` is available only in format strings resolved on the worker host,
-as a `PATH` `Param.*` is. Format strings and expression fields resolved earlier, including all of `L`'s own
-expressions and every materialization expression of a body Step, use `RawLoop.<VarName>` instead.
+A `Loop.<VarName>` whose type is or contains `path`, and a `Loop.Param.<ParamName>` of a `PATH` loop parameter, are
+available only in format strings resolved on the worker host, as a `PATH` `Param.*` is. Format strings and expression
+fields resolved earlier, including all of `L`'s own expressions and every materialization expression of a body Step,
+use `RawLoop.<VarName>` and `RawLoop.Param.<ParamName>` instead.
 
-`<VarName>` must name a variable of `L`.
+`<VarName>` must name a variable of `L`. `<ParamName>` must name a Task parameter of `L`'s *parameterSpace*; in a loop
+without one, `Loop.Param.*` and `RawLoop.Param.*` are errors.
 
-**Concreteness.** At template validation every `Loop.*` and `RawLoop.*` symbol is an `unresolved` value of its type. For
+**Concreteness.** At template validation every `Loop.*` and `RawLoop.*` symbol is an `unresolved` value of its type.
+`Loop.Param.*` and `RawLoop.Param.*` are concrete for a strand once the loop's *parameterSpace* has been evaluated. For
 a body Step instance, every `Loop.*` symbol is concrete from the start of its iteration, so a body Step's group whose
 other inputs are concrete then is evaluated when the iteration starts (see [Iterations](#iterations)). For the loop's
 *while*, the values of the iteration about to start are concrete once every *initial* (for iteration 0) or every *next*
@@ -1051,9 +1327,10 @@ additions and exceptions:
 1. **In a body Step `S` of loop `L`**, rule 1 of *Where available* is replaced: the symbol is available if
    `<StepName>` is a body Step of `L` that `S` lists in its own `dependencies`, which reads that Step's instance in
    the same iteration, or a Step that `L` lists in its `dependencies`, which reads the same value in every
-   iteration. Rules 2 and 3 apply as written.
-2. **In `L`'s *enableIf*, *while*, and every *initial***, the symbol is available if `L` lists `<StepName>` in its
-   `dependencies`.
+   iteration and every strand. Rules 2 and 3 apply as written.
+2. **In `L`'s *enableIf*, *parameterSpace*, *while*, and every *initial***, the symbol is available if `L` lists
+   `<StepName>` in its `dependencies`, except in the *parameterSpace*'s *combination*, where no `Steps.*` symbol is,
+   as for a Step.
 3. **In `L`'s *until*, *next*, and loop output *value*s**, the symbol is available if `L` lists `<StepName>` in its
    `dependencies`, or `<StepName>` is any body Step of `L`, with or without dependents, which reads its instance in
    the iteration that just finished. These are not materialization expressions of a Step, and are evaluated at the
@@ -1062,10 +1339,12 @@ additions and exceptions:
    output. A loop is available as a producer to the Steps that list it in their `dependencies`, and to job outputs, as
    any Step is.
 5. **A loop's symbols, and a body Step's `TaskFailed`.** `Steps.<L>.Output.<VarName>` and
-   `Steps.<L>.RawOutput.<VarName>` name loop output `<VarName>`. `Steps.<L>.TaskParam.*` and `Steps.<L>.TaskRawParam.*`
-   are not available: a loop has no Task parameters. Nor is `Steps.<L>.TaskFailed`: a loop has no *onFailure*. A body
-   Step's `TaskFailed`, when its *onFailure* is `CONTINUE`, is available wherever rules 1 and 3 make its `Output`
-   available.
+   `Steps.<L>.RawOutput.<VarName>` name loop output `<VarName>`. `Steps.<L>.TaskParam.<ParamName>` and
+   `Steps.<L>.TaskRawParam.<ParamName>` name loop parameter `<ParamName>` of a loop with a *parameterSpace*: one element
+   per strand, in parameter-space iteration order, aligned with the outputs. For a loop without a *parameterSpace* they
+   are not available: it has no loop parameters. `Steps.<L>.TaskFailed` is never available: a loop has no *onFailure*.
+   A body Step's `TaskFailed`, when its *onFailure* is `CONTINUE`, is available wherever rules 1 and 3 make its
+   `Output` available.
 
 The types of a body Step's symbols are those RFC 0011 gives any Step's. The types of a loop's symbols, where `T` is
 the expression type of a `LAST` output's *type* and `list[E]` that of an `APPEND` output's:
@@ -1076,8 +1355,22 @@ the expression type of a `LAST` output's *type* and `list[E]` that of an `APPEND
 | has *while*, no *enableIf* | `T?`: `null` after zero iterations | `list[E]`: `[]` after zero iterations |
 | has *enableIf* | `T?`: also `null` when skipped | `list[E]?`: `null` when skipped |
 
+For a loop with a *parameterSpace*, each output is a list over the strands, and `U` is the expression type of loop
+parameter `<ParamName>`, as for a Step's Task parameter:
+
+| Loop `L` with a *parameterSpace* | `LAST` output | `APPEND` output | `TaskParam.<ParamName>` |
+|---|---|---|---|
+| has *until*, no *enableIf* | `list[T]` | `list[list[E]]` | `list[U]` |
+| has *while*, no *enableIf* | (validation error) | `list[list[E]]`: `[]` for a strand with zero iterations | `list[U]` |
+| has *until* and *enableIf* | `list[T]?`: `null` when skipped | `list[list[E]]?`: `null` when skipped | `list[U]?` |
+| has *while* and *enableIf* | (validation error) | `list[list[E]]?` | `list[U]?` |
+
 A loop's `Output` and `RawOutput` symbols become concrete when the loop is terminal and has not failed: `SUCCEEDED`,
-with the collected values, or `SKIPPED`, with `null`. A body Step instance's symbols become concrete as RFC 0011
+with the collected values, or `SKIPPED`, with `null`. Its `TaskParam` and `TaskRawParam` symbols become concrete once
+its *parameterSpace* has been evaluated, or when it is `SKIPPED`, with `null`, as a Step's do once its Tasks are known
+(see [RFC 0011 §The `Steps.*` scope](0011-control-flow.md#the-steps-scope)); that can be at Job creation. A `PATH`
+loop parameter's `TaskParam` is available only in format strings resolved on the worker host, and `TaskRawParam`
+elsewhere, as for a Step. A body Step instance's symbols become concrete as RFC 0011
 says for any Step, within its iteration.
 
 ##### Template processing stages
@@ -1094,6 +1387,13 @@ says for any Step, within its iteration.
 | **Job output evaluation** | as RFC 0011 | as RFC 0011 | as RFC 0011, and every `Loop.*` and `RawLoop.*` value | A job output may read a loop's `Steps.*` symbols, and not a body Step's. |
 | **Task execution** | as today | as RFC 0011, and for a body Step instance, `Loop.*`, `RawLoop.*`, and the `Steps.*` of the loop's dependencies | *(none)* | As RFC 0011. |
 
+In a loop with a *parameterSpace*, its strand enumeration group is one of the loop's groups at Job creation and step
+input binding, evaluated as a Step's Task enumeration group is, and the rows for its start group, iteration start, and
+the iteration boundary apply to each strand. Wherever a row lists `Loop.*` or `RawLoop.*` values as known for an
+iteration or for the first *while*, the strand's `Loop.Param.*` (other than a `PATH` parameter's) and
+`RawLoop.Param.*` are known with them, and they are also known to the strand's *initial*s; a `PATH` parameter's
+`Loop.Param.*` is known only at Task execution, as a `PATH` `Loop.*` value is.
+
 ### Running a loop
 
 #### Loop binding
@@ -1105,12 +1405,20 @@ order:
 1. **Enablement:** *enableIf*.
 2. **Bound:** *maxIterations*. Its inputs are concrete at Job creation, so it is evaluated as soon as *enableIf* is
    decided `true`. A value outside 1 to 1,000 is an error.
-3. **Start:** each variable's *initial*, in declaration order, then, if the loop has *while*, *while* for iteration 0
+3. **Strand enumeration**, for a loop with a *parameterSpace*: the *parameterSpace*, evaluated as a Step's Task
+   enumeration group is ([RFC 0011 §How a Step is bound](0011-control-flow.md#how-a-step-is-bound)), with the same
+   checks, including a scheduler's limit on strands ([Limits](#limits) item 6). Once it has evaluated, the strands are
+   known, each with its loop parameter values, and `Steps.<L>.TaskParam.*` is concrete.
+4. **Start:** each variable's *initial*, in declaration order, then, if the loop has *while*, *while* for iteration 0
    with `Loop.Iteration` 0 and the initial values. Each *initial* value is converted and checked against its
-   variable's type and constraints, and *while* evaluates to `true` or `false`.
+   variable's type and constraints, and *while* evaluates to `true` or `false`. In a loop with a *parameterSpace*, the
+   start group is evaluated once for each strand, in parameter-space iteration order, with `Loop.Param.*` and
+   `RawLoop.Param.*` holding that strand's values, and its inputs include strand enumeration's result, so it is
+   evaluated only after that group.
 
-An error in any group fails the loop at once, or fails Job creation if the group is evaluated then, as for a Step. A
-loop is bound when *enableIf* is `true` and every group has evaluated, and then is `READY`. A bound loop whose first
+An error in any group, for any strand, fails the loop at once, or fails Job creation if the group is evaluated then, as
+for a Step. A loop is bound when *enableIf* is `true` and every group has evaluated, for every strand, and then is
+`READY`. A bound loop whose first
 *while* is `false` has zero iterations. The `minLength` check of its `APPEND` loop outputs is not a materialization
 group and is never part of Job creation: it runs when the loop would succeed, which for a zero-iteration loop is once
 its own dependencies are satisfied, as a Step with zero Tasks succeeds then under [RFC 0011 §Step
@@ -1118,7 +1426,9 @@ states](0011-control-flow.md#step-states). It runs then even where everything it
 validation or Job creation, in place of RFC 0010's Template Schemas §7.4 sentence that a check is made at the first
 stage at which everything it depends on is known. The `minLength` of each `APPEND` loop output is checked against `[]`,
 and if every one holds the loop succeeds; a violation fails the loop. Any other bound loop starts iteration 0 when its
-dependencies are satisfied, and is `RUNNING` until it succeeds or fails.
+dependencies are satisfied, and is `RUNNING` until it succeeds or fails. In a loop with a *parameterSpace*, each of
+these applies to each strand (see [Strands](#strands)), and a loop with zero strands succeeds once its dependencies are
+satisfied.
 
 #### Iterations
 
@@ -1147,14 +1457,17 @@ When a loop starts iteration `N`:
    consumed (see [Retries and re-runs](#retries-and-re-runs)).
 
 No instance of iteration `N + 1` is created, and no Task of it runs, before the boundary of iteration `N` has decided
-to continue. Iterations never overlap.
+to continue. Iterations never overlap. In a loop with a *parameterSpace*, all of this holds for each strand on its own:
+`N` is the strand's iteration, and the iterations of two strands may overlap (see [Strands](#strands)).
 
-A scheduler identifies a body Step instance by its loop, its iteration index, and its body Step's name, and its Tasks
-by that instance and their Task parameters, as for any Step. A scheduler or tool that shows a loop SHOULD show each
-iteration with its index, the values of the loop variables it ran with, its body Step instances with their states
+A scheduler identifies a body Step instance by its loop, its strand, its iteration index, and its body Step's name, and
+its Tasks by that instance and their Task parameters, as for any Step. A scheduler or tool that shows a loop SHOULD show
+each iteration with its index, the values of the loop variables it ran with, its body Step instances with their states
 and Tasks, and the loop outputs evaluated at its boundary, and SHOULD show for the loop as a whole the iteration in
-progress, the number of iterations completed, and *maxIterations*. A loop's Task count is not known until the loop
-ends; a scheduler reports it as not yet known, with the Tasks of the iterations so far.
+progress, the number of iterations completed, and *maxIterations*; for a loop with a *parameterSpace*, it SHOULD show
+these for each strand, with the strand's parameter values, and the number of strands running and ended. A loop's Task
+count is not known until the loop ends; a scheduler reports it as not yet known, with the Tasks of the iterations so
+far.
 
 #### The iteration boundary
 
@@ -1179,6 +1492,11 @@ If an evaluation or check in steps 1 to 4 fails, including a `fail(...)` call, a
 convert, and a violated constraint, the loop fails at once, with a message that names the field, the expression, the
 iteration, and the problem. No later step is evaluated.
 
+In a loop with a *parameterSpace*, the boundary is evaluated for each strand when that strand's iteration is complete,
+with that strand's values, and reads only the body Step instances of that strand's iteration. "The loop ends" and
+"the loop succeeds" in steps 2 and 4 mean that the strand ends and has passed its `minLength` checks; step 5 fails
+the loop when the strand reaches *maxIterations*; a message names the strand's parameter values too.
+
 #### Loop outputs
 
 A loop's outputs are evaluated at each iteration boundary, and collected by their *collect* mode:
@@ -1188,12 +1506,59 @@ A loop's outputs are evaluated at each iteration boundary, and collected by thei
 | `LAST` | The value of iteration `n - 1` | `null` | `null` |
 | `APPEND` | The list of the values of iterations `0` to `n - 1`, in order | `[]` | `null` |
 
+In a loop with a *parameterSpace*, each strand's values are collected as the table says, and the output is the list of
+the strands' values in parameter-space iteration order. A loop with zero strands has `[]` for every output.
+
 The outputs are committed, and the loop's `Output` and `RawOutput` symbols become concrete, when the loop succeeds or
 is skipped. A scheduler SHOULD show each iteration's values as they are evaluated, and MAY show a running loop's
 outputs so far, marked as not yet committed, as it may a running Task's values under
 [RFC 0012 §Committing values](0012-step-output-variables.md#committing-values). A loop that fails commits no outputs.
 Loop outputs are stored and displayed, so they are not redacted and MUST NOT be used to pass secrets. The same holds
 for loop variables.
+
+#### Strands
+
+A loop with a *parameterSpace* runs one **strand** for each combination of its space, in place of the one sequence of
+iterations of a loop without one. A strand is the loop of [Loop binding](#loop-binding), [Iterations](#iterations),
+and [The iteration boundary](#the-iteration-boundary), run on its own:
+
+1. **Its own state.** Each strand has its own loop parameter values, read as `Loop.Param.*` and `RawLoop.Param.*`, its
+   own `Loop.Iteration`, counted from 0, its own loop variable values, from its own *initial*s and *next*s, and its own
+   values of each loop output. Its *while* and *until* are evaluated with its own values. *maxIterations* is one value
+   for the loop, and bounds each strand.
+2. **Independent.** A strand reads nothing of another: its body Step instances read the body Step instances of their
+   own strand and iteration and the loop's dependencies, and its boundary reads the instances of its own iteration.
+   When the loop's dependencies are satisfied, every strand that has iterations starts its iteration 0, and no strand
+   waits for another. A scheduler MAY run strands in any order and at any pace.
+3. **Zero iterations.** A strand of a `while` loop whose first *while* is `false` has zero iterations. It ends when the
+   loop's dependencies are satisfied, when its iteration 0 would otherwise start, and the `minLength` of each `APPEND`
+   loop output is then checked against `[]` for it; a violation fails the loop, finally, without waiting for the other
+   strands. It contributes `[]` to each `APPEND` output.
+4. **Ending.** A strand ends when its *until* is `true` or its *while* is `false`, and then checks the `minLength` of
+   each `APPEND` loop output against its own list. The loop succeeds when every strand has ended and passed those
+   checks, and its outputs are then committed as lists over the strands ([Loop outputs](#loop-outputs)).
+5. **Zero strands.** A loop whose *parameterSpace* is empty has zero strands. It succeeds once its own dependencies are
+   satisfied, as a Step with zero Tasks does ([RFC 0011 Design Choice
+   6](0011-control-flow.md#6-an-empty-computed-parameter-space-is-a-zero-task-success)), with `[]` for every output and
+   for `TaskParam`, and no `minLength` is checked, since `minLength` applies to a strand's list.
+6. **Enablement.** The loop's *enableIf* is decided once, before strand enumeration. If it is `false` the loop is
+   `SKIPPED`: its *parameterSpace* is not evaluated, no strand exists, and every `Steps.<L>.*` symbol, `TaskParam`
+   included, is `null`. A template enables only some strands by leaving the others out of the space; a body Step's own
+   *enableIf* may read `Loop.Param.*`, to run in some strands and not others.
+7. **Failure.** A failure in any strand is a failure of the loop, under the rules of [Failure](#failure), which says
+   what the other strands do.
+
+The scheduler's view of a loop with three strands, whose body is one Step `Act` and whose strands run 1, 3, and 2
+iterations:
+
+```
+ActLoop      READY ─► RUNNING (3 strands) ─────────────────────────────────────────────► SUCCEEDED
+  [I=0] [0] Act ─► SUCCEEDED                                      strand 0 ends after 1 iteration
+  [I=1] [0] Act ─► SUCCEEDED ─► [1] Act ─► SUCCEEDED ─► [2] Act ─► SUCCEEDED
+  [I=2] [0] Act ─► SUCCEEDED ─► [1] Act ─► SUCCEEDED
+```
+
+A `LAST` output of `Loop.Iteration` is then `[0, 2, 1]`, and an `APPEND` output of it `[[0], [0, 1, 2], [0, 1]]`.
 
 #### Failure
 
@@ -1246,6 +1611,23 @@ constraint); a violated `minLength` when the loop ends, including after zero ite
 any final failure occurs, the loop cannot return to `RUNNING`, even if a failed Task of the iteration in progress is
 later retried or requeued and succeeds.
 
+**Strands.** In a loop with a *parameterSpace*, the rules above apply to each strand, and a strand's failure is a
+failure of the loop: the loop is `FAILED`, and the Steps that depend on it are blocked, whichever strand failed. Between
+strands:
+
+* A recoverable failure in a strand, a failure of the Tasks of a body Step instance of that strand's iteration in
+  progress, stops that strand from starting another iteration, and the other strands go on: they finish their
+  iterations in progress and start further ones. A scheduler MAY instead hold them, starting no further iteration of any
+  strand until the failed strand recovers; the results are the same. So a `FAILED` loop may go on creating body Step
+  instances and Tasks for its other strands. The loop returns to `RUNNING` once every failed body Step instance of every
+  strand has succeeded after a retry or requeue of its Tasks, and each strand that recovers continues to its boundary.
+* A final failure in any strand fails the loop finally, and no strand starts another iteration, including a strand
+  that has not started its first. Every body Step instance of an iteration that another strand has already started may
+  still run, including one not yet dispatched because it waits on a body dependency, as the instances of an iteration
+  that do not depend on a failed one may run.
+* A canceled Task of a body Step instance keeps that instance from succeeding while it stays canceled, so its strand's
+  iteration does not complete, and the loop cannot succeed; the other strands are not affected.
+
 #### Sessions
 
 A body Step instance is a Step for the rules of Sessions: a Session holds the Step Environments of one Step, so a
@@ -1254,7 +1636,10 @@ instance's Step Environments and enters the second's. A scheduler MAY run instan
 Session under those rules, keeping its Job Environments entered, but need not. By RFC 0010, a Session runs a Step's
 Tasks only if it entered exactly that Step's Environments, with values equal to that Step's effective values (RFC 0010's
 Template Schemas §3.2.2). By RFC 0011, the instances of one body Step always have the same Job Environments, attached
-Environments, and values (see [RFC 0011 §`<Environment>`](0011-control-flow.md#environment) items 2 and 7).
+Environments, and values (see [RFC 0011 §`<Environment>`](0011-control-flow.md#environment) items 2 and 7), in every
+strand as in every iteration, because an `environment:` entry may not read `Loop.Param.*` either (see [The `Loop.*`
+scope](#the-loop-scope)). Their Step Environments may read `Loop.Param.*`, so two strands' instances of one body Step
+may enter different Step Environments, as two iterations' may.
 
 #### Retries and re-runs
 
@@ -1273,11 +1658,14 @@ depends on is consumed once any such expression that references that Step's `Tas
 been evaluated. In either case, a retry of the Task that succeeds afterward is reported as failed, under RFC 0012's rule
 for a retry of a caught failure. A loop starts no Task of its own: a body Step instance that starts a Task consumes only
 what that instance references, and a `Steps.*` symbol that only the loop's own expressions reference is consumed only
-when one of them is evaluated. Loop variables and loop outputs are never re-evaluated, and an iteration is never run
-again. A failed attempt of a Task of the iteration in progress that has not yet succeeded may be retried as any Task's
-may, and the loop recovers as [Failure](#failure) describes; for a body Step whose *onFailure* is `CONTINUE` the loop
-has not failed, so there is nothing to recover. A re-run of a body Task that has already succeeded leaves its instance
-`SUCCEEDED`, as RFC 0012 says, so it never fails the loop and the boundary does not wait for it (see
+when one of them is evaluated. In a loop with a *parameterSpace*, its strand enumeration group consumes as a Step's Task
+enumeration group does, and each of these expressions is that of one strand: an output of a body Step instance is
+consumed by an expression of the same strand and iteration. Loop parameter values are not outputs, and are fixed once
+strand enumeration has evaluated. Loop variables and loop outputs are never re-evaluated, and an iteration of any strand
+is never run again. A failed attempt of a Task of the iteration in progress that has not yet succeeded may be retried as
+any Task's may, and the loop recovers as [Failure](#failure) describes; for a body Step whose *onFailure* is `CONTINUE`
+the loop has not failed, so there is nothing to recover. A re-run of a body Task that has already succeeded leaves its
+instance `SUCCEEDED`, as RFC 0012 says, so it never fails the loop and the boundary does not wait for it (see
 [Failure](#failure)).
 
 #### Limits
@@ -1287,7 +1675,9 @@ has not failed, so there is nothing to recover. A re-run of a body Task that has
    each body Step instance. A scheduler MAY also impose a maximum on the total number of Tasks of all instances of a
    loop, or on the number of body Step instances a loop creates. An instance whose materialized parameter space would
    take the loop over such a limit fails when its Task enumeration group is evaluated, and an iteration that would
-   take it over the instance limit fails the loop when it would start; the message names the limit. RFC 0011's
+   take it over the instance limit fails the loop when it would start; the message names the limit. In a loop with a
+   *parameterSpace* these count the instances and Tasks of every strand, and which strand's instance or iteration takes
+   the loop over the limit can depend on the order in which strands progress. RFC 0011's
    maximum total number of Tasks per Job counts the Tasks of every body Step instance of every iteration, and an
    instance whose materialized parameter space would take the Job over it fails in the same way. A loop has no
    Tasks of its own, so it adds nothing to a Task count. These failures are final (see [Failure](#failure)).
@@ -1295,24 +1685,32 @@ has not failed, so there is nothing to recover. A re-run of a body Task that has
    the base specification or a scheduler counts the Steps of a Job Template. Body Step instances are not Steps of the
    template, and the number of iterations does not change the count.
 4. A scheduler MUST accept loop variable and loop output values totaling at least 1 MiB (1,048,576 bytes) per loop at
-   any moment, and MAY accept more. The size counted is that of the values the loop currently holds, each as its JSON
-   serialization ([RFC 0011 §Limits](0011-control-flow.md#limits)): the current value of each loop variable (a value
-   that *next* replaces stops counting), the current value of each `LAST` loop output (nothing before its first
-   iteration's value), and each element of each `APPEND` loop output, counted on its own, so the brackets and separators
-   of the list do not count. The total is checked after the *initial* values are evaluated, at loop binding (at Job
-   creation if the start group is evaluated then, where exceeding the limit fails Job creation), and at each iteration
-   boundary after step 1 (loop outputs) and after step 3 (*next*) of [The iteration boundary](#the-iteration-boundary).
-   Exceeding its limit fails the loop.
+   any moment, and MAY accept more. In a loop with a *parameterSpace*, this holds per strand, counting each strand's own
+   values in the same way, so a loop with `n` strands may hold `n` MiB, as RFC 0012's limit per Task attempt scales with
+   a Step's Tasks; the total is checked for a strand at its binding and its boundaries. The size counted is that of the
+   values the loop currently holds, each as its JSON serialization ([RFC 0011 §Limits](0011-control-flow.md#limits)):
+   the current value of each loop variable (a value that *next* replaces stops counting), the current value of each
+   `LAST` loop output (nothing before its first iteration's value), and each element of each `APPEND` loop output,
+   counted on its own, so the brackets and separators of the list do not count. The total is checked after the *initial*
+   values are evaluated, at loop binding (at Job creation if the start group is evaluated then, where exceeding the
+   limit fails Job creation), and at each iteration boundary after step 1 (loop outputs) and after step 3 (*next*) of
+   [The iteration boundary](#the-iteration-boundary). Exceeding its limit fails the loop.
 5. Expressions in a loop are evaluated under EXPR's existing memory and operation limits.
+6. A scheduler MAY impose a maximum number of strands per loop. A *parameterSpace* that exceeds it fails the loop,
+   finally, when its strand enumeration group is evaluated, with a message that names the limit, or fails Job creation
+   if that group is evaluated then. This specification sets no minimum, as it sets none for a Step's Tasks ([RFC 0011
+   §Range length](0011-control-flow.md#range-length)). The loop's work is bounded by the number of strands times
+   *maxIterations* times the Tasks of an iteration's body Step instances, and is known once the strands are.
 
 #### Composition with other extensions
 
-* **`TASK_CHUNKING`.** A body Step may be chunked. RFC 0012's rules for chunked Steps apply to each instance.
+* **`TASK_CHUNKING`.** A body Step may be chunked. RFC 0012's rules for chunked Steps apply to each instance, so a
+  chunk never spans strands or iterations. A loop's own *parameterSpace* may not have a `CHUNK[INT]` parameter.
 * **`TASK_DEPENDENCIES`.** A body Step's subspace dependencies may name only body Steps of the same loop, and select
-  Tasks of their instances in the same iteration; their subspace ranges may reference `Loop.*` and `RawLoop.*` (see
-  [The `Loop.*` scope](#the-loop-scope)). A top-level Step may not have a subspace dependency on a loop, which has no
-  Tasks, and a loop's own `dependencies` must be whole-Step dependencies. Dependencies between iterations are Future
-  Work.
+  Tasks of their instances in the same strand and iteration; their subspace ranges may reference `Loop.*` and
+  `RawLoop.*` (see [The `Loop.*` scope](#the-loop-scope)). A top-level Step may not have a subspace dependency on a
+  loop, which has no Tasks, and a loop's own `dependencies` must be whole-Step dependencies. Dependencies between
+  iterations are Future Work.
 * **`WRAP_ACTIONS`** and other extensions that change how a Step's Actions run apply to body Step instances as to any
   Step.
 
@@ -1327,10 +1725,12 @@ each iteration and `until` after it, each written as an expression without `{{ }
 exceed `maxIterations` fails; and a failure of a body Step instance of the iteration in progress fails the loop, where a
 failed attempt of a Task, final or not, of a body Step whose *onFailure* is `CONTINUE` does not fail its instance. Only
 a failure of the Tasks of a body Step instance of the iteration in progress can be recovered, by a retry or requeue of
-those Tasks. The section points to Template Schemas §3.8.5, the wiki's text of [Running a loop](#running-a-loop), for
-which failures are final, when each check of a loop is made, when a loop's expressions consume Step outputs and caught
-failures, what a re-run during or after a loop changes, how Sessions run a loop's Step instances, how a loop is shown,
-and a loop's limits, rather than listing them.
+those Tasks. A loop with a `parameterSpace` runs one strand of iterations per combination, each with its own
+`Loop.Param.*` values, iterations, loop variables, and condition, independently of the others; its outputs are lists
+over the strands, and a failure in any strand fails the loop. The section points to Template Schemas §3.8.5, the wiki's
+text of [Running a loop](#running-a-loop), for which failures are final, when each check of a loop is made, when a
+loop's expressions consume Step outputs and caught failures, what a re-run during or after a loop changes, how Sessions
+run a loop's Step instances, how a loop is shown, and a loop's limits, rather than listing them.
 
 ### Validation
 
@@ -1340,25 +1740,30 @@ Every rule this RFC adds, and when it is checked, in the form of
 **At template validation** (by the model library, before submission):
 
 1. A `<StepLoop>` has *name* and *loop*, and only the properties of [`<StepLoop>`](#steploop); its *loop* has *steps*
-   and *maxIterations*, and exactly one of *while* and *until*.
+   and *maxIterations*, and exactly one of *while* and *until*. Its *parameterSpace*, if present, is valid as a Step's
+   is and has no `CHUNK[INT]` Task parameter.
 2. A body is a non-empty list of `<StepTemplate>`s, none a `<StepLoop>`.
 3. The names of all Steps of the template, top-level, loops, and body Steps, are distinct.
 4. A top-level Step's `dependencies` name only top-level Steps; a body Step's name only Steps of the same body; each
    body's dependency graph is acyclic, as is the top-level graph. A loop's `dependencies` have no `environment:` entry.
-5. *variables*: 1 to 32 elements with unique `<Identifier>` names other than `Iteration`; types are
+5. *variables*: 1 to 32 elements with unique `<Identifier>` names other than `Iteration` and `Param`; types are
    `<OutputVariableType>`s; constraint properties are valid for the type.
 6. *outputVariables* of a loop: 1 to 32 elements with unique `<Identifier>` names; *collect* is present and is `LAST`
    or `APPEND`, and `APPEND` only with a `LIST[...]` type; *value* is present; types, constraint properties, and
-   *unit* as for RFC 0012's *outputVariables*.
+   *unit* as for RFC 0012's *outputVariables*. In a loop with a *parameterSpace*, no output has type
+   `LIST[LIST[INT]]`, and, if the loop has *while*, none has *collect* `LAST`.
 7. *maxIterations*: an integer from 1 to 1,000, or a format string that references only `Param.*` (except `PATH` and
    `LIST[PATH]` parameters), `RawParam.*`, `Job.Name`, and `Job.EnvNames`, and has type `int`.
 8. `Loop.*` and `RawLoop.*` appear only where [The `Loop.*` scope](#the-loop-scope) allows, a `Loop.*` names a declared
-   variable or `Iteration` and a `RawLoop.*` a declared variable, and a `Loop.*` whose type is or contains `path` only
-   in format strings resolved on the worker host.
+   variable, `Iteration`, or, as `Loop.Param.<ParamName>`, a Task parameter of the loop's *parameterSpace*, and a
+   `RawLoop.*` a declared variable or such a parameter; `Loop.Param.*` and `RawLoop.Param.*` appear only in a loop with
+   a *parameterSpace*; and a `Loop.*` whose type is or contains `path` appears only in format strings resolved on the
+   worker host.
 9. `Steps.*` symbols in a loop's expressions and in its body Steps name only the Steps that
    [`Steps.*` in and around a loop](#steps-in-and-around-a-loop) allows; no top-level Step or job output names a body
-   Step; `Steps.<L>.*` of a loop `L` names a declared loop output and is not `TaskParam`, `TaskRawParam`, or
-   `TaskFailed`. A `<StepLoop>` has no *onFailure*.
+   Step; `Steps.<L>.*` of a loop `L` names a declared loop output, or, for a loop with a *parameterSpace*, a
+   `TaskParam` or `TaskRawParam` of one of its loop parameters, and is never `TaskFailed`. A loop's *parameterSpace*
+   names only the loop's dependencies, and its *combination* none. A `<StepLoop>` has no *onFailure*.
 10. Every expression type-checks with `Loop.*` and `RawLoop.*` as `unresolved` values of their types, except that a
     value that Job creation may not evaluate is checked as [RFC 0011 §`<Environment>`](0011-control-flow.md#environment)
     item 3 says. The loop's *enableIf*, *while*, and *until* are expression fields of type `bool`, each checked as a
@@ -1377,16 +1782,19 @@ Every rule this RFC adds, and when it is checked, in the form of
     §Validation item 10 says, and a value that Job creation may not evaluate is checked as [RFC 0011
     §`<Environment>`](0011-control-flow.md#environment) item 3 says.
 
-**At Job creation and loop binding** (by the scheduler): *maxIterations* evaluates to an integer from 1 to 1,000;
-every *initial* evaluates, converts, and satisfies its variable's constraints; the first *while* evaluates to `true`
+**At Job creation and loop binding** (by the scheduler): *maxIterations* evaluates to an integer from 1 to 1,000; a
+loop's *parameterSpace* evaluates as a Step's does, under RFC 0011's rules for ranges, within a scheduler's limit on
+strands ([Limits](#limits) item 6); every *initial*, for every strand, evaluates, converts, and satisfies its
+variable's constraints; the first *while* evaluates to `true`
 or `false`; and the size limit of [Limits](#limits) item 4 holds for the *initial* values. A failure fails the loop at
 once, finally, or Job creation if the group is evaluated then.
 
 **When a zero-iteration loop would succeed** (by the scheduler): when the first *while* is `false`, the `minLength` of
-each `APPEND` loop output holds for `[]`. This check is not a materialization group and is never part of Job creation,
-nor of template validation, even where everything it depends on is known there (see [Loop binding](#loop-binding)); it
-runs once the loop's dependencies are satisfied, as a Step with zero Tasks succeeds then under [RFC 0011 §Step
-states](0011-control-flow.md#step-states). A violation fails the loop, finally.
+each `APPEND` loop output holds for `[]`. For a strand of a loop with a *parameterSpace*, this is checked for the
+strand when the loop's dependencies are satisfied ([Strands](#strands) item 3). This check is not a materialization
+group and is never part of Job creation, nor of template validation, even where everything it depends on is known there
+(see [Loop binding](#loop-binding)); it runs once the loop's dependencies are satisfied, as a Step with zero Tasks
+succeeds then under [RFC 0011 §Step states](0011-control-flow.md#step-states). A violation fails the loop, finally.
 
 **At iteration start and body Step binding** (by the scheduler): every rule of RFC 0011 and RFC 0012 for each body Step
 instance, and the limits of [Limits](#limits) item 2. Each is checked when its group is evaluated within the iteration,
@@ -1395,8 +1803,9 @@ fails the loop; only a failure of an instance's Tasks is recoverable (see [Failu
 
 **At the iteration boundary** (by the scheduler): each loop output *value* and *next* evaluates to a non-`null` value
 that converts to its type and satisfies its constraints, *until* and *while* evaluate to `true` or `false`, the size
-limit of [Limits](#limits) item 4 holds, the loop does not reach *maxIterations* while continuing, and, when *until* or
-*while* ends the loop, the `minLength` of each `APPEND` loop output holds. A failure fails the loop, finally.
+limit of [Limits](#limits) item 4 holds, the loop, or each strand, does not reach *maxIterations* while continuing, and,
+when *until* or *while* ends the loop, the `minLength` of each `APPEND` loop output holds. A failure fails the loop,
+finally.
 
 **On re-run** (by the scheduler): the rules of [Retries and re-runs](#retries-and-re-runs).
 
@@ -1432,14 +1841,15 @@ What this RFC does differently:
 
 ## Implementation Impact
 
-- **Python (openjd-model)** and **Rust (openjd-rs)**: The `<StepLoop>`, `<LoopDefinition>`,
-  `<LoopVariableDefinition>`, and `<LoopOutputVariableDefinition>` schemas, the template-wide name rule, and nested
-  scopes for the `Loop.*` symbol family and the loop rules of `Steps.*`. Job creation treats a loop as a Step for
-  binding, and the library exposes three functions schedulers and the CLI call: one that evaluates a loop's bound and
-  start groups, one that instantiates the body for an iteration given the loop variables' values (returning each body
-  Step's instance template ready for RFC 0011's binding), and one that evaluates an iteration boundary given the
-  `Steps.*` values of its instances, returning the loop outputs recorded, and either the next iteration's variables
-  or the loop's end and its outcome.
+- **Python (openjd-model)** and **Rust (openjd-rs)**: The `<StepLoop>` (with its optional `parameterSpace`),
+  `<LoopDefinition>`, `<LoopVariableDefinition>`, and `<LoopOutputVariableDefinition>` schemas, the template-wide name
+  rule, and nested scopes for the `Loop.*` symbol family and the loop rules of `Steps.*`. Job creation treats a loop as
+  a Step for binding, and the library exposes three functions schedulers and the CLI call: one that evaluates a loop's
+  bound and start groups, one that instantiates the body for an iteration given the loop variables' values (returning
+  each body Step's instance template ready for RFC 0011's binding), and one that evaluates an iteration boundary given
+  the `Steps.*` values of its instances, returning the loop outputs recorded, and either the next iteration's variables
+  or the loop's end and its outcome. For a loop with a `parameterSpace`, the first also enumerates the strands, the
+  other two take a strand, and a fourth collects the strands' outputs into the loop's.
 - **Sessions (openjd-sessions, Python and Rust)**: Nothing new. A body Step instance runs as a Step, with `Loop.*`
   values supplied with its other symbols, and with `PATH` values marked as paths so that the Session maps them.
 - **CLI (`openjd run`)**: Runs a loop's iterations in order, each iteration's body Steps in dependency order, prints
@@ -1456,12 +1866,18 @@ What this RFC does differently:
   failure of another instance of the iteration fails the loop as usual. The iteration never completes, so the boundary
   is not evaluated, the loop is reported as blocked by an incomplete body Step instance, and every Step that depends on
   the loop is blocked behind it, as for a blocked dependency. `--step` naming a body Step is rejected with an error that
-  names its loop, because a body Step runs only within its loop's iterations. `openjd summary` reports a loop's bound
-  and body.
+  names its loop, because a body Step runs only within its loop's iterations. In a loop with a *parameterSpace*, the CLI
+  runs the strands one after another, in parameter-space iteration order, each to its end before the next starts, which
+  is one order a scheduler may choose; it names each body Step instance with its strand, as in `L[I=1][0].Act`, and
+  prints the loop's outputs once, as lists over the strands. A failure in a strand stops the run, since every failure is
+  final there. A strand whose body Step instance did not run all its Tasks is blocked, and the CLI goes on to the later
+  strands, then reports the loop blocked, as for an incomplete instance of a loop without strands. `openjd summary`
+  reports a loop's bound, body, and loop parameters.
 - **Schedulers**: Creating body Step instances as iterations start, running iterations in order, evaluating the
-  boundary, storing the loop variables and outputs, and showing iterations. A scheduler whose Jobs have a fixed set
-  of Steps from submission must add the ability to create Steps while a Job runs, or represent each iteration's
-  instances in some other way that keeps their states, Tasks, and outputs separate.
+  boundary, storing the loop variables and outputs, and showing iterations; for a loop with a `parameterSpace`, doing
+  so for each strand, which multiplies the body Step instances to store by the number of strands (Open Question 10). A
+  scheduler whose Jobs have a fixed set of Steps from submission must add the ability to create Steps while a Job runs,
+  or represent each iteration's instances in some other way that keeps their states, Tasks, and outputs separate.
 
 ## Rejected Ideas
 
@@ -1491,7 +1907,9 @@ step graph would no longer be in the template, and no tool could validate or sho
 
 A loop with no `maxIterations`, or a bound that a scheduler chooses. Rejected because termination can't be checked,
 because a Job's work would no longer be bounded at Job creation (RFC 0011 Technical Requirement 7), and because a
-scheduler's own bound would make the same template behave differently on different farms.
+scheduler's own bound would make the same template behave differently on different farms. A loop with a
+`parameterSpace` keeps the bound for each strand; its number of strands, like a Step's number of Tasks, is bounded by a
+scheduler's limit, which fails a loop over it rather than running it differently.
 
 ### Ending quietly at `maxIterations`
 
@@ -1540,10 +1958,10 @@ notion of which values an early Step may use, and because parallelism belongs in
 2. **Partial re-run of an iteration.** Render farms requeue Tasks. Under this draft a re-run that changes a consumed
    value fails. Should a scheduler be able to re-run a loop from iteration `N`, discarding the iterations after it?
    That is cascade recompute (RFC 0012 Future Work) applied to a loop.
-3. **Independent loops per parameter combination.** "Refine each of 20 shots until clean" is 20 independent loops.
-   This draft needs one loop per shot written out, or a body that fans out over the shots and a condition over all of
-   them, which makes every shot wait for the slowest. Should a loop have a `parameterSpace` of its own, with one loop
-   instance per Task parameter combination?
+3. **Independent loops per parameter combination.** Answered: yes. "Refine each of 20 shots until clean" is 20
+   independent loops, and a loop may have a `parameterSpace`, running one strand per combination ([Design Choice
+   13](#13-a-loop-with-a-parameterspace-runs-one-strand-per-combination) and [Strands](#strands)). A body that fans out
+   over the shots, with a condition over all of them, stays valid, and makes every shot wait for the slowest.
 4. **One extension name.** Loops are the largest new burden in `CONTROL_FLOW` for a scheduler. Should they have their
    own extension name, so that a scheduler can offer data flow and conditions without them, at the cost of the split
    RFC 0011 Design Choice 1 argues against?
@@ -1555,13 +1973,26 @@ notion of which values an early Step may use, and because parallelism belongs in
    a scheduler evaluate such fields at Job creation, with each iteration evaluating them again?
 7. **Environments shared by a loop.** A license or a cache warmed once for all iterations would need Step
    Environments on the loop itself, entered by every Session that runs a body Step instance. Is that needed?
-8. **Reporting.** Should a scheduler report the most Tasks a loop could run, from *maxIterations* and the body's
-   static parameter spaces, as an upper bound before the loop starts?
+8. **Reporting.** Should a scheduler report the most Tasks a loop could run, from *maxIterations*, the number of
+   strands, and the body's static parameter spaces, as an upper bound before the loop starts?
 9. **The form of *while* and *until*.** Decided by Mark Wiebe on 2026-11-12: *while* and *until* are expression
    fields of type `bool`, as every *enableIf* is, so that every condition in a template has one form, as in
    `until: "Steps.Check.Output.Score >= Param.Target"`. *maxIterations* and the *initial*, *next*, and loop output
    *value* fields stay format strings, because they compute values rather than conditions. The reasons are in [Design
    Choice 4](#4-exactly-one-of-while-and-until).
+10. **The scheduler cost of strands.** A loop with a `parameterSpace` creates one body Step instance per strand, per
+    iteration, per body Step: up to strands × *maxIterations* × body Steps, so 100 strands at a bound of 100 with a
+    one-Step body is up to 10,000 instances, where a body that fans out over the same items creates at most 100, each
+    with more Tasks. This draft accepts the cost, with a scheduler's limit on strands and on a loop's instances
+    ([Limits](#limits) items 2 and 6). The alternative is to leave strands out and show the fan-out body of [Design
+    Choice 13](#13-a-loop-with-a-parameterspace-runs-one-strand-per-combination) as the answer to Open Question 3. How
+    would a scheduler represent body Step instances, for example as Steps of its own, as records under one Step, or
+    otherwise, and is this cost acceptable?
+11. **The other strands after a recoverable failure.** This draft lets the other strands go on iterating while a
+    strand has a failed Task that may be retried, so a `FAILED` loop keeps creating work, and lets a scheduler hold them
+    instead ([Failure](#failure)). The alternative is the reverse: hold them, as no further iteration starts in a loop
+    without strands, and let a scheduler go on. Going on keeps one flaky Task from becoming a barrier for every strand;
+    holding spends no hosts on a loop that may never succeed. Which should be the rule, and which the permission?
 
 ## Future Work
 
@@ -1570,9 +2001,10 @@ Each of these was deferred from this draft and can be added later without breaki
 | Deferred | Why it can wait |
 |---|---|
 | Nested loops | No accepted use case in this draft's discussion; needs scoping rules (Open Question 1). |
-| Loops with a parameter space, one loop per combination | Can be written out by hand or with a body that fans out (Open Question 3). |
 | Re-running a loop from an iteration | Scheduler policy, like cascade recompute in RFC 0012. |
-| *onFailure* on a loop, to catch a loop that fails | A loop's failures are mostly final failures of its own expressions; a body Step may have *onFailure* ([RFC 0011 Design Choice 14](0011-control-flow.md#14-a-step-may-continue-after-its-tasks-fail)). |
+| *onFailure* on a loop, to catch a loop that fails | A loop's failures are mostly final failures of its own expressions; a body Step may have *onFailure* ([RFC 0011 Design Choice 14](0011-control-flow.md#14-a-step-may-continue-after-its-tasks-fail)). For a loop with a `parameterSpace` it would catch a strand's failure and keep the other strands' results, which needs a `null` element per failed strand. |
+| A per-item group of Steps, with a parameter space and loops in its body | A loop with a `parameterSpace` is its case with one loop as its body ([Design Choice 13](#13-a-loop-with-a-parameterspace-runs-one-strand-per-combination)). |
+| A `default` for a zero-iteration strand's `LAST` output | A `while` loop with strands uses `APPEND` until then. |
 | Step Environments on a loop | Each body Step instance can enter its own (Open Question 7). |
 | `TASK_DEPENDENCIES` between iterations | Iterations do not overlap in this draft. |
 | Overlapping or pipelined iterations | Parallelism inside the body covers the known cases. |
