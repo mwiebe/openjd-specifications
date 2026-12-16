@@ -24,9 +24,11 @@ placement: ANY_HOST | WITH_CONSUMERS   # optional, default ANY_HOST, case-sensit
 - **No fixed port numbers** (§9.10 constraint 3): a `WITH_CONSUMERS` Service gives no `port` number, literal or format
   string; an `ANY_HOST` Service still may.
 - **Dependencies** (§9.10 constraints 1 and 2): an `ANY_HOST` Service may not depend on a `WITH_CONSUMERS` Service, by
-  listing it or by entering a Job Environment that lists it, or, checked when the Job is created, by entering an
-  attached Environment Template's client Environment that lists that template's `WITH_CONSUMERS` Service; a
-  `WITH_CONSUMERS` Service may depend on either.
+  listing it or by entering a Job Environment that lists it. It is checked at template validation where the dependency
+  is known then, and otherwise when the Job is created: where whether the Service's Sessions enter the Environment
+  depends on a Job Parameter, and across documents, by entering an attached Environment Template's client Environment
+  that lists that template's `WITH_CONSUMERS` Service or by listing an `externalServices` requirement that one
+  satisfies. A `WITH_CONSUMERS` Service may depend on either.
 - **Combined attribute requirements** (§9.10, checked when the Job is created): a Step's attribute requirements and
   those of every `WITH_CONSUMERS` Service whose scope includes it are checked together, and a conflict rejects the Job.
 - **Scope** (§9.1): a `WITH_CONSUMERS` Service is scoped as any Service, including through a Job Environment that lists
@@ -67,11 +69,14 @@ lists it.
 
 ### `jobs/`
 
-Run with `openjd run`. Both are checked when the Job is created.
+Run with `openjd run`. Each is checked when the Job is created.
 
 | Fixture | Expect | What it checks |
 |---|---|---|
+| [`any-host-depends-on-with-consumers-known-at-job-creation.invalid.test.yaml`](jobs/any-host-depends-on-with-consumers-known-at-job-creation.invalid.test.yaml) | fails | Section 9.10 constraint 1 (RFC 0014): whether an `ANY_HOST` Service's Sessions enter a Job Environment that lists a `WITH_CONSUMERS` Service depends on a Job Parameter, so the dependency is checked when the Job is created, and with the parameter true the Job is rejected. |
 | [`any-host-depends-on-with-consumers-of-another-document.invalid.test.yaml`](jobs/any-host-depends-on-with-consumers-of-another-document.invalid.test.yaml) | fails | Section 9.10 constraints 1 and 2 (RFC 0014): a Job Template's Service, `ANY_HOST` since its document does not list `COLOCATED_SERVICE`, requests an attached client Environment that lists the attachment's `WITH_CONSUMERS` Service, and the Job is rejected. |
+| [`any-host-lists-required-with-consumers.invalid.test.yaml`](jobs/any-host-lists-required-with-consumers.invalid.test.yaml) | fails | Section 9.10 constraints 1 and 2 (RFC 0014): a Job Template's `ANY_HOST` Service lists an `externalServices` requirement that an attached `WITH_CONSUMERS` Service satisfies, and the Job is rejected. |
+| [`with-consumers-attributes-conflict-through-job-environment.invalid.test.yaml`](jobs/with-consumers-attributes-conflict-through-job-environment.invalid.test.yaml) | fails | Section 9.10 (RFC 0014), Section 9.1 rule 3: a Step is in a `WITH_CONSUMERS` Service's scope because its Sessions enter a Job Environment that lists it, and the Step's combined host requirements, its Environment's included, conflict with the Service's attribute requirements, so the Job is rejected. |
 | [`with-consumers-attributes-conflict-with-a-step.invalid.test.yaml`](jobs/with-consumers-attributes-conflict-with-a-step.invalid.test.yaml) | fails | Section 9.10 (RFC 0014): a Step's attribute requirements and those of the `WITH_CONSUMERS` Service it lists are checked together, and a conflict rejects the Job. |
 
 ## Job-run fixtures to add with the prototype
