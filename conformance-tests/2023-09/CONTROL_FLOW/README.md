@@ -39,7 +39,9 @@ outputs. `PATH` outputs are reverse-mapped to the submission path context. A `<S
 entry in `steps` runs a body of Steps once per iteration, one iteration after another,
 carrying typed loop variables (`Loop.<Name>`, `Loop.Iteration`) from one iteration to the
 next with `next`, until `while` or `until` says to stop, within a required `maxIterations`;
-Steps after the loop read its declared `LAST` or `APPEND` outputs.
+Steps after the loop read its declared `LAST` or `APPEND` outputs. A Step with
+`onFailure: CONTINUE` succeeds after its Tasks fail; its outputs are then `null`, and
+`Steps.<Step>.TaskFailed` says which Tasks failed.
 
 ## RFC rules these tests verify
 
@@ -300,9 +302,11 @@ and its section.
   `null`; a range that fails at step input binding is not caught; both Tasks of a failed chunk
   are marked failed; a body Step's caught failure lets its loop go on, and a loop output
   collects its `TaskFailed`; and a job output that sums a caught Step's `null` output fails the
-  Job, while one that guards with `TaskFailed` does not. The failing one also reads a Step that
-  runs only after the caught failure, so an implementation that fails the Step instead
-  doesn't pass it.
+  run, while one that guards with `TaskFailed` is accepted and lets a later Step run. The
+  failing one also reads a Step that runs only after the caught failure, so an implementation
+  that fails the producer Step instead doesn't pass it. Neither test can show that the job
+  output itself decided the run's exit status (the runner checks a valid test's output only,
+  and *Ambiguities* item 5 leaves open when a job output is evaluated).
 - **Loop schema** (`1.1--loop-*`, `job_templates/3.8--*`, `3.8.1--*`, `3.8.2--*`,
   `3.8.3--*`): gating; no `script` or `parameterSpace` on a loop; names unique across
   top-level Steps, loops, and body Steps (also across two loops, and a loop and its own body

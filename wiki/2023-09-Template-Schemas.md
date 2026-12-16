@@ -2509,8 +2509,9 @@ exits successfully each Task must have its required values; if any Task doesn't,
 fails and no Task of it commits any output; a Task of the chunk that had already succeeded keeps its earlier state and
 values. In a Step whose *onFailure* is `CONTINUE`, each Task of the failed chunk that had not already succeeded has
 failed, so once that failure is final its `TaskFailed` is `true`, even if its own work finished before the chunk failed
-([3.9](#39-continuing-after-task-failures-extension-control_flow)). The selector is matched by integer value and is
-required even in a chunk of one Task.
+([3.9](#39-continuing-after-task-failures-extension-control_flow)); a chunk that a user cancels, or that is canceled
+with its Step or Job, has its Tasks canceled instead, and they are not caught. The selector is matched by integer value
+and is required even in a chunk of one Task.
 
 A relative `<FilePath>` is resolved against the Session's Working Directory; an absolute one is used as written. Either
 way, the file the runtime opens must be a regular file inside the Session's Working Directory, after following symbolic links, and the runtime must read it
@@ -2552,9 +2553,10 @@ the action exits, a `ONCE` or `LAST` output has no value or an `APPEND` output h
 In a Job that lists `CONTROL_FLOW`, a directive printed by any action of the Job Template other than the `onRun` of a
 Task of a Step that declares *outputVariables* cancels and fails that action. Under `WRAP_ACTIONS`, a line from a wrap
 hook counts as output of the action it runs in place of, so `onWrapTaskRun` reports the Task's outputs whichever
-template defines it. For an action of an Environment Template, a directive is ordinary output. A wrapper that runs code
-it doesn't control, such as a user's script, in a Job that lists `CONTROL_FLOW` should keep that code's lines that begin
-with `openjd_output_var:` from being read as directives, for example by filtering them or adding a prefix: in a Step
+template defines it. For an action of an Environment Template, a directive is ordinary output. A program that runs code
+it doesn't control, such as a wrapper script that runs a user's script, in a Job that lists `CONTROL_FLOW` is advised to
+keep that code's lines that begin with `openjd_output_var:` from being read as directives, for example by filtering them
+or adding a prefix. In a Step
 that declares *outputVariables* such a line sets a declared output, or fails the Task if it is invalid, such as one that
 names an undeclared output or repeats a `collect: ONCE` one, and in any other action of the Job Template it fails the
 action. If the attempt fails for any reason, it has no outputs, including when the Step's *onFailure* catches the
@@ -2868,7 +2870,7 @@ A Task's failure is *final* once the Task has failed and the render management s
 pending or running. Which failures are retried, and how often, is the render management system's choice, and a later
 requeue of a Task whose failure was final is a retry of it.
 
-1. `FAIL`, the default, fails the Step when one of its Tasks fails, as without *onFailure*.
+1. `FAIL`, the default, fails the Step when one of its Tasks fails finally, as without *onFailure*.
 2. `CONTINUE` catches every final failure of a Task, whatever made the Task fail. That includes:
     * an action that exits with a non-zero code or exceeds its *timeout*;
     * a Session that can't enter an Environment, which fails each Task the Session was to run;
@@ -2884,7 +2886,7 @@ requeue of a Task whose failure was final is a retry of it.
       canceled. While such a Task is canceled, the Step can't complete as succeeded, so its dependents don't run, as
       without *onFailure*. A retry of such a Task that succeeds or fails finally lets the Step complete. A canceled
       retry of a Task whose failure was already caught is a failed retry, not a canceled Task.
-    * A materialization expression that fails, including a Task count over a limit
+    * A materialization group of the Step ([3](#3-steptemplate)) that fails, including a Task count over a limit
       ([3.4](#34-stepparameterspacedefinition)). No Task has run, and the Step fails.
 
    A failure that is not a Task's, such as an Environment's `onExit` that fails after its Session's Tasks have
@@ -3907,10 +3909,10 @@ and an expression that reads one waits (see [Template Processing Stages](#74-tem
   failed: when it has succeeded, with the committed values of all of its Tasks, or when it is skipped, with the value
   `null`. There are no partial values: a list is concrete only when every Task of the Step has succeeded, in
   parameter-space iteration order whatever order the Tasks ran in, and only committed values are ever visible (see
-  [3.7.1](#371-reporting-output-values)). A Step with zero Tasks gives `[]`. For a Step whose *onFailure* is
-  `CONTINUE`, the values are concrete once every Task has succeeded or failed finally and the Step has succeeded, and
-  are `null` if any Task failed ([3.9](#39-continuing-after-task-failures-extension-control_flow)). For a loop, when
-  the loop has succeeded, with its collected outputs, or is skipped, with `null` (see
+  [3.7.1](#371-reporting-output-values)). A Step with zero Tasks gives `[]`. For a Step whose *onFailure* is `CONTINUE`,
+  the values are concrete once every Task has succeeded or failed finally and the Step has succeeded, and are `null` if
+  any Task failed finally ([3.9](#39-continuing-after-task-failures-extension-control_flow)). For a loop, when the loop
+  has succeeded, with its collected outputs, or is skipped, with `null` (see
   [3.8.3](#383-loopoutputvariabledefinition)).
 * `Steps.<StepName>.TaskFailed` — at the same time as `Steps.<StepName>.Output.*`: when the Step has succeeded, with
   whether each Task failed finally, or is skipped, with the value `null`. A Step with zero Tasks gives `[]`.
