@@ -302,9 +302,10 @@ made the Task fail, and doesn't fail the Step: the failed Task's **Session** end
 other Tasks run in other **Sessions**, and once each of its Tasks has succeeded or failed finally the Step succeeds, so
 it satisfies the dependencies of the Steps that depend on it, and the scheduler should show it as succeeded with failed
 Tasks. Its output variables are `null` to the Steps that read them if any Task failed finally, as a skipped Step's are,
-and `Steps.<StepName>.TaskFailed` tells those Steps which Tasks failed. A Task that a user cancels, or that is canceled
-with its Step or Job, and an evaluation or check of step input binding that fails, are not caught. [Template Schemas
-§3.9](2023-09-Template-Schemas#39-continuing-after-task-failures-extension-control_flow) gives the rules.
+and `Steps.<StepName>.TaskFailed` tells those Steps which Tasks failed. Before the Step ends, a Task that a user
+cancels, or that is canceled with its Step or Job, and an evaluation or check of step input binding that fails, are not
+caught. [Template Schemas §3.9](2023-09-Template-Schemas#39-continuing-after-task-failures-extension-control_flow) gives
+the rules.
 
 With CONTROL_FLOW, a Job succeeds when every one of its Steps, loops included, has succeeded or been skipped and every
 Job output whose inputs are concrete has been evaluated, and no evaluation of a Job output has failed. So a Job whose
