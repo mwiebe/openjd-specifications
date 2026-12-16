@@ -510,9 +510,9 @@ Environment. In a Session running a Job that lists `CONTROL_FLOW`:
 A program that runs code it doesn't control, such as a wrapper script that runs a user's script in a Task of a Job that
 lists `CONTROL_FLOW`, is advised to keep that code's lines that begin with `openjd_output_var:` from being read as
 directives, for example by filtering them or adding a prefix, because the runtime reads every such line printed by an
-action of the Job Template: in a Step that declares *outputVariables*, such a line sets a declared output, or fails the
-Task if it is invalid, such as one that names an undeclared output or repeats a `ONCE` one, and in any other Action of
-the Job Template it fails the Action.
+action of the Job Template: in a Step that declares *outputVariables*, such a line in the `onRun` action of a Task sets
+a declared output, or fails the Task if it is invalid, such as one that names an undeclared output or repeats a `ONCE`
+one, and in any other Action of the Job Template it fails the Action.
 
 > **TODO (deferred): outputs from Environment actions.** No use case requires them yet. A candidate is an
 > Environment whose `onEnter` discovers a license server address that a later Step needs. Adding them later is
@@ -855,17 +855,20 @@ anything, under the rules below and [RFC 0011 §Job outputs](0011-control-flow.m
     2. If the failure has been consumed, a retry that succeeds is reported as failed, with a message that names a
        consumer that has consumed it, as rule 3 does for a re-run. The Task stays `FAILED`, commits nothing, and
        nothing that a consumer read changes.
-    3. A retry that fails, including one that a user cancels on its own, commits nothing and changes nothing. A retry
-       canceled with its Step or Job is as RFC 0011 §Continuing after Task failures item 2 says.
+    3. A retry that fails, including one that a user cancels on its own, commits nothing and changes nothing. Once
+       the Step has ended `SUCCEEDED`, a retry canceled for any reason, including with its Step or Job, counts as
+       failed in the same way, so the Step stays `SUCCEEDED`. Before the Step ends, a retry canceled with its Step or
+       Job is as RFC 0011 §Continuing after Task failures item 2 says.
 
   In a chunked Step, a retried chunk may hold both Tasks whose failure was caught and Tasks that had succeeded. The
   check is all or nothing across the chunk: if any of its succeeded Tasks falls under rule 3 above, or any of its
   caught Tasks under rule 2 here, nothing from the chunk is committed, and every Task of it keeps its earlier state and
   values.
 
-  As for re-runs, an eager and a lazy scheduler may disagree on whether a caught failure has been consumed. If the
-  Step has already ended, it stays `SUCCEEDED`, with its committed `TaskFailed` and outputs, while the retry is
+  If the Step has already ended, it stays `SUCCEEDED`, with its committed `TaskFailed` and outputs, while the retry is
   pending or running; if it has not, it stays `RUNNING` until the retry ends.
+
+  As for re-runs, an eager and a lazy scheduler may disagree on whether a caught failure has been consumed.
 
 > **TODO (deferred): cascade recompute.** A scheduler could instead invalidate and re-bind every Step that consumed
 > the changed values, transitively. That has a large blast radius and is scheduler policy, so this draft only defines
