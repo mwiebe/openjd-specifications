@@ -214,10 +214,9 @@ A `FAILED` Step can still become `SUCCEEDED` if a retry or requeue of its failed
 outputs](#job-outputs) item 4); the diagram omits that edge. A Step that failed because a materialization group failed
 has no failed Tasks to retry and stays `FAILED`. A Step whose *onFailure* is `CONTINUE` is not made `FAILED` by its
 Tasks' final failures. It stays `RUNNING` until each of its Tasks has succeeded or failed finally, and then ends
-`SUCCEEDED`, possibly with failed Tasks. Canceling is not caught: canceling the Step or the Job before the Step ends, or
-a Task that the scheduler cancels because the Job has failed, keeps it from ending `SUCCEEDED`, and so does a Task that
-a user cancels individually while it stays canceled (see [Continuing after Task
-failures](#continuing-after-task-failures-onfailure) items 2 and 3).
+`SUCCEEDED`, possibly with failed Tasks. Canceling is not caught: a Task canceled before the Step ends, with the Step or
+the Job, by the scheduler because the Job has failed, or by a user individually, keeps the Step from ending `SUCCEEDED`
+while it stays canceled (see [Continuing after Task failures](#continuing-after-task-failures-onfailure) items 2 and 3).
 
 `SKIPPED` and a zero-Task `SUCCEEDED` both satisfy `dependsOn`, and so does a `SUCCEEDED` Step with failed Tasks.
 `FAILED` does not. A Step whose `enableIf` is absent or decided at Job creation goes directly to `SKIPPED` (if it is
@@ -2327,12 +2326,12 @@ A Step's *onFailure* says whether a Task's final failure fails the Step (`FAIL`,
    failure does ([How Jobs Are
    Run](https://github.com/OpenJobDescription/openjd-specifications/wiki/How-Jobs-Are-Run#sessions)), so the Step's
    other Tasks run in other Sessions. These are not caught:
-    * Canceling before the Step has ended. If the Step or the Job is canceled before the Step ends, the Step doesn't end
-      `SUCCEEDED`, whatever the states of its Tasks. The same holds for a Task that the scheduler cancels because the
-      Job has failed, such as after a job output fails ([Job outputs](#job-outputs) item 3): it is canceled with the
-      Job. A Task that a user cancels individually, not by canceling its Step or Job, is not caught either: while it is
-      canceled, the Step doesn't end `SUCCEEDED` and its dependents don't run, and a scheduler shows the Step as it
-      would without *onFailure*. A retry of such a Task that succeeds or fails finally lets the Step complete.
+    * Canceling before the Step has ended. A Task canceled before its Step ends is not caught, whether the Step or the
+      Job is canceled, the scheduler cancels it because the Job has failed, such as after a job output fails ([Job
+      outputs](#job-outputs) item 3), in which case it is canceled with the Job, or a user cancels it individually.
+      While any of the Step's Tasks is canceled, the Step doesn't end `SUCCEEDED`, whatever the states of its other
+      Tasks, its dependents don't run, and a scheduler shows the Step as it would without *onFailure*. A retry or
+      requeue of such a Task that succeeds or fails finally lets the Step complete.
 
       If a user individually cancels a retry of a Task whose failure was already caught, the retry counts as a failed
       retry, not a canceled Task. Once the Step has ended `SUCCEEDED`, any canceled retry of one of its Tasks counts as
@@ -2565,9 +2564,9 @@ A re-run of a Task does not move a `SUCCEEDED` Step out of `SUCCEEDED` (see
 
 A Step whose *onFailure* is `CONTINUE` is not made `FAILED` by its Tasks' final failures. It stays `RUNNING`, including
 while a retry of one of its Tasks is pending or running, until each of its Tasks has succeeded or failed finally, and
-then ends `SUCCEEDED`, with any failed Tasks shown as `FAILED`. Canceling is not caught: canceling the Step or the Job
-before the Step ends, or a Task that the scheduler cancels because the Job has failed, keeps it from ending `SUCCEEDED`,
-and so does a Task that a user cancels individually while it stays canceled (see [Continuing after Task
+then ends `SUCCEEDED`, with any failed Tasks shown as `FAILED`. Canceling is not caught: a Task canceled before the Step
+ends, with the Step or the Job, by the scheduler because the Job has failed, or by a user individually, keeps the Step
+from ending `SUCCEEDED` while it stays canceled (see [Continuing after Task
 failures](#continuing-after-task-failures-onfailure) items 2 and 3). The wiki adds this to How Jobs Are Run §Step States
 and Step Input Binding, with the rules for which failures are caught, and points to Template Schemas §3.9 for the rest.
 

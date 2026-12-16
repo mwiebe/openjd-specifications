@@ -303,12 +303,12 @@ other Tasks run in other **Sessions**, and once each of its Tasks has succeeded 
 it satisfies the dependencies of the Steps that depend on it, and the scheduler should show it as succeeded with failed
 Tasks. Its output variables are `null` to the Steps that read them if any Task failed finally, as a skipped Step's are,
 and `Steps.<StepName>.TaskFailed` tells those Steps which Tasks failed. An evaluation or check of step input binding
-that fails is not caught, and neither is canceling: canceling the Step or the Job before the Step ends, or a Task that
-the scheduler cancels because the Job has failed, keeps the Step from succeeding, and so does a Task that a user cancels
-individually, while it stays canceled. A failure that is not a Task's, such as an Environment's `onExit` that fails
-after its Session's Tasks have succeeded, is outside `onFailure`: it has whatever effect it has without it, even if the
-scheduler records it against a Task. [Template Schemas
-§3.9](2023-09-Template-Schemas#39-continuing-after-task-failures-extension-control_flow) gives the rules.
+that fails is not caught, and neither is canceling: a Task canceled before the Step ends, with the Step or the Job, by
+the scheduler because the Job has failed, or by a user individually, keeps the Step from succeeding while it stays
+canceled. A failure that is not a Task's, such as an Environment's `onExit` that fails after its Session's Tasks have
+succeeded, is outside `onFailure`: it has whatever effect it has without it, even if the scheduler records it against a
+Task. [Template Schemas §3.9](2023-09-Template-Schemas#39-continuing-after-task-failures-extension-control_flow) gives
+the rules.
 
 With CONTROL_FLOW, a Job succeeds when every one of its Steps, loops included, has succeeded or been skipped and every
 Job output whose inputs are concrete has been evaluated, and no evaluation of a Job output has failed. So a Job whose
@@ -358,13 +358,14 @@ Task succeeds, its `TaskFailed` value, or its element of the list, becomes `fals
 the values of all of the Step's Tasks if no other Task is still failed. If it has been consumed, a retry that succeeds
 is reported as failed, with a message that names a Step that consumed it, and the Task stays failed. A retry that fails,
 including one that a user cancels individually, changes nothing. Once the Step has succeeded, a retry canceled for any
-reason counts as failed in the same way, so the Step stays succeeded; before the Step ends, canceling the Step or the
-Job keeps it from succeeding. In a chunked Step, a retried chunk may hold both Tasks whose failure was caught and Tasks
-that had succeeded: if any of its succeeded Tasks falls under rule 3 above, or any of its caught Tasks' failure has been
-consumed, nothing from the chunk is committed, and every Task of it keeps its earlier state and values. A Step that has
-already succeeded stays succeeded while the retry is pending or running and after it fails; one that has not ended stays
-running until the retry ends. What a retry that succeeds after its Step has succeeded does to Job outputs is in
-[Template Schemas §2.17](2023-09-Template-Schemas#217-joboutputdefinition-extension-control_flow) item 5.
+reason counts as failed in the same way, so the Step stays succeeded; before the Step ends, a retry canceled with the
+Step or the Job, or because the Job has failed, keeps it from succeeding while it stays canceled. In a chunked Step, a
+retried chunk may hold both Tasks whose failure was caught and Tasks that had succeeded: if any of its succeeded Tasks
+falls under rule 3 above, or any of its caught Tasks' failure has been consumed, nothing from the chunk is committed,
+and every Task of it keeps its earlier state and values. A Step that has already succeeded stays succeeded while the
+retry is pending or running and after it fails; one that has not ended stays running until the retry ends. What a retry
+that succeeds after its Step has succeeded does to Job outputs is in [Template Schemas
+§2.17](2023-09-Template-Schemas#217-joboutputdefinition-extension-control_flow) item 5.
 
 A scheduler may create a pending Step's Tasks only when it is bound, when its Tasks are known, or create the Step at
 submission and fill in its Tasks later. The three are equivalent to a Job's author.

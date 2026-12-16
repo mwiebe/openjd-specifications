@@ -2510,11 +2510,13 @@ Collect modes, constraint properties, and the size limit apply to each Task of t
 exits successfully each Task must have its required values; if any Task doesn't, or the action fails, the whole chunk
 fails and no Task of it commits any output; a Task of the chunk that had already succeeded keeps its earlier state and
 values. In a Step whose *onFailure* is `CONTINUE`, each Task of the failed chunk that had not already succeeded has
-failed, so once that failure is final its `TaskFailed` is `true`, even if its own work finished before the chunk failed
+failed, so once that failure is final its `TaskFailed` is `true`, even if its own work finished before the chunk failed,
+including when the action is canceled for an invalid directive
 ([3.9](#39-continuing-after-task-failures-extension-control_flow)); a chunk that a user cancels, or that is canceled
-with its Step or Job, has its Tasks canceled instead, and they are not caught (for a retry of caught Tasks, see
-[3.9](#39-continuing-after-task-failures-extension-control_flow) item 2). The selector is matched by integer value and
-is required even in a chunk of one Task.
+with its Step or Job, has its Tasks canceled instead, and they are not caught (for a canceled retry of caught Tasks, see
+[3.9](#39-continuing-after-task-failures-extension-control_flow) item 2, and for a retried chunk that mixes caught and
+succeeded Tasks, [How Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding)). The selector is matched by
+integer value and is required even in a chunk of one Task.
 
 A relative `<FilePath>` is resolved against the Session's Working Directory; an absolute one is used as written. Either
 way, the file the runtime opens must be a regular file inside the Session's Working Directory, after following symbolic links, and the runtime must read it
@@ -2822,10 +2824,10 @@ whose *onFailure* is `CONTINUE`, final or not, fails neither its instance nor th
 Tasks has succeeded or failed finally, the instance has succeeded, and the iteration can complete
 ([3.9](#39-continuing-after-task-failures-extension-control_flow)); a canceled Task still keeps the instance from
 succeeding, so the iteration doesn't complete, as [3.9](#39-continuing-after-task-failures-extension-control_flow) item
-2 says, where a retry of a Task whose failure was already caught that a user individually cancels, and any canceled
-retry once the instance has succeeded, each count as a failed retry, not a canceled Task. The loop's *until*, *next*,
-and output *value*s, and the Steps of the body that depend on that Step, can read that Step's `TaskFailed`, as in
-`until: "not any(Steps.Render.TaskFailed)"`. Its `Output` values are `null` if one of its Tasks failed finally, so an
+2 says, where, if a user individually cancels a retry of a Task whose failure was already caught, or any retry is
+canceled once the instance has succeeded, the retry counts as a failed retry, not a canceled Task. The loop's *until*,
+*next*, and output *value*s, and the Steps of the body that depend on that Step, can read that Step's `TaskFailed`, as
+in `until: "not any(Steps.Render.TaskFailed)"`. Its `Output` values are `null` if one of its Tasks failed finally, so an
 expression of the loop whose result is then `null`, such as an output *value* that passes the value through, fails the
 loop. So does one that fails on `null`, such as arithmetic or a reduction over it. Only a failure of the Tasks of a Step
 instance of the iteration in progress can be recovered, as any failed Step can: a loop whose failure is recoverable is
@@ -2889,12 +2891,12 @@ requeue of a Task whose failure was final is a retry of it.
    The Task is still failed, and its messages still name the cause. A caught failure ends its Session as any Task
    failure does ([How Jobs Are Run](How-Jobs-Are-Run#sessions)), so the Step's other Tasks run in other Sessions. These
    are not caught:
-    * Canceling before the Step has ended. If the Step or the Job is canceled before the Step ends, the Step doesn't
-      succeed, whatever the states of its Tasks; the same holds for a Task canceled because the Job has failed, such as
-      after a Job output fails ([2.17](#217-joboutputdefinition-extension-control_flow) item 3): it is canceled with the
-      Job. A Task that a user cancels individually, not by canceling its Step or Job, is not caught either: while it is
-      canceled, the Step doesn't succeed and its dependents don't run, and the Step is shown as it would be without
-      *onFailure*. A retry of such a Task that succeeds or fails finally lets the Step complete. If a user individually
+    * Canceling before the Step has ended. A Task canceled before its Step ends is not caught, whether the Step or the
+      Job is canceled, the render management system cancels it because the Job has failed, such as after a Job output
+      fails ([2.17](#217-joboutputdefinition-extension-control_flow) item 3), in which case it is canceled with the Job,
+      or a user cancels it individually. While any of the Step's Tasks is canceled, the Step doesn't succeed, whatever
+      the states of its other Tasks, its dependents don't run, and the Step is shown as it would be without *onFailure*.
+      A retry or requeue of such a Task that succeeds or fails finally lets the Step complete. If a user individually
       cancels a retry of a Task whose failure was already caught, the retry counts as a failed retry, not a canceled
       Task. Once the Step has succeeded, any canceled retry of one of its Tasks counts as a failed retry, whatever
       canceled it, so the Step stays succeeded.
@@ -2928,7 +2930,9 @@ requeue of a Task whose failure was final is a retry of it.
    [2.17](#217-joboutputdefinition-extension-control_flow) items 4 and 5 say.
 7. With the `TASK_CHUNKING` extension, a chunk that fails fails each of its Tasks that had not already succeeded, and
    each has `TaskFailed` `true` once its failure is final ([3.7.1](#371-reporting-output-values)); a chunk canceled by a
-   user or with its Step or Job has its Tasks canceled, not caught (for a retry of caught Tasks, see item 2).
+   user or with its Step or Job has its Tasks canceled, not caught (for a canceled retry of caught Tasks, see item 2,
+   and for a retried chunk that mixes caught and succeeded Tasks, [How Jobs Are
+   Run](How-Jobs-Are-Run#step-states-and-step-input-binding)).
 8. With a future task-task dependencies extension (`TASK_DEPENDENCIES`), a subspace dependency on a Task whose failure
    was caught is satisfied, as the whole-Step dependency is, so a dependent Task runs once each Task it selects has
    succeeded or failed finally. It reads nothing of the depended-upon Step through that dependency; a dependent that
