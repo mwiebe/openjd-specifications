@@ -20,7 +20,7 @@ template:
           args:
           - -c
           - |-
-            print('openjd_output_var: N=0')
+            print('A_' + 'RAN'); print('openjd_output_var: N=0')
   - name: P
     dependencies:
     - dependsOn: A
@@ -51,6 +51,8 @@ template:
             print('C_' + 'RAN')
 expected:
   taskFailure: {}
+  output:
+  - A_RAN
   forbidden:
   - P_RAN
   - C_RAN
