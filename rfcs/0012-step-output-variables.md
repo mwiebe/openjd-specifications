@@ -858,10 +858,11 @@ anything, under the rules below and [RFC 0011 §Job outputs](0011-control-flow.m
     2. If the failure has been consumed, a retry that succeeds is reported as failed, with a message that names a
        consumer that has consumed it, as rule 3 does for a re-run. The Task stays `FAILED`, commits nothing, and
        nothing that a consumer read changes.
-    3. A retry that fails, including one that a user cancels individually, commits nothing and changes nothing. Once
-       the Step has ended `SUCCEEDED`, a retry canceled for any reason, including with its Step or Job, counts as
-       failed in the same way, so the Step stays `SUCCEEDED`. Before the Step ends, a retry canceled with its Step or
-       Job is as RFC 0011 §Continuing after Task failures item 2 says.
+    3. A retry that fails, including one that a user cancels individually, commits nothing and changes nothing. Once the
+       Step has ended `SUCCEEDED`, a retry canceled for any reason, including with its Step or Job, counts as failed in
+       the same way, so the Step stays `SUCCEEDED`. Before the Step ends, a retry canceled with its Step or Job, or
+       because the Job has failed, keeps the Step from ending `SUCCEEDED` while it stays canceled ([RFC 0011 §Continuing
+       after Task failures](0011-control-flow.md#continuing-after-task-failures-onfailure) item 2).
 
   In a chunked Step, a retried chunk may hold both Tasks whose failure was caught and Tasks that had succeeded. The
   check is all or nothing across the chunk: if any of its succeeded Tasks falls under rule 3 above, or any of its

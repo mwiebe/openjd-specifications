@@ -282,7 +282,7 @@ and its section.
   single `{{ }}` expression whose result is a `range_expr` has only its canonical form
   (`jobs/2.17--job-output-range-expr-*`).
 - **Continuing after Task failures** (`job_templates/1.1--onfailure-*`, `3--onfailure-*`,
-  `3.8--*onfailure*`, `3.8.4--loop-*taskfailed`, `7.3.1--taskfailed-*`, `jobs/3.9--*`,
+  `3.8--*onfailure*`, `3.8.4--loop-*taskfailed*`, `7.3.1--taskfailed-*`, `jobs/3.9--*`,
   `jobs/3.8.5--continue-*`, `jobs/2.17--*-caught-step-output*`; RFC 0011 §Continuing after
   Task failures, Template Schemas §3.9): `onFailure` is `FAIL` or `CONTINUE`, needs
   `CONTROL_FLOW`, and is not allowed on a loop but is on a body Step; `Steps.<S>.TaskFailed`
