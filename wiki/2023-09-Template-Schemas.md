@@ -2636,8 +2636,8 @@ Where:
    from other Steps' outputs, empty spaces, and range length, except that a Task parameter of type `CHUNK[INT]` is not
    allowed. Its ranges and their other format strings, but not its *combination*, may reference `Param.*` (except
    `PATH` and `LIST[PATH]` parameters), `RawParam.*`, `Job.Name`, `Job.EnvNames`, `Step.Name` (the loop's `name`), and
-   the `Steps.*` values of the loop's *dependencies*; they may not reference `Loop.*`, `RawLoop.*`, or the Steps of the
-   loop's body. Without it, the loop runs one sequence of iterations.
+   the `Steps.*` values of the loop's *dependencies*; they may not reference `Loop.*`, `RawLoop.*`, the Steps of the
+   loop's body, `Task.*`, or `Session.*`. Without it, the loop runs one sequence of iterations.
 6. *loop* — See: [&lt;LoopDefinition&gt;](#381-loopdefinition).
 7. *outputVariables* — The loop's outputs, read by the Steps that depend on the loop and by Job outputs as
    `Steps.<name>.Output.<VarName>`. See: [&lt;LoopOutputVariableDefinition&gt;](#383-loopoutputvariabledefinition).
@@ -2841,8 +2841,9 @@ its own:
 * **Each strand on its own.** Each strand has its own `Loop.Iteration`, from 0, its own loop variables, and its own
   loop output values, and evaluates *while*, *until*, *next*, and the output *value*s with its own values, after each
   of its own iterations. *maxIterations* bounds each strand. Iterations of one strand never overlap, but a strand never
-  waits for another: when the loop's dependencies are satisfied every strand starts, and a strand may end after one
-  iteration while another is in its third. A Step of the body reads the Steps of the body in its own strand and
+  waits for another: once the loop's dependencies are satisfied, each strand may start, in any order and at any pace,
+  and a strand may end after one iteration while another is in its third. A strand has started once the Step
+  instances of its first iteration have been created. A Step of the body reads the Steps of the body in its own strand and
   iteration, and the loop's dependencies.
 * **Ending.** A strand ends when *until* or *while* ends it, and then checks each `APPEND` output's `minLength` against
   its own list. A strand whose first *while* is `false` has zero iterations; it ends, and checks its `minLength`s
@@ -2864,7 +2865,9 @@ The limits of a loop are:
    the instance limit fails the loop when it would start; the message names the limit. The maximum total number of
    Tasks per Job counts the Tasks of every Step instance of every iteration, and an instance that would take the Job
    over it fails in the same way. A loop has no Tasks of its own, so it adds nothing to a Task count. In a loop with a
-   *parameterSpace*, these count the Step instances and Tasks of every strand.
+   *parameterSpace*, these count the Step instances and Tasks of every strand, and which strand's instance takes the
+   loop over such a limit can depend on the order in which the strands progress. A strand is not a Task, and the
+   maximum number of Tasks per Step does not limit the number of strands; item 5 does.
 3. A loop and each Step of its body count once each as a Step of the Job Template, as an element of *steps* does,
    wherever this specification or an implementation counts the Steps of a Job Template. Step instances are not Steps
    of the template, and the number of iterations does not change the count.
@@ -2910,8 +2913,8 @@ dependents are then blocked. After a failure that can be recovered, a failure of
 strand's iteration in progress, that strand starts no further iteration, and the other strands go on with their
 iterations; the render management system may instead hold them until the failed strand recovers. The loop returns to
 `RUNNING` once every failed Step instance of every strand has succeeded after a retry or requeue. After a final failure
-in any strand, no strand starts another iteration, but every Step instance of an iteration that a strand has already
-started may still run. A canceled Task holds its own strand's iteration, and so the loop's success, while it stays
+in any strand, no strand starts another iteration, including one that has not started, but every Step instance of an
+iteration that a strand has already started may still run; no strand's iteration boundary is evaluated after that. A canceled Task holds its own strand's iteration, and so the loop's success, while it stays
 canceled, and doesn't affect the other strands.
 
 A loop's *enableIf*, *initial*s, and first *while* consume as any Step's groups do, and so does a loop's
@@ -3988,7 +3991,7 @@ specification for the extended grammar, type system, and evaluation semantics.
 |`Steps.<StepName>.TaskParam.<ParamName>`|A `list` of the values of Task parameter `<ParamName>`, which Step `<StepName>` must have (a Step without a *parameterSpace* has none), for every Task of Step `<StepName>`, in parameter-space iteration order, aligned element-for-element with the Step's `Output` lists. The element type is the Task parameter's type (`int` for `CHUNK[INT]`). Optional, and `null` when skipped, if the Step has an *enableIf*. If `<StepName>` is a loop with a *parameterSpace*, one element per strand (see [3.8.3](#383-loopoutputvariabledefinition)); a loop without one has none. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.Output.*`. For a `PATH` Task parameter, only in format strings annotated `@fmtstring[host]`, with path mapping rules applied.|
 |`Steps.<StepName>.TaskRawParam.<ParamName>`|The same values as `Steps.<StepName>.TaskParam.<ParamName>` with no path mapping applied. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.RawOutput.*`.|
 |`Steps.<StepName>.TaskFailed`|Whether each Task of Step `<StepName>` had failed finally when the Step completed (it changes later only when a retry succeeds, as [How Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding) says). Available only for a Step whose *onFailure* is `CONTINUE` (see [3.9](#39-continuing-after-task-failures-extension-control_flow)); for any other Step, including a loop, a reference is an error. If the Step has no *parameterSpace* its type is `bool`; otherwise it is `list[bool]`, one element per Task in parameter-space iteration order, aligned element-for-element with the Step's `TaskParam` lists. Optional, and `null` when skipped, if the Step has an *enableIf*. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.Output.*`.|
-|`Loop.<VarName>`|The value of loop variable `<VarName>` for the current iteration, and in a loop with a *parameterSpace* for the current strand (see [3.8.2](#382-loopvariabledefinition)). Its type is the expression type of the variable's *type*. A `PATH` value has the consuming Session's path mapping rules applied. Requires the `CONTROL_FLOW` extension.|Available in a Step of the loop's body in the fields where `Steps.*` is available (*enableIf*, *let*, *hostRequirements*, *parameterSpace* ranges and its other format strings but not *combination*, *stepEnvironments*, *script*, and, with `TASK_DEPENDENCIES`, the subspace ranges of its *dependencies*), with the values of the iteration the Step instance belongs to, and in the loop's *while* (with the values of the iteration about to start) and *until*, *next*, and output *value*s (with the values of the iteration that just finished). A value whose type is or contains `path` only in format strings annotated `@fmtstring[host]`. Not available in the loop's *enableIf*, *maxIterations*, or *initial*, or anywhere outside the loop.|
+|`Loop.<VarName>`|The value of loop variable `<VarName>` for the current iteration, and in a loop with a *parameterSpace* for the current strand (see [3.8.2](#382-loopvariabledefinition)). Its type is the expression type of the variable's *type*. A `PATH` value has the consuming Session's path mapping rules applied. Requires the `CONTROL_FLOW` extension.|Available in a Step of the loop's body in the fields where `Steps.*` is available (*enableIf*, *let*, *hostRequirements*, *parameterSpace* ranges and its other format strings but not *combination*, *stepEnvironments*, *script*, and, with `TASK_DEPENDENCIES`, the subspace ranges of its *dependencies*), with the values of the iteration the Step instance belongs to, and in the loop's *while* (with the values of the iteration about to start) and *until*, *next*, and output *value*s (with the values of the iteration that just finished). A value whose type is or contains `path` only in format strings annotated `@fmtstring[host]`. Not available in the loop's *enableIf*, *maxIterations*, *parameterSpace*, or *initial*, or anywhere outside the loop.|
 |`RawLoop.<VarName>`|The same value as `Loop.<VarName>` with no path mapping applied: a `PATH` value is in the submission path context. Requires the `CONTROL_FLOW` extension.|As for `Loop.<VarName>`, including TEMPLATE-scope fields for `PATH` values.|
 |`Loop.Iteration`|The index of the current iteration of the loop, an `int` starting at 0; in a loop with a *parameterSpace*, of the current strand's iteration. Requires the `CONTROL_FLOW` extension.|As for `Loop.<VarName>`.|
 |`Loop.Param.<ParamName>`|The value of Task parameter `<ParamName>` of the loop's *parameterSpace* for the current strand (see [3.8](#38-steploop-extension-control_flow)): `int`, `float`, `string`, or `path` for an `INT`, `FLOAT`, `STRING`, or `PATH` parameter. A `PATH` value has the consuming Session's path mapping rules applied. Requires the `CONTROL_FLOW` extension.|As for `Loop.<VarName>`, and also in the loop's *initial*s, in a loop with a *parameterSpace* only. A `PATH` value only in format strings annotated `@fmtstring[host]`. Not available in the loop's *enableIf*, *maxIterations*, or *parameterSpace*.|

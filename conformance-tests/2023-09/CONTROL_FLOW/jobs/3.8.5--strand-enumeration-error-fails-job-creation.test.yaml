@@ -1,6 +1,7 @@
 # RFC 0013 §Loop binding item 3: strand enumeration is checked as a Step's Task enumeration
 # is. Here associated ranges of unequal length, known at Job creation from a job parameter,
-# fail Job creation, before the independent Step A runs.
+# fail Job creation, before the independent Step A runs. 3.8.5--strand-enumeration-from-param-
+# runs is the same template with ranges of equal length.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:

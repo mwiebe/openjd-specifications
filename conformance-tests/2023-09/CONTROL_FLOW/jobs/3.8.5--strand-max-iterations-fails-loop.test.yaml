@@ -1,6 +1,7 @@
 # RFC 0013 §The iteration boundary step 5 and §Strands item 1: maxIterations bounds each
 # strand, and one strand reaching it fails the loop. Strand X=1 ends after one iteration;
-# strand X=9 would need 9.
+# strand X=9 would need 9. Strand X=1's marker isn't expected: a scheduler may run X=9 first,
+# after which X=1 need not start.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:
@@ -44,7 +45,6 @@ template:
 expected:
   taskFailure: {}
   output:
-  - IT_1_0
   - IT_9_0
   - IT_9_1
   - IT_9_2
