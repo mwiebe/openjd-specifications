@@ -308,8 +308,8 @@ with its Step or Job, and an evaluation or check of step input binding that fail
 
 A Job succeeds when every one of its Steps has succeeded or been skipped and every Job output whose inputs are available
 has been evaluated, and no evaluation of a Job output has failed, so a Job whose only failures were caught succeeds. A
-scheduler should show that such a Job has failed Tasks. A retry of a caught Task doesn't keep the Job from succeeding;
-what a retry that succeeds later does to Job outputs is in [Template Schemas
+scheduler should show that such a Job has failed Tasks. A retry of a caught Task of a Step that has already succeeded
+doesn't keep the Job from succeeding; what a retry that succeeds later does to Job outputs is in [Template Schemas
 §2.17](2023-09-Template-Schemas#217-joboutputdefinition-extension-control_flow) item 5.
 
 A re-run of a Task that has already succeeded, whether or not its Step declares outputs, leaves the Task succeeded for
@@ -345,15 +345,16 @@ A Task whose failure was caught may still be retried or requeued. Its failure is
 references its Step's `TaskFailed`, or any of its Step's `Output` or `RawOutput` values, has evaluated a group whose
 inputs include one of those values, or has started a Task (for loops, see [Template Schemas
 §3.8.5](2023-09-Template-Schemas#385-running-a-loop)). Job outputs do not count, and a Step that only depends on its
-Step, reading none of those values, consumes nothing. If the failure has not been consumed, a retry that succeeds
-commits its values: the Task succeeds, its `TaskFailed` value, or its element of the list, becomes `false`, and its
-Step's output variables take their Tasks' values if no other Task is still failed. If it has been consumed, a retry that
-succeeds is reported as failed, with a message that names a Step that consumed it, and the Task stays failed. A retry
-that fails, including one that is canceled, changes nothing. In a chunked Step, a retried chunk may hold both Tasks
-whose failure was caught and Tasks that had succeeded: if any of its succeeded Tasks falls under rule 3 above, or any of
-its caught Tasks' failure has been consumed, nothing from the chunk is committed, and every Task of it keeps its earlier
-state and values. A Step that has already succeeded stays succeeded while the retry is pending or running and after it
-fails; one that has not ended stays running until the retry ends.
+Step, reading none of those values, consumes nothing. As for re-runs, an eager and a lazy scheduler may disagree on
+whether a failure has been consumed. If the failure has not been consumed, a retry that succeeds commits its values: the
+Task succeeds, its `TaskFailed` value, or its element of the list, becomes `false`, and its Step's output variables take
+the values of all of the Step's Tasks if no other Task is still failed. If it has been consumed, a retry that succeeds
+is reported as failed, with a message that names a Step that consumed it, and the Task stays failed. A retry that fails,
+including one that is canceled, changes nothing. In a chunked Step, a retried chunk may hold both Tasks whose failure
+was caught and Tasks that had succeeded: if any of its succeeded Tasks falls under rule 3 above, or any of its caught
+Tasks' failure has been consumed, nothing from the chunk is committed, and every Task of it keeps its earlier state and
+values. A Step that has already succeeded stays succeeded while the retry is pending or running and after it fails; one
+that has not ended stays running until the retry ends.
 
 A scheduler may create a pending Step's Tasks only when it is bound, when its Tasks are known, or create the Step at
 submission and fill in its Tasks later. The three are equivalent to a Job's author.

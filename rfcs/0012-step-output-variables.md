@@ -318,6 +318,7 @@ The terms of [RFC 0011 §Terminology](0011-control-flow.md#terminology) apply. T
   enableIf: <Expression> # @optional @expr bool @extension CONTROL_FLOW
   let: <LetBindings> # @optional @extension EXPR
   dependencies: [ <StepDependency>, ... ] # @optional
+  onFailure: <StepFailurePolicy> # @optional @extension CONTROL_FLOW
   stepEnvironments: [ <Environment>, ... ] # @optional
   hostRequirements: <HostRequirements> # @optional
   parameterSpace: <StepParameterSpaceDefinition> # @optional
@@ -325,7 +326,8 @@ The terms of [RFC 0011 §Terminology](0011-control-flow.md#terminology) apply. T
   script: <StepScript>
 ```
 
-New property (*enableIf* is defined in [RFC 0011 §`<StepTemplate>`](0011-control-flow.md#steptemplate)):
+New property (*enableIf* and *onFailure* are defined in [RFC 0011
+§`<StepTemplate>`](0011-control-flow.md#steptemplate)):
 
 * *outputVariables* — The output variables that every Task of the Step reports with `openjd_output_var:` directives.
   See [`<OutputVariableDefinition>`](#outputvariabledefinition) and [Output emission](#output-emission). Constraints:
@@ -610,9 +612,9 @@ has its own outputs. A directive says which Task it is for with a `<TaskSelector
    chunk's size, including chunks of one Task. In a Step whose *onFailure* is `CONTINUE` ([RFC 0011 §Continuing after
    Task failures](0011-control-flow.md#continuing-after-task-failures-onfailure)), each Task of the failed chunk that
    had not already succeeded has failed, so once that failure is final its `TaskFailed` is `true`, even if its own work
-   finished before the chunk failed. That holds when the runtime cancels the Action, such as for an invalid directive.
-   A chunk that a user cancels, or that is canceled with its Step or Job, has its Tasks canceled, not failed, and they
-   are not caught (RFC 0011 §Continuing after Task failures item 2).
+   finished before the chunk failed. The same is true when the runtime cancels the chunk's Action, such as for an
+   invalid directive. A chunk that a user cancels, or that is canceled with its Step or Job, has its Tasks canceled, not
+   failed, and they are not caught (RFC 0011 §Continuing after Task failures item 2).
 4. **Consumers see Tasks, not chunks.** `Steps.<Name>.Output.*`, `Steps.<Name>.TaskParam.*`, and
    `Steps.<Name>.TaskFailed` have one element per Task in parameter-space iteration order, however the Tasks were
    chunked.
@@ -824,12 +826,11 @@ anything, under the rules below and [RFC 0011 §Job outputs](0011-control-flow.m
        attempt, and the committed values are unchanged. The Task keeps its earlier succeeded state and all of its
        committed values, as in rule 3.
 
-  The check is all or nothing: if any output falls under rule 3, nothing from the re-run is committed, and in a
-  chunked Step the check covers every Task of the re-run chunk. Without RFC 0011's *onFailure* `CONTINUE`, a chunk that
-  mixes succeeded and not-yet-succeeded Tasks can only run before any of the Step's outputs is consumed, so rule 3 never
-  applies to it; with it, see the retry of a caught failure below. Values are the same if
-  their converted, typed values are equal, a `PATH` value in its stored form in the submission path context (see [Path
-  values](#path-values)).
+  The check is all or nothing: if any output falls under rule 3, nothing from the re-run is committed, and in a chunked
+  Step the check covers every Task of the re-run chunk. Without RFC 0011's *onFailure* `CONTINUE`, a chunk that mixes
+  succeeded and not-yet-succeeded Tasks can only run before any of the Step's outputs is consumed, so rule 3 never
+  applies to it; with it, see the retry of a caught failure below. Values are the same if their converted, typed values
+  are equal, a `PATH` value in its stored form in the submission path context (see [Path values](#path-values)).
 
   So a metric that no Step reads never blocks a re-run, but a consumed value that varies from run to run, such as a
   measured frame rate that a later Step reduces, makes every differing re-run of its Task fail once it is consumed. In a
@@ -847,8 +848,9 @@ anything, under the rules below and [RFC 0011 §Job outputs](0011-control-flow.m
   consumes nothing.
     1. If the failure has not been consumed, a retry that succeeds commits its values as any successful attempt does.
        The Task is `SUCCEEDED`, its `TaskFailed` value, or its element of the `TaskFailed` list, becomes `false`, the
-       Step's outputs become its Tasks' values if no other Task is still failed, and job outputs that read the Step are
-       evaluated again ([RFC 0011 §Job outputs](0011-control-flow.md#job-outputs) item 5).
+       Step's outputs become its Tasks' values if no other Task is still failed, and, if the Step has already succeeded,
+       job outputs that read the Step are evaluated again ([RFC 0011 §Job outputs](0011-control-flow.md#job-outputs)
+       item 5).
     2. If the failure has been consumed, a retry that succeeds is reported as failed, with a message that names a
        consumer that has consumed it, as rule 3 does for a re-run. The Task stays `FAILED`, commits nothing, and
        nothing that a consumer read changes.
@@ -859,7 +861,8 @@ anything, under the rules below and [RFC 0011 §Job outputs](0011-control-flow.m
   caught Tasks under rule 2 here, nothing from the chunk is committed, and every Task of it keeps its earlier state and
   values.
 
-  If the Step has already ended, it stays `SUCCEEDED`, with its committed `TaskFailed` and outputs, while the retry is
+  As for re-runs, an eager and a lazy scheduler may disagree on whether a caught failure has been consumed. If the
+  Step has already ended, it stays `SUCCEEDED`, with its committed `TaskFailed` and outputs, while the retry is
   pending or running; if it has not, it stays `RUNNING` until the retry ends.
 
 > **TODO (deferred): cascade recompute.** A scheduler could instead invalidate and re-bind every Step that consumed
@@ -883,8 +886,7 @@ context, before it is stored, and mapped forward again in each Session that read
 
 Add the rules of [Retries and re-runs](#retries-and-re-runs) for a retry or re-run of a succeeded Task: that it leaves
 the Task succeeded, what makes an output consumed, and rules 1 to 4 with their all-or-nothing check; and the rules for a
-retry of a caught failure. Template Schemas
-points to this section of How Jobs Are Run for them.
+retry of a caught failure. Template Schemas points to this section of How Jobs Are Run for them.
 
 #### Stdout messages
 
