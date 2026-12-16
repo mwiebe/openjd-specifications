@@ -2558,12 +2558,12 @@ hook counts as output of the action it runs in place of, so `onWrapTaskRun` repo
 template defines it. For an action of an Environment Template, a directive is ordinary output. In a Job that lists
 `CONTROL_FLOW`, a program that runs code it doesn't control, such as a wrapper script that runs a user's script, is
 advised to keep that code's lines that begin with `openjd_output_var:` from being read as directives, for example by
-filtering them or adding a prefix. In a Step that declares *outputVariables*, such a line in the `onRun` action of a
-Task sets a declared output, or fails the Task if it is invalid, such as one that names an undeclared output or repeats
-a `collect: ONCE` one, and in any other action of the Job Template it fails the action. If the attempt fails for any
-reason, it has no outputs, including when the Step's *onFailure* catches the failure. Like the other messages, a
-directive line appears in the action's log by default. A runtime option to hide recognized messages may hide a valid
-directive, but an invalid one always stays in the log with the error.
+filtering them or adding a prefix. Such a line in the `onRun` action of a Task of a Step that declares *outputVariables*
+sets a declared output, or fails the Task if it is invalid, such as one that names an undeclared output or repeats a
+`collect: ONCE` one; in any other action of the Job Template it fails the action. If the attempt fails for any reason,
+it has no outputs, including when the Step's *onFailure* catches the failure. Like the other messages, a directive line
+appears in the action's log by default. A runtime option to hide recognized messages may hide a valid directive, but an
+invalid one always stays in the log with the error.
 
 A `PATH` value, or each element of a `LIST[PATH]` value, is stored in the **submission path context**, the form in which
 `PATH` Job Parameter values are given, by applying the Session's path mapping rules in reverse. A value that is not a
@@ -2819,7 +2819,8 @@ once, and no further iteration starts. Other Step instances of the same iteratio
 may still run, as independent Steps of a Job may after a Step fails. A failed attempt of a Task of a Step of the body
 whose *onFailure* is `CONTINUE`, final or not, fails neither its instance nor the loop: once each of the instance's
 Tasks has succeeded or failed finally, the instance has succeeded, and the iteration can complete
-([3.9](#39-continuing-after-task-failures-extension-control_flow)). The loop's *until*, *next*, and output *value*s, and
+([3.9](#39-continuing-after-task-failures-extension-control_flow)); a canceled Task still keeps the instance from
+succeeding, so the iteration doesn't complete. The loop's *until*, *next*, and output *value*s, and
 the Steps of the body that depend on that Step, can read that Step's `TaskFailed`, as in `until: "not
 any(Steps.Render.TaskFailed)"`. Its `Output` values are `null` if one of its Tasks failed finally, so an expression of
 the loop whose result is then `null`, such as an output *value* that passes the value through, fails the loop. So does
@@ -2886,11 +2887,12 @@ requeue of a Task whose failure was final is a retry of it.
     * Canceling before the Step has ended. If the Step or the Job is canceled before the Step ends, the Step doesn't
       succeed, whatever the states of its Tasks; the same holds for a Task canceled because the Job has failed, such as
       after a Job output fails ([2.17](#217-joboutputdefinition-extension-control_flow) item 3). A Task that a user
-      cancels on its own is not caught either: while it is canceled, the Step doesn't succeed and its dependents don't
-      run, and it is shown as it would be without *onFailure*. A retry of such a Task that succeeds or fails finally
-      lets the Step complete. If a user cancels, on its own, a retry of a Task whose failure was already caught, that
-      retry counts as a failed retry, not a canceled Task. Once the Step has succeeded, any canceled retry of one of its
-      Tasks counts as a failed retry, whatever canceled it, so the Step stays succeeded.
+      cancels individually, not by canceling its Step or Job, is not caught either: while it is canceled, the Step
+      doesn't succeed and its dependents don't run, and it is shown as it would be without *onFailure*. A retry of such
+      a Task that succeeds or fails finally lets the Step complete. If a user cancels individually a retry of a Task
+      whose failure was already caught, that retry counts as a failed retry, not a canceled Task. Once the Step has
+      succeeded, any canceled retry of one of its Tasks counts as a failed retry, whatever canceled it, so the Step
+      stays succeeded.
     * A materialization group of the Step ([3](#3-steptemplate)) that fails, including a Task count over a limit
       ([3.4](#34-stepparameterspacedefinition)). No Task has run, and the Step fails.
 
@@ -2924,7 +2926,8 @@ requeue of a Task whose failure was final is a retry of it.
 8. With a future task-task dependencies extension (`TASK_DEPENDENCIES`), a subspace dependency on a Task whose failure
    was caught is satisfied, as the whole-Step dependency is, so a dependent Task runs once each Task it selects has
    succeeded or failed finally. It reads nothing of the depended-upon Step through that dependency; a dependent that
-   must not run after a failure depends on the whole Step instead and reads its `TaskFailed`.
+   must not run after a failure depends on the whole Step instead and reads its `TaskFailed`. A later retry of the
+   selected Task that succeeds doesn't run a dependent Task again that has already run.
 9. A `<StepLoop>` has no *onFailure*. A Step of a loop's body may have one; see [3.8.5](#385-running-a-loop).
 
 ## 4. `<Environment>`
