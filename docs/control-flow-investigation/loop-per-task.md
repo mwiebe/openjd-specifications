@@ -1,10 +1,12 @@
 # CONTROL_FLOW investigation: a loop per Task, a `<StepLoop>` with a `parameterSpace`
 
-Status: **design note, input to a change to [RFC 0013](../../rfcs/0013-step-loops.md). Not normative.** It proposes the
-rules in full so that the spec change can be reviewed against them, and it changes no RFC, wiki page or conformance
-test. One independent read-only review checked it, and its findings are fixed (see [Review](#review)). The spec it reads is `rfc-control-flow`
-at `9fda610d`; "RFC 0011", "RFC 0012" and "RFC 0013" mean the files in `rfcs/` at that commit, and "Template Schemas"
-and "How Jobs Are Run" the files in `wiki/`.
+Status: **investigation note, the design behind [RFC 0013](../../rfcs/0013-step-loops.md)'s strands. Not normative;
+the RFC is.** It was written against `rfc-control-flow` at `9fda610d`, reviewed once on its own, and then implemented in
+RFC 0013 (Design Choice 13, §Strands and Open Questions 10 and 11), RFCs 0011 and 0012, the wiki, and 60 new conformance
+tests, which two more review rounds checked (see [Review](#review)). It has since been updated to match the spec where
+the spec change refined it. Where this note and the RFC disagree, the RFC wins. "RFC 0011", "RFC 0012" and "RFC 0013"
+mean the files in `rfcs/`, and "Template Schemas" and "How Jobs Are Run" the files in `wiki/`; a section or rule number
+cited for the spec before this change is at `9fda610d`.
 
 How I know each claim: "the RFC says" means the cited section says it; "measured" means I ran it with the openjd-rs
 `CONTROL_FLOW` prototype at `91a27db2`, built in release mode; "estimate" or "believed" means neither, and says why.
@@ -19,7 +21,7 @@ replaced by a constant (measured), so everything in them other than the new rule
 3. [Interactions](#3-interactions)
 4. [Limits](#4-limits)
 5. [Worked examples, and RFC 0013 Open Question 3](#5-worked-examples-and-rfc-0013-open-question-3)
-6. [Conformance tests to add](#6-conformance-tests-to-add)
+6. [Conformance tests added](#6-conformance-tests-added)
 7. [What I'm unsure of, and backward-incompatible changes](#7-what-im-unsure-of-and-backward-incompatible-changes)
 8. [Where the spec text changes](#8-where-the-spec-text-changes)
 9. [Review](#review)
@@ -159,9 +161,12 @@ its own:
   bound stays known at Job creation.
 * **The iteration boundary** of RFC 0013 is evaluated per strand, in the order it gives (loop outputs, *until*, *next*,
   *while*, the bound), when every body Step instance of that strand's iteration is `SUCCEEDED` or `SKIPPED`.
+* **Starting.** Once the loop is bound, which needs every strand's start group, and its dependencies are satisfied,
+  each strand may start its iteration 0, in any order and at any pace. A strand has **started** once the body Step
+  instances of its iteration 0 have been created.
 * **A strand ends** when *until* or *while* ends it, and then checks each `APPEND` output's `minLength` against its own
   list. A strand whose first *while* is `false` ends with zero iterations when the loop's dependencies are satisfied,
-  the moment its iteration 0 would start, and checks its `minLength`s against `[]` then
+  whatever the pace of the other strands, and checks its `minLength`s against `[]` then
   ([§3.11](#311-zero-strands-and-strands-with-zero-iterations)). A violation is a final failure of the loop
   ([§3.1](#31-failure-between-strands)). The loop succeeds when every strand has ended and passed its checks.
 
@@ -189,9 +194,10 @@ loop's errors in its own groups are found before any of its work runs, and gives
 bound. It costs holding every strand's initial values from binding on, which the strands need anyway as soon as the
 loop starts.
 
-When the loop's dependencies are satisfied, every strand that has iterations starts its iteration 0. A scheduler
-MAY start them in any order and at any pace: nothing a strand sees depends on another strand, so RFC 0013's
-Technical Requirement 4 (determinism) holds per strand.
+Once the loop is bound and its dependencies are satisfied, each strand that has iterations may start its iteration 0.
+A scheduler MAY start them in any order and at any pace, and need not start them all at once: nothing a strand sees
+depends on another strand, so RFC 0013's Technical Requirement 4 (determinism) holds per strand, except which failure
+is reported when a limit or a final failure ends the loop.
 
 ### 1.6 Body Step instances, and the scheduler's view
 
@@ -327,16 +333,19 @@ that its dependents wait for. One rule is added between strands:
 * **A recoverable failure** is a failed attempt of a Task of a body Step instance of a strand's iteration in progress,
   where that body Step's *onFailure* is not `CONTINUE`. It makes the loop `FAILED`, so its dependents stay blocked, and
   stops that strand from starting another iteration. The other strands go on: they finish their iterations in
-  progress and start further ones, as independent Steps of a Job may run after a Step fails. A scheduler MAY instead
-  hold the other strands at their next iteration boundary until the failed strand recovers; the results are the same,
-  only later. When a retry or requeue makes every failed instance of the strand succeed, that strand continues, and the
+  progress and start further ones, including the iteration 0 of a strand that has not started, as independent Steps of
+  a Job may run after a Step fails. A scheduler MAY instead hold the other strands until the failed strand recovers.
+  The loop's outcome and outputs are the same either way, only later, apart from whether a later re-run or retry is
+  rejected because its output was consumed, on which an eager and a lazy scheduler may already disagree. RFC 0013 Open
+  Question 11 asks whether "go on, MAY hold" or "hold, MAY go on" should be the rule. When a retry or requeue makes every failed instance of the strand succeed, that strand continues, and the
   loop returns to `RUNNING` once no strand has a failed instance.
 * **A final failure** of any strand, which is any other failure of RFC 0013 §Failure (an error in an instance's group
   or at the strand's boundary, a violated constraint, a limit, reaching *maxIterations*), fails the loop finally. No
   strand starts another iteration, including a strand that hasn't started its first. Every body Step instance of an
   iteration that another strand has already started may still run, including one not yet dispatched because it waits
   on a body dependency, as RFC 0013 §Failure lets the instances of an iteration that don't depend on the failed one
-  run today. None of them depends on the failed strand. The loop can't return to `RUNNING`.
+  run today. None of them depends on the failed strand. No strand's iteration boundary is evaluated after that, so no
+  boundary expression consumes anything after it. The loop can't return to `RUNNING`.
 
 This is new in one respect. Today a `FAILED` loop creates no more body Step instances, and a failed Step creates no
 more Tasks. Here a `FAILED` loop keeps creating instances and Tasks for its healthy strands, so the Job's Task total
@@ -485,8 +494,9 @@ caught failure is in [§3.2](#32-retries-and-re-runs).
 
 ### 3.12 The CLI simulator (`openjd run`)
 
-`openjd run` runs Tasks one at a time, so it runs the strands one after another, in parameter-space iteration order,
-each to its end before the next starts. That is one order a scheduler may choose, and gives the results any order
+`openjd run` runs Tasks one at a time. It first ends every strand with zero iterations, checking its `minLength`s, as
+[§3.11](#311-zero-strands-and-strands-with-zero-iterations) requires whatever the pace of the other strands, and then
+runs the other strands one after another, in parameter-space iteration order, each to its end before the next starts. That is one order a scheduler may choose, and gives the results any order
 gives. It would print each strand's iterations with the strand named, as in `Loop 'L' strand [I0=1] iteration 0: V =
 3`, name each instance `L[I0=1][0].W`, and print the loop's outputs once, as lists over strands. A failure in any strand
 stops the run, since the CLI has no retries and every failure is final there; the strands after it don't start, which
@@ -506,7 +516,7 @@ extension for debugging one strand, and can be added later. `--step-inputs` with
 
 | Limit | Rule | Where it is charged |
 |---|---|---|
-| Strands per loop | A scheduler MAY impose a maximum number of strands per loop. A space that exceeds it fails the loop finally when strand enumeration is evaluated, naming the limit, or fails Job creation if that group is evaluated then. The specification sets no floor, as it sets none for a Step's Tasks (RFC 0011 §Range length). | At strand enumeration, before any strand starts. |
+| Strands per loop | A scheduler MAY impose a maximum number of strands per loop. A space that exceeds it fails the loop finally when strand enumeration is evaluated, naming the limit, or fails Job creation if that group is evaluated then. The specification sets no floor, as it sets none for a Step's Tasks (RFC 0011 §Range length). A strand is not a Task: a scheduler's limits on Tasks per Step don't count strands. | At strand enumeration, before any strand starts. |
 | Iterations per strand | *maxIterations*, from 1 to 1,000, bounds each strand, as it bounds the loop today. | At each strand's boundary (RFC 0013 §The iteration boundary step 5). |
 | Body Step instances, and Tasks, per loop | RFC 0013 §Limits item 2's MAY maxima on a loop's total Tasks and on its body Step instances count every strand's instances. Which strand's instance takes the loop over such a limit depends on the order in which strands progress, as RFC 0011 §Limits item 1 already admits for the Job's Task limit. | When an instance's Task enumeration group is evaluated, or when an iteration would start. |
 | Tasks per Job | RFC 0011 §Limits item 1 counts every body Step instance's Tasks, of every strand. | As today. |
@@ -898,85 +908,91 @@ removed, and a Design Choice records the reasons and the rejected alternatives:
   loops, covers more (each item's whole chain, start to end, on its own clock). It is a second kind of container beside
   `<StepLoop>`, and a loop with strands is its special case whose body is one loop, so it can be added later.
 
-## 6. Conformance tests to add
+## 6. Conformance tests added
 
-In `conformance-tests/2023-09/CONTROL_FLOW/`, with the naming of the existing loop tests: one violation per
-`.invalid` file, and job tests that fail asserted with `expected.taskFailure` and markers, as the README's *Loop
-failures* convention says. Each `jobs/` test runs with `openjd run` and checks its output lines. 30 template tests,
-one of which replaces an existing file, and 27 job tests, so 56 more than today's 601, for 657:
+In `conformance-tests/2023-09/CONTROL_FLOW/`, as added by the spec change (they differ from this note's first list where
+the reviews of the spec found a test that depended on strand order, passed on a runtime that rejects the template, or
+was missing). One violation per `.invalid` file, and job tests that fail asserted with `expected.taskFailure` and
+markers, as the README's *Loop failures* convention says; no expected marker comes from a strand that need not run.
+32 template tests, one of which, `3.8--loop-with-parameter-space`, replaces a test that expected the field rejected, and
+29 job tests: 60 new tests, for 661 in the directory (601 before). The template tests list the rule each checks in
+their header comment, and so do the job tests.
 
 **`job_templates/`**
 
 | Name | Checks |
 |---|---|
-| `3.8--loop-with-parameter-space.yaml` | Replaces today's `3.8--loop-with-parameter-space.invalid.yaml`: a loop may have a *parameterSpace* with `INT`, `STRING` and `PATH` parameters and a *combination*. |
-| `3.8--loop-parameter-space-chunk.invalid.yaml` | A `CHUNK[INT]` parameter in a loop's space is an error. It lists `TASK_CHUNKING`, so that it fails for this rule and not for the extension. |
-| `3.8--loop-parameter-space-reads-dependency.yaml` | A range may read `Steps.<S>.Output`, `TaskParam` and `TaskFailed` of a loop dependency. |
-| `3.8--loop-parameter-space-reads-non-dependency.invalid.yaml` | A range may not read a Step the loop doesn't depend on. |
-| `3.8--loop-parameter-space-reads-loop-param.invalid.yaml` | A range may not read `Loop.Param.*`. |
-| `3.8--loop-parameter-space-reads-loop-variable.invalid.yaml` | A range may not read a loop variable. |
-| `3.8--loop-parameter-space-reads-body-step.invalid.yaml` | A range may not read a body Step. |
-| `3.8--loop-parameter-space-combination-reads-steps.invalid.yaml` | The loop's *combination* may not read `Steps.*`. |
-| `3.8.2--initial-reads-loop-param.yaml` | *initial* may read `Loop.Param.*` and `RawLoop.Param.*`, and *while* may read `Loop.Param.*`. |
-| `3.8.2--initial-reads-loop-iteration-with-parameter-space.invalid.yaml` | *initial* still may not read `Loop.Iteration` in a loop with strands. |
-| `3.8.2--initial-reads-loop-variable-with-parameter-space.invalid.yaml` | *initial* still may not read a loop variable in a loop with strands. |
-| `3.8.2--variable-named-param.invalid.yaml` | A loop variable may not be named `Param`, in a loop without a *parameterSpace*. |
-| `3.8.3--last-output-on-while-loop-with-parameter-space.invalid.yaml` | A `LAST` output on a `while` loop with strands is an error. |
-| `3.8.3--last-output-on-until-loop-with-parameter-space.yaml` | The same output on an `until` loop is valid, and a consumer may read it as `list[int]` (`sum(...)`). |
-| `3.8.3--last-list-list-int-output-with-parameter-space.invalid.yaml` | A `LAST` `LIST[LIST[INT]]` loop output on a loop with strands is an error. |
-| `3.8.3--append-list-list-int-output-with-parameter-space.invalid.yaml` | An `APPEND` `LIST[LIST[INT]]` loop output on a loop with strands is an error. |
-| `3.8.3--loop-variable-list-list-int-with-parameter-space.yaml` | A `LIST[LIST[INT]]` loop *variable* is still allowed. |
-| `3.8.4--loop-output-with-parameter-space-is-list.invalid.yaml` | A consumer that uses a strand loop's `LAST` `INT` output as an `int` (`range(Steps.L.Output.N)`) is a type error. |
-| `3.8.4--append-output-with-parameter-space-is-list-of-lists.yaml` | A consumer reads an `APPEND` output as `list[list[int]]` (`len(Steps.L.Output.H[0])`). |
-| `3.8.4--loop-taskparam-with-parameter-space.yaml` | A consumer and a job output read `Steps.L.TaskParam.X` of a loop with strands; today's `3.8.4--loop-taskparam.invalid.yaml` stays for a loop without. |
-| `3.8.4--loop-taskfailed-with-parameter-space.invalid.yaml` | `Steps.L.TaskFailed` is still an error on a loop with strands. |
-| `3.8.4--loop-param-without-parameter-space.invalid.yaml` | `Loop.Param.X` in a loop without a *parameterSpace*. |
-| `3.8.4--loop-param-undeclared.invalid.yaml` | `Loop.Param.Y` where the space has no `Y`. |
-| `3.8.4--loop-param-in-loop-enableif.invalid.yaml` | `Loop.Param.*` in the loop's *enableIf*. |
-| `3.8.4--loop-param-in-max-iterations.invalid.yaml` | `Loop.Param.*` in the loop's *maxIterations*. |
-| `3.8.4--loop-param-in-environment-entry.invalid.yaml` | `Loop.Param.*` in an `environment:` entry of a body Step. |
-| `3.8.4--loop-param-in-top-level-step.invalid.yaml` | `Loop.Param.*` in a Step after the loop. |
-| `3.8.4--loop-param-path-in-template-scope.invalid.yaml` | A `PATH` `Loop.Param.P` in a body Step's materialization expression (its *enableIf*). |
-| `3.8.4--loop-param-path-in-loop-initial.invalid.yaml` | A `PATH` `Loop.Param.P` in the loop's own *initial*. |
-| `3.8.4--raw-loop-param-path.yaml` | `RawLoop.Param.P` in those places, and `Loop.Param.P` in a body Step's script, are valid. |
+| `3.8--loop-with-parameter-space.yaml` | A loop may have a parameterSpace, with INT, STRING and PATH Task parameters and a combination, and its body reads each strand's values as Loop.Param.*. |
+| `3.8--loop-parameter-space-chunk.invalid.yaml` | A loop's parameterSpace may not have a CHUNK[INT] Task parameter, since a strand runs no Action. The template lists TASK_CHUNKING, so the type itself is known. |
+| `3.8--loop-parameter-space-reads-dependency.yaml` | A loop's parameterSpace ranges may read the Output, TaskParam and TaskFailed of a Step the loop depends on. |
+| `3.8--loop-parameter-space-reads-non-dependency.invalid.yaml` | A loop's parameterSpace may read only the Steps.* of the Steps the loop depends on. |
+| `3.8--loop-parameter-space-reads-loop-param.invalid.yaml` | Loop.Param.* is not available in the loop's own parameterSpace, where the strands don't exist yet. |
+| `3.8--loop-parameter-space-reads-loop-variable.invalid.yaml` | A loop variable is not available in the loop's own parameterSpace. |
+| `3.8--loop-parameter-space-reads-body-step.invalid.yaml` | A loop's parameterSpace may not read a Step of its body. |
+| `3.8.2--initial-reads-loop-param.yaml` | In a loop with a parameterSpace, initial may read the strand's Loop.Param.* and RawLoop.Param.* (a PATH parameter through RawLoop.Param.* only), and while may read Loop.Param.*. |
+| `3.8.2--initial-reads-loop-iteration-with-parameter-space.invalid.yaml` | In a loop with a parameterSpace, initial still may not read Loop.Iteration. |
+| `3.8.2--initial-reads-loop-variable-with-parameter-space.invalid.yaml` | In a loop with a parameterSpace, initial still may not read a loop variable. |
+| `3.8.2--variable-named-param.invalid.yaml` | A loop variable may not be named Param, in any loop, so that Loop.Param always means a strand's parameters. This loop has no parameterSpace. |
+| `3.8.3--last-output-on-while-loop-with-parameter-space.invalid.yaml` | A loop with a parameterSpace and while may not have a LAST output, since a strand with zero iterations has no LAST value and a list can't hold null. |
+| `3.8.3--last-output-on-until-loop-with-parameter-space.yaml` | A LAST output of a loop with a parameterSpace and until is allowed, and is a list[int] over the strands, so a consumer may sum it. |
+| `3.8.3--last-list-list-int-output-with-parameter-space.invalid.yaml` | A LAST loop output of type LIST[LIST[INT]] is not allowed on a loop with a parameterSpace. |
+| `3.8.3--append-list-list-int-output-with-parameter-space.invalid.yaml` | An APPEND loop output of type LIST[LIST[INT]] is not allowed on a loop with a parameterSpace. |
+| `3.8.3--loop-variable-list-list-int-with-parameter-space.yaml` | A loop variable is per strand, so LIST[LIST[INT]] is still allowed in a loop with a parameterSpace. |
+| `3.8.4--loop-output-with-parameter-space-is-list.invalid.yaml` | A LAST INT output of a loop with a parameterSpace is list[int], so range() over it is a type error. |
+| `3.8.4--append-output-with-parameter-space-is-list-of-lists.yaml` | An APPEND LIST[INT] output of a loop with a parameterSpace is list[list[int]], so its first element has a length. For a loop without one, H[0] would be an int. |
+| `3.8.4--loop-taskparam-with-parameter-space.yaml` | Steps.<L>.TaskParam.* of a loop with a parameterSpace is available to a consumer and a job output. |
+| `3.8.4--loop-taskfailed-with-parameter-space.invalid.yaml` | Steps.<L>.TaskFailed is never available, also for a loop with a parameterSpace: a loop has no onFailure. |
+| `3.8.4--loop-param-without-parameter-space.invalid.yaml` | Loop.Param.* is an error in a loop without a parameterSpace. |
+| `3.8.4--loop-param-undeclared.invalid.yaml` | Loop.Param.<ParamName> must name a Task parameter of the loop's parameterSpace. |
+| `3.8.4--loop-param-in-loop-enableif.invalid.yaml` | Loop.Param.* is not available in the loop's own enableIf, which is decided before the strands exist. |
+| `3.8.4--loop-param-in-max-iterations.invalid.yaml` | Loop.Param.* is not available in maxIterations, which is one value for the loop, known at Job creation. |
+| `3.8.4--loop-param-in-environment-entry.invalid.yaml` | An environment: entry of a body Step may not reference Loop.Param.*, so a body Step's Environments are the same in every strand. |
+| `3.8.4--loop-param-in-top-level-step.invalid.yaml` | Loop.Param.* is not available in a Step after the loop. |
+| `3.8.4--loop-param-path-in-template-scope.invalid.yaml` | A PATH Loop.Param.* value is available only in format strings resolved on the worker host, so a body Step's let must use RawLoop.Param.* instead. |
+| `3.8.4--loop-param-path-in-loop-initial.invalid.yaml` | A loop's initial reads a PATH loop parameter only through RawLoop.Param.*. |
+| `3.8.4--raw-loop-param-path.yaml` | A PATH loop parameter is read through RawLoop.Param.* in a body Step's let and in the loop's initial, and through Loop.Param.* in a body Step's script. |
+| `3.8.4--raw-loop-param-without-parameter-space.invalid.yaml` | RawLoop.Param.* is an error in a loop without a parameterSpace, as Loop.Param.* is. |
+| `3.8.4--loop-param-path-in-until.invalid.yaml` | A PATH Loop.Param.* value is available only in format strings resolved on the worker host, so the loop's until must read RawLoop.Param.* instead. |
+| `3.8.4--loop-taskparam-path-in-template-scope.invalid.yaml` | A PATH loop parameter's Steps.<L>.TaskParam is available only in format strings resolved on the worker host, so a consumer's let must use TaskRawParam instead. |
 
 **`jobs/`**
 
 | Name | Checks |
 |---|---|
-| `3.8.5--strands-run-independently.test.yaml` | Three strands whose `until` reads `Loop.Param.*` run 1, 3 and 2 iterations; the `LAST` output is `[0, 2, 1]`. |
-| `3.8.5--strand-loop-param-and-iteration.test.yaml` | Each instance prints its `Loop.Param.*` and its strand's `Loop.Iteration`. |
-| `3.8.5--strand-initial-reads-loop-param.test.yaml` | Each strand's variable starts from its parameter and steps by *next*. |
-| `3.8.5--strand-append-ragged.test.yaml` | An `APPEND` output is `[[...], [...], [...]]` with each strand's own length. |
-| `3.8.5--strand-order-is-parameter-space-order.test.yaml` | Outputs follow the space's order for a range given out of order and for `A * B`, row-major. |
-| `3.8.5--strand-parameter-space-from-dependency.test.yaml` | The strands come from a dependency's output, at step input binding. |
-| `3.8.5--strand-parameter-space-from-caught-failures.test.yaml` | One strand per failed Task of a `CONTINUE` dependency, from its `TaskParam` and `TaskFailed`. |
-| `3.8.5--strand-enumeration-error-fails-job-creation.test.yaml` | Associated ranges of unequal length in the loop's space, known at Job creation, fail Job creation. |
-| `3.8.5--strand-enumeration-error-fails-loop.test.yaml` | A `fail(...)` in a range read from a dependency fails the loop at binding; no strand runs and the consumer doesn't. |
-| `3.8.5--strand-zero-strands.test.yaml` | An empty space: the loop succeeds, its outputs and `TaskParam` are `[]`, and its consumer runs. |
-| `3.8.5--strand-zero-strands-min-length-not-checked.test.yaml` | An empty space with an `APPEND` output of `minLength: 1` still succeeds. |
-| `3.8.5--strand-while-zero-iterations.test.yaml` | A `while` that reads `Loop.Param.*` is `false` first for one strand, which contributes `[]` to an `APPEND` output; the others run. |
-| `3.8.5--strand-append-min-length-fails.test.yaml` | A zero-iteration strand that violates `minLength` fails the loop, and the consumer doesn't run. |
-| `3.8.5--strand-max-iterations-fails-loop.test.yaml` | One strand reaching *maxIterations* fails the loop; the consumer doesn't run. |
-| `3.8.5--strand-body-failure-fails-loop.test.yaml` | A failed body Task in one strand fails the loop and blocks its consumer. |
-| `3.8.5--strand-error-in-next-fails-loop.test.yaml` | An error in *next* for one strand's values fails the loop. |
-| `3.8.5--strand-initial-error-fails-job-creation.test.yaml` | An *initial* that fails for one strand, with inputs concrete at Job creation, fails Job creation. |
-| `3.8.5--strand-initial-error-at-binding-fails-loop.test.yaml` | The same with the space read from a dependency fails the loop at binding, before any strand runs. |
-| `3.8.5--strand-enableif-false-skips-loop.test.yaml` | A skipped loop with strands: its outputs and `TaskParam` are `null`, and no strand runs. |
-| `3.8.5--strand-body-step-enableif-reads-loop-param.test.yaml` | A body Step runs in some strands and is skipped in others. |
-| `3.8.5--strand-body-fan-out-from-loop-param.test.yaml` | A body Step's range comes from the strand's parameter and a dependency's list. |
-| `3.8.5--strand-body-step-environment-reads-loop-param.test.yaml` | A body Step's Step Environment reads `Loop.Param.*` in its script and its *enableIf*, entered in some strands and not others. |
-| `3.8.5--strand-chunked-body-step.test.yaml` | A chunked body Step (with `TASK_CHUNKING`) in each strand reports per-Task outputs that the strand's boundary reads. |
-| `3.8.5--strand-continue-body-step.test.yaml` | A caught failure in one strand's body Step; that strand's `until` reads `TaskFailed`, and the other strands are unaffected. |
-| `3.8.5--strand-consumer-reads-taskparam.test.yaml` | A consumer fans out over `Steps.L.TaskParam.X` and indexes `Steps.L.Output.*` by it, as in §5.1. |
-| `3.8.5--strand-path-parameter-mapped.test.yaml` | A `PATH` strand parameter: `Loop.Param.P` is mapped in a body Step's script, `RawLoop.Param.P` isn't, and `TaskRawParam` keeps the submission form (with `pathMapping`). |
-| `3.8.5--strand-loop-values-1mib-each.test.yaml` | Two strands each holding loop values totaling 1,048,576 bytes succeed: the floor is per strand, so a scheduler must accept 2 MiB across the loop. |
+| `3.8.5--strands-run-independently.test.yaml` | Each strand has its own iterations and its own until, so strands with targets 1, 3 and 2 run that many iterations, and a LAST output is a list over the strands in parameter-space order. |
+| `3.8.5--strand-loop-param-and-iteration.test.yaml` | A body Step reads its strand's Loop.Param.* for every parameter, INT and STRING, and its strand's own Loop.Iteration. The space is the product of A and B, four strands. |
+| `3.8.5--strand-initial-reads-loop-param.test.yaml` | Each strand's variable starts from its own parameter value and steps by its own next. |
+| `3.8.5--strand-append-ragged.test.yaml` | An APPEND output of a loop with a parameterSpace is a list over the strands of each strand's own list, so its inner lists have different lengths. |
+| `3.8.5--strand-order-is-parameter-space-order.test.yaml` | Strands are ordered as a Step's Tasks are, by the space's iteration order: the range's own order, and row-major for A * B, not by value. Outputs and TaskParam are aligned. |
+| `3.8.5--strand-parameter-space-from-dependency.test.yaml` | A loop's parameterSpace may read a dependency's output, and its strands are enumerated at step input binding. |
+| `3.8.5--strand-parameter-space-from-caught-failures.test.yaml` | A loop's parameterSpace may select the failed Tasks of a CONTINUE dependency from its TaskParam and TaskFailed, giving one strand per failed Task. |
+| `3.8.5--strand-enumeration-error-fails-job-creation.test.yaml` | Strand enumeration is checked as a Step's Task enumeration is. Here associated ranges of unequal length, known at Job creation from a job parameter, fail Job creation, before the independent Step A runs. 3.8.5--strand-enumeration-from-param-runs is the same template with ranges of equal length. |
+| `3.8.5--strand-enumeration-from-param-runs.test.yaml` | The companion of 3.8.5--strand-enumeration-error-fails-job-creation, with associated ranges of equal length, so a runtime that rejects that template outright fails this test. Strand enumeration is evaluated at Job creation, and the strands run. |
+| `3.8.5--strand-enumeration-error-fails-loop.test.yaml` | An error in a loop's parameterSpace at step input binding fails the loop before any strand runs, and its dependents never run. |
+| `3.8.5--strand-zero-strands.test.yaml` | A loop whose parameterSpace is empty has zero strands and succeeds, with [] for every output and for TaskParam, and its consumer runs. |
+| `3.8.5--strand-zero-strands-min-length-not-checked.test.yaml` | With zero strands no minLength is checked, since minLength applies to each strand's list, so an APPEND output with minLength 1 doesn't fail the loop. |
+| `3.8.5--strand-while-zero-iterations.test.yaml` | A strand of a while loop whose first while is false has zero iterations and contributes [] to an APPEND output, while the other strands run. |
+| `3.8.5--strand-append-min-length-fails.test.yaml` | A strand with zero iterations checks each APPEND output's minLength against [] when the loop's dependencies are satisfied, whatever the pace of the other strands, and a violation fails the loop finally, so no strand starts another iteration and the consumer never runs. The zero-iteration strand is last in the space, so a runtime that checked it only after the earlier strand ran would print IT_2_1. P_RAN shows the template was accepted. |
+| `3.8.5--strand-max-iterations-fails-loop.test.yaml` | MaxIterations bounds each strand, and one strand reaching it fails the loop. Strand X=1 ends after one iteration; strand X=9 would need 9. Strand X=1's marker isn't expected: a scheduler may run X=9 first, after which X=1 need not start. |
+| `3.8.5--strand-body-failure-fails-loop.test.yaml` | A failed body Task in one strand fails the loop, that strand starts no further iteration, and the loop's dependents never run. |
+| `3.8.5--strand-error-in-next-fails-loop.test.yaml` | Next is evaluated with each strand's own values, and an error in it for one strand fails the loop finally. |
+| `3.8.5--strand-initial-error-fails-job-creation.test.yaml` | Each strand's start group is evaluated at binding, so an initial that fails for one strand, with every input concrete at Job creation, fails Job creation before the independent Step A runs. 3.8.5--strand-initial-from-param-runs is the same template with valid values. |
+| `3.8.5--strand-initial-from-param-runs.test.yaml` | The companion of 3.8.5--strand-initial-error-fails-job-creation, with every strand's initial valid, so a runtime that rejects that template outright fails this test. |
+| `3.8.5--strand-initial-error-at-binding-fails-loop.test.yaml` | With the space read from a dependency, an initial that fails for one strand fails the loop at step input binding, before any strand runs. |
+| `3.8.5--strand-enableif-false-skips-loop.test.yaml` | A skipped loop with a parameterSpace has no strands, and its outputs and TaskParam are null. |
+| `3.8.5--strand-body-step-enableif-reads-loop-param.test.yaml` | A body Step's enableIf may read Loop.Param.*, so it runs in some strands and is skipped in others. |
+| `3.8.5--strand-body-fan-out-from-loop-param.test.yaml` | A body Step's range may read the strand's Loop.Param.* and a dependency of the loop, here to fan out over each strand's own count. |
+| `3.8.5--strand-body-step-environment-reads-loop-param.test.yaml` | A body Step's Step Environment may read Loop.Param.* in its enableIf and its variables, so two strands' instances of one body Step enter different Step Environments. |
+| `3.8.5--strand-chunked-body-step.test.yaml` | A chunked body Step runs in each strand, RFC 0012's chunk rules apply to each instance, and each strand's boundary reads its own instance's per-Task outputs. |
+| `3.8.5--strand-continue-body-step.test.yaml` | A caught failure of a body Step in one strand fails neither its instance nor the loop; that strand's until reads its own TaskFailed and runs again, and the other strand is not affected. |
+| `3.8.5--strand-consumer-reads-taskparam.test.yaml` | A consumer fans out over Steps.<L>.TaskParam.* and indexes the loop's outputs by it, because element i of each belongs to strand i. |
+| `3.8.5--strand-path-parameter-mapped.test.yaml` | A PATH loop parameter is mapped in a body Step's script through Loop.Param.*, is in the submission path context through RawLoop.Param.*, and a consumer's TaskRawParam keeps the submission form. |
+| `3.8.5--strand-loop-values-1mib-each.test.yaml` | The 1 MiB floor on loop values is per strand. Each of two strands holds a STRING variable of 1,048,574 characters and its quotes, 1,048,576 bytes, so the loop holds 2 MiB, which a scheduler must accept. W does not print S, which would not fit on a command line. |
 
-The prototype doesn't implement strands, so I expect it to reject every template above that uses a loop's
-*parameterSpace* or `Loop.Param.*`: the valid ones and the job tests fail, and the `.invalid` ones pass without testing
-their rule, as with `onFailure` before it was implemented. `3.8.2--variable-named-param.invalid` fails until the
-prototype reserves `Param`. The README's counts, its *Loop schema* and *Loop scopes* paragraphs, and its *Running
-loops* paragraph, for the job tests, gain these tests.
+On the openjd-rs prototype at `91a27db2`, which doesn't implement strands, 36 of these fail and every other test
+passes: the 35 that need a loop's *parameterSpace* accepted, which it rejects as an unknown field, and
+`3.8.2--variable-named-param.invalid`, which fails until it reserves `Param`. The 25 that expect a rejected template
+or a failed run pass without testing their rule, as the `onFailure` tests did before that was implemented.
 
 ## 7. What I'm unsure of, and backward-incompatible changes
 
@@ -985,10 +1001,11 @@ loops* paragraph, for the job tests, gain these tests.
 * **The scheduler cost.** A scheduler that stores body Step instances as Steps stores strands × iterations × body
   Steps of them. Deadline Cloud's per-Job quota on Steps would be reached quickly if it represented instances that way
   (believed; I haven't checked how a scheduler would represent them). If scheduler authors say this is too expensive,
-  the feature can wait, and RFC 0013 can show the whole-iteration workaround as the answer to Open Question 3.
+  the feature can wait, and RFC 0013 can show the whole-iteration workaround as the answer to Open Question 3. RFC 0013
+  Open Question 10 now asks scheduler implementers this.
 * **A `FAILED` loop that keeps creating work** ([§3.1](#31-failure-between-strands)). Holding the other strands is
   the conservative rule, and matches today's "no further iteration starts". I chose "go on, MAY hold" for the reason
-  given there; a reviewer may prefer "hold, MAY go on".
+  given there; a reviewer may prefer "hold, MAY go on". RFC 0013 Open Question 11 now asks this.
 * **No floor on strands**, as there is none on a Step's Tasks. A floor, such as 1,000 strands, would make templates
   portable at the cost of a requirement on schedulers.
 * **The per-strand 1 MiB floor**, against one 1 MiB for the loop shared by its strands. Per strand follows RFC 0012's
@@ -1025,7 +1042,9 @@ None of these changes the meaning of a valid template written against the curren
 
 ## 8. Where the spec text changes
 
-For the spec task, after this note is approved:
+What the spec change touched, listed before it was made. It was made in the commits after this note on
+`rfc-control-flow`; RFC 0013's new text is Design Choice 13, §Strands, Limits item 6 and Open Questions 10 and 11, and
+the rest are changes in place.
 
 * **RFC 0013**: Summary and Overview (strands, `Loop.Param.*`), Terminology (strand; body Step instance identified by
   strand), Key concepts, Evaluation stages and Loop states; Technical Requirements 2 and 4; Design Choices 1, 3, 5, 8,
@@ -1045,16 +1064,27 @@ For the spec task, after this note is approved:
 * **Template Schemas**: §3.8 (the field), §3.8.1 to §3.8.5 (per strand), §7.3.1 (`Loop.Param.*`, `RawLoop.Param.*`,
   `Step.Name` in a loop's *parameterSpace*), §7.4 (the strand enumeration group).
 * **How Jobs Are Run**: §Step Loops, a paragraph on strands.
-* **Conformance tests**: [§6](#6-conformance-tests-to-add), and the CONTROL_FLOW README.
+* **Conformance tests**: [§6](#6-conformance-tests-added), and the CONTROL_FLOW README.
 
 ## Review
 
-One fresh, read-only reviewer (Claude Opus 5.5) checked this note against the spec at `9fda610d`, re-ran both worked
-examples with the prototype as the status line describes, and checked the conformance counts. Its findings, and what
-changed:
+**The note.** One fresh, read-only reviewer (Claude Opus 5.5) checked the first version of this note against the spec
+at `9fda610d`, re-ran both worked examples with the prototype as the status line describes, and checked the conformance
+counts.
 
 | Round | High | Medium | Low | What changed |
 |---|---|---|---|---|
 | 1 | 0 | 5 | 11 | Said when a zero-iteration strand checks `minLength` (when the loop's dependencies are satisfied, not when the loop ends); added [§1.7](#17-validation-each-new-rule-and-when-it-is-checked), the stage of each new rule; split three `.invalid` tests that bundled two violations; added tests for zero strands with `minLength`, strand enumeration errors at Job creation and at binding, a `PATH` `Loop.Param.*` in *initial*, `Loop.Param.*` in a top-level Step, a body Step's Step Environment, and a chunked body Step; said which instances may still run after a final failure. Lows: the start group's inputs, the CLI's `--maximum-tasks` case, citations (RFC 0011 Open Question 4, RFC 0013 §`Steps.*` rules 1 to 3), an index by a `STRING`, Step name case, the §5.2 heading, `TASK_CHUNKING` for the chunk test, the README paragraphs, and two rules missing from [§7.2](#72-backward-incompatible-changes). |
 
-The fixes were not reviewed again.
+**The decision.** The epic lead approved the note on 2026-12-16 with all five choices of [§7.1](#71-what-im-unsure-of)
+as written, and asked for two of them, the scheduler cost and "go on, MAY hold", to become RFC 0013 Open Questions (10
+and 11), and for this note to stay as an investigation doc, updated to match the spec.
+
+**The spec change.** Two fresh, read-only reviewers (Claude Opus 5.5) per round checked the spec diff from `9fda610d`,
+ran the CONTROL_FLOW conformance tests against the prototype, and checked the non-strand parts of each new test and
+example with it. Round 1 also checked this note's round-1 fixes, which were sound and which the spec follows.
+
+| Round | High | Medium | Low | What changed |
+|---|---|---|---|---|
+| 1 | 0 | 3 (3 + 3, the same three) | 12 + 13 | Defined when a strand has started and let a scheduler start strands at any pace; a zero-iteration strand ends when the loop's dependencies are satisfied, and the CLI ends those strands first; no boundary is evaluated after a final failure. A test stopped expecting a marker from a strand that need not run; three failure tests gained markers or `-runs` companions. Lows: the parameterSpace and the strand limit in the failure and consumption lists, a Step's Task limits not counting strands, Metaflow in Prior Art, two more template tests, README counts and Not covered. |
+| 2 | 0 | 0 | 5 + 9 | Both reviewers returned CLEAN. Lows applied: strands start once the loop is bound, the other strands may start after a recoverable failure and what holding them changes, Sessions and Environment selection per strand, the wiki's group and failure lists, README counts, line wrapping. |
