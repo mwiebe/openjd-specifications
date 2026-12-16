@@ -302,10 +302,11 @@ made the Task fail, and doesn't fail the Step: the failed Task's **Session** end
 other Tasks run in other **Sessions**, and once each of its Tasks has succeeded or failed finally the Step succeeds, so
 it satisfies the dependencies of the Steps that depend on it, and the scheduler should show it as succeeded with failed
 Tasks. Its output variables are `null` to the Steps that read them if any Task failed finally, as a skipped Step's are,
-and `Steps.<StepName>.TaskFailed` tells those Steps which Tasks failed. Before the Step ends, a Task that a user
-cancels, or that is canceled with its Step or Job, and an evaluation or check of step input binding that fails, are not
-caught. [Template Schemas §3.9](2023-09-Template-Schemas#39-continuing-after-task-failures-extension-control_flow) gives
-the rules.
+and `Steps.<StepName>.TaskFailed` tells those Steps which Tasks failed. An evaluation or check of step input binding
+that fails is not caught, and neither is canceling: canceling the Step or the Job before the Step ends, including when
+the Job fails, keeps the Step from succeeding, and so does a Task that a user cancels individually, while it stays
+canceled. [Template Schemas §3.9](2023-09-Template-Schemas#39-continuing-after-task-failures-extension-control_flow)
+gives the rules.
 
 With CONTROL_FLOW, a Job succeeds when every one of its Steps, loops included, has succeeded or been skipped and every
 Job output whose inputs are concrete has been evaluated, and no evaluation of a Job output has failed. So a Job whose
@@ -351,7 +352,7 @@ whether a failure has been consumed. If the failure has not been consumed, a ret
 Task succeeds, its `TaskFailed` value, or its element of the list, becomes `false`, and its Step's output variables take
 the values of all of the Step's Tasks if no other Task is still failed. If it has been consumed, a retry that succeeds
 is reported as failed, with a message that names a Step that consumed it, and the Task stays failed. A retry that fails,
-including one that a user cancels on its own, changes nothing. Once the Step has succeeded, a retry canceled for any
+including one that a user cancels individually, changes nothing. Once the Step has succeeded, a retry canceled for any
 reason counts as failed in the same way, so the Step stays succeeded; before the Step ends, canceling the Step or the
 Job keeps it from succeeding. In a chunked Step, a retried chunk may hold both Tasks whose failure was caught and Tasks
 that had succeeded: if any of its succeeded Tasks falls under rule 3 above, or any of its caught Tasks' failure has been
