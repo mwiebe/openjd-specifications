@@ -1,6 +1,7 @@
 # RFC 0013 §Loop binding item 4: each strand's start group is evaluated at binding, so an
 # initial that fails for one strand, with every input concrete at Job creation, fails Job
-# creation before the independent Step A runs.
+# creation before the independent Step A runs. 3.8.5--strand-initial-from-param-runs is the
+# same template with valid values.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:
