@@ -15,6 +15,10 @@ jobOutputDefinitions:
 - name: Failed
   type: LIST[BOOL]
   value: '{{Steps.Many.TaskFailed}}'
+parameterDefinitions:
+- name: RunMaybe
+  type: BOOL
+  default: false
 steps:
 - name: One
   onFailure: CONTINUE
@@ -42,7 +46,7 @@ steps:
         - |-
           print('ok')
 - name: Maybe
-  enableIf: false
+  enableIf: 'Param.RunMaybe'
   onFailure: CONTINUE
   script:
     actions:

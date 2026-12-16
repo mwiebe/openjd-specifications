@@ -2557,12 +2557,12 @@ hook counts as output of the action it runs in place of, so `onWrapTaskRun` repo
 template defines it. For an action of an Environment Template, a directive is ordinary output. In a Job that lists
 `CONTROL_FLOW`, a program that runs code it doesn't control, such as a wrapper script that runs a user's script, is
 advised to keep that code's lines that begin with `openjd_output_var:` from being read as directives, for example by
-filtering them or adding a prefix. In a Step that declares *outputVariables* such a line sets a declared output, or
-fails the Task if it is invalid, such as one that names an undeclared output or repeats a `collect: ONCE` one, and in
-any other action of the Job Template it fails the action. If the attempt fails for any reason, it has no outputs,
-including when the Step's *onFailure* catches the failure. Like the other messages, a directive line appears in the
-action's log by default. A runtime option to hide recognized messages may hide a valid directive, but an invalid one
-always stays in the log with the error.
+filtering them or adding a prefix. In a Step that declares *outputVariables*, such a line in the `onRun` action of a
+Task sets a declared output, or fails the Task if it is invalid, such as one that names an undeclared output or repeats
+a `collect: ONCE` one, and in any other action of the Job Template it fails the action. If the attempt fails for any
+reason, it has no outputs, including when the Step's *onFailure* catches the failure. Like the other messages, a
+directive line appears in the action's log by default. A runtime option to hide recognized messages may hide a valid
+directive, but an invalid one always stays in the log with the error.
 
 A `PATH` value, or each element of a `LIST[PATH]` value, is stored in the **submission path context**, the form in which
 `PATH` Job Parameter values are given, by applying the Session's path mapping rules in reverse. A value that is not a
@@ -2882,11 +2882,13 @@ requeue of a Task whose failure was final is a retry of it.
    The Task is still failed, and its messages still name the cause. A caught failure ends its Session as any Task
    failure does ([How Jobs Are Run](How-Jobs-Are-Run#sessions)), so the Step's other Tasks run in other Sessions. These
    are not caught:
-    * Canceling. Canceling the Step or the Job keeps the Step from succeeding, whatever the states of its Tasks. A Task
-      that a user cancels on its own is not caught either: while it is canceled, the Step doesn't succeed and its
-      dependents don't run, and it is shown as it would be without *onFailure*. A retry of such a Task that succeeds or
-      fails finally lets the Step complete. A retry of a Task whose failure was already caught that a user cancels on
-      its own is a failed retry, not a canceled Task.
+    * Canceling, before the Step has ended. Canceling the Step or the Job then keeps the Step from succeeding,
+      whatever the states of its Tasks. A Task that a user cancels on its own is not caught either: while it is
+      canceled, the Step doesn't succeed and its dependents don't run, and it is shown as it would be without
+      *onFailure*. A retry of such a Task that succeeds or fails finally lets the Step complete. If a user cancels, on
+      its own, a retry of a Task whose failure was already caught, that retry counts as a failed retry, not a canceled
+      Task. Once the Step has succeeded, any canceled retry of one of its Tasks counts as a failed retry, whatever
+      canceled it, so the Step stays succeeded.
     * A materialization group of the Step ([3](#3-steptemplate)) that fails, including a Task count over a limit
       ([3.4](#34-stepparameterspacedefinition)). No Task has run, and the Step fails.
 
@@ -3876,7 +3878,7 @@ specification for the extended grammar, type system, and evaluation semantics.
 |`Steps.<StepName>.RawOutput.<VarName>`|The same value as `Steps.<StepName>.Output.<VarName>` with no path mapping applied: a `PATH` value is in the submission path context. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.Output.*`, including TEMPLATE-scope fields for `PATH` values.|
 |`Steps.<StepName>.TaskParam.<ParamName>`|A `list` of the values of Task parameter `<ParamName>`, which Step `<StepName>` must have (a Step without a *parameterSpace* has none), for every Task of Step `<StepName>`, in parameter-space iteration order, aligned element-for-element with the Step's `Output` lists. The element type is the Task parameter's type (`int` for `CHUNK[INT]`). Optional, and `null` when skipped, if the Step has an *enableIf*. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.Output.*`. For a `PATH` Task parameter, only in format strings annotated `@fmtstring[host]`, with path mapping rules applied.|
 |`Steps.<StepName>.TaskRawParam.<ParamName>`|The same values as `Steps.<StepName>.TaskParam.<ParamName>` with no path mapping applied. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.RawOutput.*`.|
-|`Steps.<StepName>.TaskFailed`|Whether each Task of Step `<StepName>` had failed finally when the Step completed (it changes later only when a retry succeeds, as [How Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding) says), which Step `<StepName>` must allow by having *onFailure* `CONTINUE` (see [3.9](#39-continuing-after-task-failures-extension-control_flow)); for any other Step, including a loop, a reference is an error. If the Step has no *parameterSpace* its type is `bool`; otherwise it is `list[bool]`, one element per Task in parameter-space iteration order, aligned element-for-element with the Step's `TaskParam` lists. Optional, and `null` when skipped, if the Step has an *enableIf*. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.Output.*`.|
+|`Steps.<StepName>.TaskFailed`|Whether each Task of Step `<StepName>` had failed finally when the Step completed (it changes later only when a retry succeeds, as [How Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding) says). Available only for a Step whose *onFailure* is `CONTINUE` (see [3.9](#39-continuing-after-task-failures-extension-control_flow)); for any other Step, including a loop, a reference is an error. If the Step has no *parameterSpace* its type is `bool`; otherwise it is `list[bool]`, one element per Task in parameter-space iteration order, aligned element-for-element with the Step's `TaskParam` lists. Optional, and `null` when skipped, if the Step has an *enableIf*. Requires the `CONTROL_FLOW` extension.|As for `Steps.<StepName>.Output.*`.|
 |`Loop.<VarName>`|The value of loop variable `<VarName>` for the current iteration (see [3.8.2](#382-loopvariabledefinition)). Its type is the expression type of the variable's *type*. A `PATH` value has the consuming Session's path mapping rules applied. Requires the `CONTROL_FLOW` extension.|Available in a Step of the loop's body in the fields where `Steps.*` is available (*enableIf*, *let*, *hostRequirements*, *parameterSpace* ranges and its other format strings but not *combination*, *stepEnvironments*, *script*, and, with `TASK_DEPENDENCIES`, the subspace ranges of its *dependencies*), with the values of the iteration the Step instance belongs to, and in the loop's *while* (with the values of the iteration about to start) and *until*, *next*, and output *value*s (with the values of the iteration that just finished). A value whose type is or contains `path` only in format strings annotated `@fmtstring[host]`. Not available in the loop's *enableIf*, *maxIterations*, or *initial*, or anywhere outside the loop.|
 |`RawLoop.<VarName>`|The same value as `Loop.<VarName>` with no path mapping applied: a `PATH` value is in the submission path context. Requires the `CONTROL_FLOW` extension.|As for `Loop.<VarName>`, including TEMPLATE-scope fields for `PATH` values.|
 |`Loop.Iteration`|The index of the current iteration of the loop, an `int` starting at 0. Requires the `CONTROL_FLOW` extension.|As for `Loop.<VarName>`.|
