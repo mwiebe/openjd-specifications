@@ -1,0 +1,61 @@
+# RFC 0011 §Reductions item 1 and RFC 0013 §Loop outputs: strands are ordered as a Step's
+# Tasks are, by the space's iteration order: the range's own order, and row-major for A * B,
+# not by value. Outputs and TaskParam are aligned.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: L
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: A
+        type: INT
+        range:
+        - 2
+        - 1
+      - name: B
+        type: INT
+        range:
+        - 20
+        - 10
+      combination: A * B
+    loop:
+      until: 'true'
+      maxIterations: 5
+      steps:
+      - name: W
+        script:
+          actions:
+            onRun:
+              command: python
+              args:
+              - -c
+              - |-
+                print('W_' + 'RAN')
+    outputVariables:
+    - name: V
+      type: INT
+      collect: LAST
+      value: '{{Loop.Param.A * 100 + Loop.Param.B}}'
+  - name: C
+    dependencies:
+    - dependsOn: L
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            import json; print('GOTV:' + json.dumps(json.loads({{repr_py(repr_json(Steps.L.Output.V))}})))
+            import json; print('GOTA:' + json.dumps(json.loads({{repr_py(repr_json(Steps.L.TaskParam.A))}})))
+            import json; print('GOTB:' + json.dumps(json.loads({{repr_py(repr_json(Steps.L.TaskParam.B))}})))
+expected:
+  output:
+  - GOTV:[220, 210, 120, 110]
+  - GOTA:[2, 2, 1, 1]
+  - GOTB:[20, 10, 20, 10]

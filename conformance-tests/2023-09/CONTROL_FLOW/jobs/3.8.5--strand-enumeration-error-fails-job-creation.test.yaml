@@ -1,0 +1,57 @@
+# RFC 0013 §Loop binding item 3: strand enumeration is checked as a Step's Task enumeration
+# is. Here associated ranges of unequal length, known at Job creation from a job parameter,
+# fail Job creation, before the independent Step A runs.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  parameterDefinitions:
+  - name: Xs
+    type: LIST[INT]
+    default:
+    - 1
+    - 2
+  steps:
+  - name: A
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('A_' + 'RAN')
+  - name: L
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: X
+        type: INT
+        range: '{{Param.Xs}}'
+      - name: Y
+        type: INT
+        range:
+        - 1
+        - 2
+        - 3
+      combination: (X, Y)
+    loop:
+      until: 'true'
+      maxIterations: 5
+      steps:
+      - name: W
+        script:
+          actions:
+            onRun:
+              command: python
+              args:
+              - -c
+              - |-
+                print('W' + '_' + str({{Loop.Param.X}}))
+expected:
+  taskFailure: {}
+  forbidden:
+  - A_RAN
+  - W_1

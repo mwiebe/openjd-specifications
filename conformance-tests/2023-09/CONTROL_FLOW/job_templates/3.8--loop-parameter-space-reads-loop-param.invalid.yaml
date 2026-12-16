@@ -1,4 +1,5 @@
-# RFC 0013 §<StepLoop>: a <StepLoop> has no parameterSpace.
+# RFC 0013 §The Loop.* scope rule 4: Loop.Param.* is not available in the loop's own
+# parameterSpace, where the strands don't exist yet.
 specificationVersion: jobtemplate-2023-09
 extensions:
 - EXPR
@@ -7,6 +8,14 @@ extensions:
 name: TestJob
 steps:
 - name: L
+  parameterSpace:
+    taskParameterDefinitions:
+    - name: X
+      type: INT
+      range: 1-2
+    - name: Y
+      type: INT
+      range: '{{[Loop.Param.X]}}'
   loop:
     until: 'true'
     maxIterations: 5
@@ -20,8 +29,3 @@ steps:
             - -c
             - |-
               print('IT' + '_' + str({{Loop.Iteration}}))
-  parameterSpace:
-    taskParameterDefinitions:
-    - name: X
-      type: INT
-      range: 1-2

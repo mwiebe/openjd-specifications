@@ -1,0 +1,58 @@
+# RFC 0013 §Failure and §Strands item 1: a caught failure of a body Step in one strand fails
+# neither its instance nor the loop; that strand's until reads its own TaskFailed and runs
+# again, and the other strand is not affected.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: L
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: X
+        type: INT
+        range:
+        - 1
+        - 2
+    loop:
+      until: not Steps.W.TaskFailed
+      maxIterations: 5
+      steps:
+      - name: W
+        onFailure: CONTINUE
+        script:
+          actions:
+            onRun:
+              command: python
+              args:
+              - -c
+              - |-
+                print('K' + '_' + str({{Loop.Param.X}}) + '_' + str({{Loop.Iteration}})); import sys; sys.exit(3 if {{Loop.Param.X}} == 2 and {{Loop.Iteration}} == 0 else 0)
+    outputVariables:
+    - name: Fails
+      type: LIST[BOOL]
+      collect: APPEND
+      value: '{{Steps.W.TaskFailed}}'
+  - name: C
+    dependencies:
+    - dependsOn: L
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            import json; print('GOT:' + json.dumps(json.loads({{repr_py(repr_json(Steps.L.Output.Fails))}})))
+expected:
+  output:
+  - K_1_0
+  - K_2_0
+  - K_2_1
+  - GOT:[[false], [true, false]]
+  forbidden:
+  - K_1_1
+  - K_2_2

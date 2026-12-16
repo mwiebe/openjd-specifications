@@ -1,0 +1,67 @@
+# RFC 0013 §Loop binding item 3: a loop's parameterSpace may read a dependency's output, and
+# its strands are enumerated at step input binding.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: P
+    outputVariables:
+    - name: N
+      type: INT
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('P_' + 'RAN'); print('openjd_output_var: N=3')
+  - name: L
+    dependencies:
+    - dependsOn: P
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: X
+        type: INT
+        range: '{{range(Steps.P.Output.N)}}'
+    loop:
+      until: 'true'
+      maxIterations: 5
+      steps:
+      - name: W
+        script:
+          actions:
+            onRun:
+              command: python
+              args:
+              - -c
+              - |-
+                print('W' + '_' + str({{Loop.Param.X}}))
+    outputVariables:
+    - name: V
+      type: INT
+      collect: LAST
+      value: '{{Loop.Param.X * 2}}'
+  - name: C
+    dependencies:
+    - dependsOn: L
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            import json; print('GOT:' + json.dumps(json.loads({{repr_py(repr_json(Steps.L.Output.V))}})))
+expected:
+  output:
+  - W_0
+  - W_1
+  - W_2
+  - GOT:[0, 2, 4]
+  forbidden:
+  - W_3

@@ -1,0 +1,37 @@
+# RFC 0013 §The Loop.* scope: a PATH loop parameter is read through RawLoop.Param.* in a body
+# Step's let and in the loop's initial, and through Loop.Param.* in a body Step's script.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+steps:
+- name: L
+  parameterSpace:
+    taskParameterDefinitions:
+    - name: F
+      type: PATH
+      range:
+      - /a
+      - /b
+  loop:
+    variables:
+    - name: S
+      type: PATH
+      initial: '{{RawLoop.Param.F}}'
+      next: '{{RawLoop.S}}'
+    until: 'true'
+    maxIterations: 5
+    steps:
+    - name: W
+      let:
+      - d = RawLoop.Param.F
+      script:
+        actions:
+          onRun:
+            command: python
+            args:
+            - -c
+            - |-
+              print('W_' + {{repr_py(Loop.Param.F)}})

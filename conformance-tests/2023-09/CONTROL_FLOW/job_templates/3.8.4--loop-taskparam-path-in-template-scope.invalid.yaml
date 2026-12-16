@@ -1,0 +1,44 @@
+# RFC 0013 §Steps.* in and around a loop: a PATH loop parameter's Steps.<L>.TaskParam is
+# available only in format strings resolved on the worker host, so a consumer's let must use
+# TaskRawParam instead.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+steps:
+- name: L
+  parameterSpace:
+    taskParameterDefinitions:
+    - name: F
+      type: PATH
+      range:
+      - /a
+      - /b
+  loop:
+    until: 'true'
+    maxIterations: 5
+    steps:
+    - name: W
+      script:
+        actions:
+          onRun:
+            command: python
+            args:
+            - -c
+            - |-
+              print('IT' + '_' + str({{Loop.Iteration}}))
+- name: C
+  dependencies:
+  - dependsOn: L
+  let:
+  - p = Steps.L.TaskParam.F
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print()
