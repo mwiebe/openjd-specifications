@@ -1,0 +1,47 @@
+# RFC 0013 §Steps.* in and around a loop rules 1 to 3: a loop's while, initial, next, and
+# loop output value, and a body Step, read the TaskFailed of a Step the loop depends on whose
+# onFailure is CONTINUE.
+specificationVersion: jobtemplate-2023-09
+extensions:
+- EXPR
+- ENV_PARAMS
+- CONTROL_FLOW
+name: TestJob
+steps:
+- name: D
+  onFailure: CONTINUE
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('ok')
+- name: L
+  dependencies:
+  - dependsOn: D
+  loop:
+    variables:
+    - name: Failed
+      type: BOOL
+      initial: '{{Steps.D.TaskFailed}}'
+      next: '{{Loop.Failed or Steps.D.TaskFailed}}'
+    while: 'not Steps.D.TaskFailed and Loop.Iteration < 2'
+    maxIterations: 5
+    steps:
+    - name: W
+      enableIf: 'not Steps.D.TaskFailed'
+      script:
+        actions:
+          onRun:
+            command: python
+            args:
+            - -c
+            - |-
+              print('ok')
+  outputVariables:
+  - name: DFailed
+    type: LIST[BOOL]
+    collect: APPEND
+    value: '{{Steps.D.TaskFailed}}'
