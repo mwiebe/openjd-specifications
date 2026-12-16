@@ -1203,10 +1203,10 @@ for loop variables.
   failures](0011-control-flow.md#continuing-after-task-failures-onfailure)). Once each of its Tasks has succeeded or
   failed finally, the instance is `SUCCEEDED`, and the iteration's boundary can read its `TaskFailed`, as in
   `until: "not any(Steps.Render.TaskFailed)"`. Its `Output` is `null` if any of its Tasks failed finally. A boundary
-  expression whose result is then `null`, such as a loop output *value* that passes the output through, or that fails
-  on `null`, such as arithmetic or a reduction over it, fails the loop finally (see [The iteration
-  boundary](#the-iteration-boundary)); such an expression guards with `TaskFailed` or `or`, as any reader of a `T?`
-  symbol does. A group of such an instance that fails to evaluate still fails the loop, and a canceled Task still keeps
+  expression that then evaluates to `null`, such as a loop output *value* that passes the output through, fails the
+  loop finally (see [The iteration boundary](#the-iteration-boundary)), and so does one that fails on `null`, such as
+  arithmetic or a reduction over it. Such an expression guards with `TaskFailed` or `or`, as any reader of a `T?` symbol
+  does. A group of such an instance that fails to evaluate still fails the loop, and a canceled Task still keeps
   the instance from succeeding, so the iteration doesn't complete.
 * An error in one of the loop's own groups (*enableIf*, *maxIterations*, an *initial*, or the first *while*) fails the
   loop at once, or fails Job creation if the group is evaluated then (see [Loop binding](#loop-binding)).
@@ -1313,12 +1313,11 @@ has its own instance of every body Step, with its own Tasks; at the end of each 
 loop's outputs and decides, from `until` or `while`, whether another iteration runs, where `while` is checked before
 each iteration and `until` after it, each written as an expression without `{{ }}`, as `enableIf` is; a loop that would
 exceed `maxIterations` fails; and a failure of a body Step instance of the iteration in progress fails the loop, where a
-failed Task of a body Step whose *onFailure* is `CONTINUE` does not fail its instance. Only a
-failure of the Tasks of a body Step instance of the iteration in progress can be recovered, by a retry or requeue of
-those Tasks. The section points to Template Schemas §3.8.5, the wiki's text of [Running a loop](#running-a-loop), for
-which failures are final, when each check of a loop is made, when a loop's expressions consume Step outputs, what a
-re-run during or after a loop changes, how Sessions run a loop's Step instances, how a loop is shown, and a loop's
-limits, rather than listing them.
+failed Task of a body Step whose *onFailure* is `CONTINUE` does not fail its instance. Only a failure of the Tasks of a
+body Step instance of the iteration in progress can be recovered, by a retry or requeue of those Tasks. The section
+points to Template Schemas §3.8.5, the wiki's text of [Running a loop](#running-a-loop), for which failures are final,
+when each check of a loop is made, when a loop's expressions consume Step outputs, what a re-run during or after a loop
+changes, how Sessions run a loop's Step instances, how a loop is shown, and a loop's limits, rather than listing them.
 
 ### Validation
 
