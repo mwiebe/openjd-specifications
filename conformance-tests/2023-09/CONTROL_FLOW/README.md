@@ -13,7 +13,7 @@ Conformance tests for the draft `CONTROL_FLOW` extension defined in
 > among the 30 tests of a Step's `onFailure` and `Steps.<S>.TaskFailed` (see *Continuing after
 > Task failures* below), which it doesn't implement yet: it rejects `onFailure` as an unknown
 > field, so the 21 tests that need it accepted fail, and the other 9, which expect a rejected
-> template, or a failed run with no exit code or marker, pass without testing the rule. No
+> template, or a failed run with no expected exit code or output marker, pass without testing the rule. No
 > released implementation supports `CONTROL_FLOW` yet. The `ENV_PARAMS` prototype of openjd-rs
 > checked the `ENV_PARAMS` parts of the new Environment tests whose only other `CONTROL_FLOW`
 > feature is a Step's `enableIf` that reads Job Parameters: with `CONTROL_FLOW` and that
@@ -308,7 +308,7 @@ and its section.
   runs only after the caught failure, so an implementation that fails the producer Step
   instead doesn't pass it. Neither test can show that the job output itself decided the run's
   exit status (the runner checks a valid test's output only, and *Ambiguities* item 5 leaves
-  open when a job output is evaluated).
+  open whether dependents may be dispatched before a job output is evaluated).
 - **Loop schema** (`1.1--loop-*`, `job_templates/3.8--*`, `3.8.1--*`, `3.8.2--*`,
   `3.8.3--*`): gating; no `script` or `parameterSpace` on a loop; names unique across
   top-level Steps, loops, and body Steps (also across two loops, and a loop and its own body
