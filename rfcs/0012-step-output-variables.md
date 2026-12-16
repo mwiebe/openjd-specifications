@@ -616,8 +616,8 @@ has its own outputs. A directive says which Task it is for with a `<TaskSelector
    already succeeded has failed, so once that failure is final its `TaskFailed` is `true`, even if its own work finished
    before the chunk failed. The same is true when the runtime cancels the chunk's Action, such as for an invalid
    directive. A chunk that a user cancels, or that is canceled with its Step or Job, has its Tasks canceled, not failed,
-   and they are not caught; for a retry of Tasks whose failure was already caught, see RFC 0011 §Continuing after Task
-   failures item 2.
+   and they are not caught; for a canceled retry of Tasks whose failure was already caught, see RFC 0011 §Continuing
+   after Task failures item 2, and for a retried chunk, [Retries and re-runs](#retries-and-re-runs).
 4. **Consumers see Tasks, not chunks.** `Steps.<Name>.Output.*`, `Steps.<Name>.TaskParam.*`, and
    `Steps.<Name>.TaskFailed` have one element per Task in parameter-space iteration order, however the Tasks were
    chunked.
@@ -848,7 +848,7 @@ anything, under the rules below and [RFC 0011 §Job outputs](0011-control-flow.m
   Step's `TaskFailed`, or any of its `Output` or `RawOutput` symbols, has evaluated a materialization group whose inputs
   include one of those symbols, or has started a Task. Job outputs don't count ([RFC 0011 §Job
   outputs](0011-control-flow.md#job-outputs) item 5). A Step that only depends on the Step and reads none of these
-  consumes nothing. A loop's *until*, *next*, and output *value*s consume it too ([RFC 0013 §Retries and
+  consumes nothing. A loop's expressions can consume it too ([RFC 0013 §Retries and
   re-runs](0013-step-loops.md#retries-and-re-runs)).
     1. If the failure has not been consumed, a retry that succeeds commits its values as any successful attempt does.
        The Task is `SUCCEEDED`, its `TaskFailed` value, or its element of the `TaskFailed` list, becomes `false`, the

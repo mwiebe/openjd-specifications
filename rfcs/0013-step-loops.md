@@ -595,8 +595,9 @@ they mean:
    template validation, and an error in a loop's own expressions fails the loop when it is evaluated, naming the
    expression.
 4. **Deterministic (RFC 0011 item 6).** What an iteration sees does not depend on scheduling. Iterations run in order,
-   never overlap, and read only declared state. Under a body Step's *onFailure* `CONTINUE`, its `TaskFailed`, and so
-   the number of iterations, can depend on the scheduler's retries (RFC 0011 Technical Requirement 6).
+   never overlap, and read only declared state. Under *onFailure* `CONTINUE` on a body Step or on a Step the loop
+   depends on, that Step's `TaskFailed`, and so the number of iterations, can depend on the scheduler's retries (RFC
+   0011 Technical Requirement 6).
 5. **Visible.** A scheduler can show each iteration, its Steps, its Tasks, and the values it ran with, and a reader can
    see from the template exactly what one iteration passes to the next.
 
@@ -1210,9 +1211,9 @@ for loop variables.
   reduction over it. Such an expression guards with `TaskFailed` or `or`, as any reader of a `T?` symbol does. A group
   of such an instance that fails to evaluate still fails the loop, and a canceled Task still keeps the instance from
   succeeding, so the iteration doesn't complete, as [RFC 0011 §Continuing after Task
-  failures](0011-control-flow.md#continuing-after-task-failures-onfailure) item 2 says; under that item, a retry of a
-  Task whose failure was already caught that a user individually cancels, and any canceled retry once the instance has
-  succeeded, each count as a failed retry, not a canceled Task.
+  failures](0011-control-flow.md#continuing-after-task-failures-onfailure) item 2 says; under that item, if a user
+  individually cancels a retry of a Task whose failure was already caught, or any retry is canceled once the instance
+  has succeeded, the retry counts as a failed retry, not a canceled Task.
 * An error in one of the loop's own groups (*enableIf*, *maxIterations*, an *initial*, or the first *while*) fails the
   loop at once, or fails Job creation if the group is evaluated then (see [Loop binding](#loop-binding)).
 * Exceeding a limit of [Limits](#limits) item 2 or 4 fails the loop; for item 4 checked at Job creation, it fails Job
