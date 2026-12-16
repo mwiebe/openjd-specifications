@@ -18,7 +18,7 @@ jobOutputDefinitions:
 parameterDefinitions:
 - name: RunMaybe
   type: BOOL
-  default: false
+  default: true
 steps:
 - name: One
   onFailure: CONTINUE

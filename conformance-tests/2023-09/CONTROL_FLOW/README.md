@@ -9,18 +9,17 @@ Conformance tests for the draft `CONTROL_FLOW` extension defined in
 > `jobs`. Every Job Template that lists `CONTROL_FLOW` lists `ENV_PARAMS`, except
 > `1.1--control-flow-without-env-params`, because a Job Template that lists `CONTROL_FLOW`
 > must also list `ENV_PARAMS` and `EXPR` (RFC 0011 Design Choice 13). The `CONTROL_FLOW`
-> prototype of openjd-rs, built on its `ENV_PARAMS` prototype, fails only 21 tests here, all
+> prototype of openjd-rs, built on its `ENV_PARAMS` prototype, fails only 22 tests here, all
 > among the 30 tests of a Step's `onFailure` and `Steps.<S>.TaskFailed` (see *Continuing after
 > Task failures* below), which it doesn't implement yet: it rejects `onFailure` as an unknown
-> field, so the 21 tests that need it accepted fail, and the other 9, which expect a rejected
-> template, or a failed run with no expected exit code or output marker, pass without testing the rule. No
-> released implementation supports `CONTROL_FLOW` yet. The `ENV_PARAMS` prototype of openjd-rs
-> checked the `ENV_PARAMS` parts of the new Environment tests whose only other `CONTROL_FLOW`
-> feature is a Step's `enableIf` that reads Job Parameters: with `CONTROL_FLOW` and that
-> `enableIf` removed, it reports every check that the test defers for a Step not known to be
-> enabled, and with that Step removed, the rest of the Job runs. The tests were written from
-> the RFC text. If a test and the RFC disagree, the RFC wins: fix the test, or raise the
-> question on the RFC.
+> field, so the 22 tests that need it accepted fail, and the other 8, which expect a rejected
+> template, pass without testing the rule. No released implementation supports `CONTROL_FLOW`
+> yet. The `ENV_PARAMS` prototype of openjd-rs checked the `ENV_PARAMS` parts of the new
+> Environment tests whose only other `CONTROL_FLOW` feature is a Step's `enableIf` that reads
+> Job Parameters: with `CONTROL_FLOW` and that `enableIf` removed, it reports every check that
+> the test defers for a Step not known to be enabled, and with that Step removed, the rest of
+> the Job runs. The tests were written from the RFC text. If a test and the RFC disagree, the
+> RFC wins: fix the test, or raise the question on the RFC.
 
 ## What this extension does
 
@@ -296,7 +295,7 @@ and its section.
   a directive with an undeclared name, leaves a `ONCE` output unreported, or fails on a format
   string resolved when it starts is caught; a Step with zero Tasks has a `TaskFailed` of `[]`;
   `onFailure: FAIL` written out still blocks the dependent; a dependent fans out over the
-  failed Tasks or reads a single Task's `bool`; the outputs are `null` if a Task failed, even
+  failed Tasks or reads a single Task's `bool`; the outputs are `null` if a Task failed finally, even
   one that reported a value before failing, and full lists, with `TaskFailed` all `false`,
   when none did; every Step after a caught failure runs (`3.9--continue-job-succeeds`, which
   can't check the run's exit status, since the runner checks only output for a test that isn't

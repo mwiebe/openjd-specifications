@@ -509,10 +509,10 @@ Environment. In a Session running a Job that lists `CONTROL_FLOW`:
 
 A program that runs code it doesn't control, such as a wrapper script that runs a user's script in a Task of a Job that
 lists `CONTROL_FLOW`, is advised to keep that code's lines that begin with `openjd_output_var:` from being read as
-directives, for example by filtering them or adding a prefix, because the runtime reads every such line printed by an
-action of the Job Template: in a Step that declares *outputVariables*, such a line in the `onRun` action of a Task sets
-a declared output, or fails the Task if it is invalid, such as one that names an undeclared output or repeats a `ONCE`
-one, and in any other Action of the Job Template it fails the Action.
+directives, for example by filtering them or adding a prefix. The runtime reads every such line printed by an Action of
+the Job Template: in the `onRun` Action of a Task of a Step that declares *outputVariables*, such a line sets a declared
+output, or fails the Task if it is invalid, such as one that names an undeclared output or repeats a `ONCE` one, and in
+any other Action of the Job Template it fails the Action.
 
 > **TODO (deferred): outputs from Environment actions.** No use case requires them yet. A candidate is an
 > Environment whose `onEnter` discovers a license server address that a later Step needs. Adding them later is
@@ -615,7 +615,8 @@ has its own outputs. A directive says which Task it is for with a `<TaskSelector
    had not already succeeded has failed, so once that failure is final its `TaskFailed` is `true`, even if its own work
    finished before the chunk failed. The same is true when the runtime cancels the chunk's Action, such as for an
    invalid directive. A chunk that a user cancels, or that is canceled with its Step or Job, has its Tasks canceled, not
-   failed, and they are not caught (RFC 0011 §Continuing after Task failures item 2).
+   failed, and they are not caught; for a retry of Tasks whose failure was already caught, see RFC 0011 §Continuing
+   after Task failures item 2.
 4. **Consumers see Tasks, not chunks.** `Steps.<Name>.Output.*`, `Steps.<Name>.TaskParam.*`, and
    `Steps.<Name>.TaskFailed` have one element per Task in parameter-space iteration order, however the Tasks were
    chunked.

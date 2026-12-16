@@ -595,7 +595,8 @@ they mean:
    template validation, and an error in a loop's own expressions fails the loop when it is evaluated, naming the
    expression.
 4. **Deterministic (RFC 0011 item 6).** What an iteration sees does not depend on scheduling. Iterations run in order,
-   never overlap, and read only declared state.
+   never overlap, and read only declared state. Under a body Step's *onFailure* `CONTINUE`, its `TaskFailed`, and so
+   the number of iterations, can depend on the scheduler's retries (RFC 0011 Technical Requirement 6).
 5. **Visible.** A scheduler can show each iteration, its Steps, its Tasks, and the values it ran with, and a reader can
    see from the template exactly what one iteration passes to the next.
 
