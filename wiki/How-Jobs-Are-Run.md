@@ -392,9 +392,10 @@ states of a Step, and the Steps that depend on it wait for the whole loop. It ha
 condition is either `while`, checked before each iteration, or `until`, checked after each one, and like `enableIf`
 it is written as an expression without `{{ }}`, such as `until: "Steps.Check.Output.Score >= Param.Target"`.
 
-Once a loop's `enableIf` is decided `true`, the scheduler evaluates its `maxIterations`, its loop variables' `initial`
-values, and, for a loop with `while`, the first `while`, as soon as the values they read are available. When the loop's
-dependencies are satisfied, it runs its **iterations** one after another, numbered from 0:
+Once a loop's `enableIf` is decided `true`, the scheduler evaluates its `maxIterations`, its `parameterSpace` if it has
+one, its loop variables' `initial` values, and, for a loop with `while`, the first `while`, as soon as the values they
+read are available. When the loop's dependencies are satisfied, it runs its **iterations** one after another, numbered
+from 0:
 
 1. At the start of an iteration, the loop variables take their values for the iteration, which every Step of the body
    reads as `Loop.<Name>` for the whole iteration, along with `Loop.Iteration`. A new instance of every Step of the body
@@ -424,9 +425,9 @@ A loop may have a `parameterSpace`, as a Step does. It then runs one **strand** 
 as a Step runs one Task per combination. Each strand runs the iterations described above on its own, with its own
 `Loop.Iteration`, loop variables, and condition, and reads its parameter values as `Loop.Param.<Name>`; no strand
 waits for another, so one strand may end after one iteration while another goes on. The loop succeeds when every
-strand has ended, and its outputs are then lists over the strands, in parameter-space order. A failure in any strand fails
-the loop, and the other strands go on after a failure that can be recovered, unless the scheduler holds them until it
-recovers. See [Template Schemas §3.8.5](2023-09-Template-Schemas#385-running-a-loop).
+strand has ended, and its outputs are then lists over the strands, in parameter-space order. A failure in any strand
+fails the loop, and the other strands go on after a failure that can be recovered, unless the scheduler holds them until
+it recovers. See [Template Schemas §3.8.5](2023-09-Template-Schemas#385-running-a-loop).
 
 [Template Schemas §3.8.5](2023-09-Template-Schemas#385-running-a-loop) says when a Step output, or a caught Task
 failure, that a loop's expressions read counts as consumed for the re-run rules of [Step States and Step Input
