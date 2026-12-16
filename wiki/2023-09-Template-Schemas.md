@@ -1022,9 +1022,10 @@ The render management system handles Job outputs as follows:
    len(Steps.P.Output.X) > 0 else null` where emptiness is expected.
 5. **Re-runs.** Job outputs do not count as consumers for the re-run rules of [How Jobs Are
    Run](How-Jobs-Are-Run#step-states-and-step-input-binding). When a re-run of a Task commits new values, or a retry of
-   a Task whose failure was caught succeeds and changes its Step's `TaskFailed`, every Job output that references its
-   Step is evaluated again and its value replaced. If that fails, the values of the re-run or retry stay committed, the
-   output keeps its earlier value, marked stale, and the Job fails as in item 3, even if it had already succeeded.
+   a Task whose failure was caught succeeds, after its Step has succeeded, and changes the Step's `TaskFailed`, every
+   Job output that references its Step is evaluated again and its value replaced. If that fails, the values of the
+   re-run or retry stay committed, the output keeps its earlier value, marked stale, and the Job fails as in item 3,
+   even if it had already succeeded.
 6. **Paths.** A `PATH` or `LIST[PATH]` Job output built from `PATH` values is in the submission path context. A value
    built from a `STRING` is whatever that string holds.
 7. **Limits.** An implementation must accept Job output values totaling at least 1 MiB (1,048,576 bytes) per Job,
@@ -2820,11 +2821,11 @@ Tasks has succeeded or failed finally, the instance has succeeded, and the itera
 ([3.9](#39-continuing-after-task-failures-extension-control_flow)). The loop's *until*, *next*, and output *value*s, and
 the Steps of the body that depend on that Step, can read that Step's `TaskFailed`, as in `until: "not
 any(Steps.Render.TaskFailed)"`. Its `Output` values are `null` if one of its Tasks failed finally, so an expression of
-the loop whose result is then `null`, such as an output *value* that passes the value through, or that fails on `null`,
-such as arithmetic or a reduction over it, fails the loop. Only a failure of the Tasks of a Step instance of the
-iteration in progress can be recovered, as any failed Step can: a loop whose failure is recoverable is `FAILED` until
-every failed body Step instance of the iteration in progress has succeeded after a retry or requeue of its Tasks; it
-then returns to `RUNNING`, and the iteration continues to its boundary. Until then the Steps that depend on it are
+the loop whose result is then `null`, such as an output *value* that passes the value through, fails the loop. So does
+one that fails on `null`, such as arithmetic or a reduction over it. Only a failure of the Tasks of a Step instance of
+the iteration in progress can be recovered, as any failed Step can: a loop whose failure is recoverable is `FAILED`
+until every failed body Step instance of the iteration in progress has succeeded after a retry or requeue of its Tasks;
+it then returns to `RUNNING`, and the iteration continues to its boundary. Until then the Steps that depend on it are
 blocked, and a Job output that reads it is not evaluated. Every other failure of a loop is final: an error in a
 materialization expression of a Step instance or of the loop (its *enableIf*, *maxIterations*, an *initial*, or the
 first *while*), exceeding a limit of the list above, including an instance whose Tasks would take the loop or the Job
@@ -2881,23 +2882,24 @@ requeue of a Task whose failure was final is a retry of it.
    The Task is still failed, and its messages still name the cause. A caught failure ends its Session as any Task
    failure does ([How Jobs Are Run](How-Jobs-Are-Run#sessions)), so the Step's other Tasks run in other Sessions. These
    are not caught:
-    * A Task that a user cancels, or that the render management system cancels because the Step or the Job is
-      canceled. While such a Task is canceled, the Step can't complete as succeeded, so its dependents don't run, as
-      without *onFailure*. A retry of such a Task that succeeds or fails finally lets the Step complete. A canceled
-      retry of a Task whose failure was already caught is a failed retry, not a canceled Task.
+    * Canceling. Canceling the Step or the Job keeps the Step from succeeding, whatever the states of its Tasks. A Task
+      that a user cancels on its own is not caught either: while it is canceled, the Step doesn't succeed and its
+      dependents don't run, and it is shown as it would be without *onFailure*. A retry of such a Task that succeeds or
+      fails finally lets the Step complete. A retry of a Task whose failure was already caught that a user cancels on
+      its own is a failed retry, not a canceled Task.
     * A materialization group of the Step ([3](#3-steptemplate)) that fails, including a Task count over a limit
       ([3.4](#34-stepparameterspacedefinition)). No Task has run, and the Step fails.
 
    A failure that is not a Task's, such as an Environment's `onExit` that fails after its Session's Tasks have
    succeeded, is outside *onFailure* and has whatever effect it has without it.
 3. Under `CONTINUE`, a failed attempt that isn't final doesn't make the Step failed. The Step runs until each of its
-   Tasks has succeeded or failed finally, and then succeeds, with its failed Tasks still shown as failed. It is a
-   succeeded Step for every rule of this specification, including the dependencies of the Steps that depend on it
-   ([3.2](#32-stepdependency)). The render management system should show it as succeeded with failed Tasks, and which
-   Tasks failed. A Step with zero Tasks succeeds with `[]` outputs and a `TaskFailed` of `[]`. Once the Step has
-   succeeded, a retry or requeue of one of its failed Tasks leaves it succeeded, with its `TaskFailed` and outputs
-   unchanged, while the retry is pending or running and after it fails. What a retry that succeeds changes is in [How
-   Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding).
+   Tasks has succeeded or failed finally, and then succeeds (while a Task is canceled, item 2 applies instead), with its
+   failed Tasks still shown as failed. It is a succeeded Step for every rule of this specification, including the
+   dependencies of the Steps that depend on it ([3.2](#32-stepdependency)). The render management system should show it
+   as succeeded with failed Tasks, and which Tasks failed. A Step with zero Tasks succeeds with `[]` outputs and a
+   `TaskFailed` of `[]`. Once the Step has succeeded, a retry or requeue of one of its failed Tasks leaves it succeeded,
+   with its `TaskFailed` and outputs unchanged, while the retry is pending or running and after it fails. What a retry
+   that succeeds changes is in [How Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding).
 4. If any Task failed finally, the Step's `Steps.<StepName>.Output.*` and `Steps.<StepName>.RawOutput.*` values are
    `null`, as a skipped Step's are, so with `CONTINUE` their types are optional ([7.3.1](#731-value-references)). The
    succeeded Tasks' values are committed, and the render management system should show them to users, but they are not
@@ -2913,7 +2915,8 @@ requeue of a Task whose failure was final is a retry of it.
    Run](How-Jobs-Are-Run#step-states-and-step-input-binding)). Job outputs that read such a Step are evaluated as
    [2.17](#217-joboutputdefinition-extension-control_flow) item 4 says.
 7. With the `TASK_CHUNKING` extension, a chunk that fails fails each of its Tasks that had not already succeeded, and
-   each has `TaskFailed` `true` once its failure is final ([3.7.1](#371-reporting-output-values)).
+   each has `TaskFailed` `true` once its failure is final ([3.7.1](#371-reporting-output-values)); a chunk canceled by a
+   user or with its Step or Job has its Tasks canceled, not caught.
 8. With a future task-task dependencies extension (`TASK_DEPENDENCIES`), a subspace dependency on a Task whose failure
    was caught is satisfied, as the whole-Step dependency is, so a dependent Task runs once each Task it selects has
    succeeded or failed finally. It reads nothing of the depended-upon Step through that dependency; a dependent that
@@ -3906,14 +3909,14 @@ With the `CONTROL_FLOW` extension, the `Steps.*` values become concrete as follo
 and an expression that reads one waits (see [Template Processing Stages](#74-template-processing-stages)).
 
 * `Steps.<StepName>.Output.*` and `Steps.<StepName>.RawOutput.*` — when Step `<StepName>` is terminal and has not
-  failed: when it has succeeded, with the committed values of all of its Tasks, or when it is skipped, with the value
-  `null`. There are no partial values: a list is concrete only when every Task of the Step has succeeded, in
-  parameter-space iteration order whatever order the Tasks ran in, and only committed values are ever visible (see
-  [3.7.1](#371-reporting-output-values)). A Step with zero Tasks gives `[]`. For a Step whose *onFailure* is `CONTINUE`,
-  the values are concrete once every Task has succeeded or failed finally and the Step has succeeded, and are `null` if
-  any Task failed finally ([3.9](#39-continuing-after-task-failures-extension-control_flow)). For a loop, when the loop
-  has succeeded, with its collected outputs, or is skipped, with `null` (see
-  [3.8.3](#383-loopoutputvariabledefinition)).
+  failed: when it has succeeded, with the committed values of all of its Tasks (or `null` if its *onFailure* is
+  `CONTINUE` and a Task failed finally), or when it is skipped, with the value `null`. There are no partial values: a
+  list is concrete only when every Task of the Step has succeeded, in parameter-space iteration order whatever order the
+  Tasks ran in, and only committed values are ever visible (see [3.7.1](#371-reporting-output-values)). A Step with zero
+  Tasks gives `[]`. For a Step whose *onFailure* is `CONTINUE`, the values are concrete once every Task has succeeded or
+  failed finally and the Step has succeeded, and are `null` if any Task failed finally
+  ([3.9](#39-continuing-after-task-failures-extension-control_flow)). For a loop, when the loop has succeeded, with its
+  collected outputs, or is skipped, with `null` (see [3.8.3](#383-loopoutputvariabledefinition)).
 * `Steps.<StepName>.TaskFailed` — at the same time as `Steps.<StepName>.Output.*`: when the Step has succeeded, with
   whether each Task failed finally, or is skipped, with the value `null`. A Step with zero Tasks gives `[]`.
 * `Steps.<StepName>.TaskParam.*` and `Steps.<StepName>.TaskRawParam.*` — when Step `<StepName>`'s Tasks are known
