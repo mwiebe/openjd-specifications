@@ -420,6 +420,14 @@ whose `onFailure` is `CONTINUE` doesn't fail its instance, so it doesn't fail th
 Step instance of the iteration in progress can be recovered, by a retry or requeue of those Tasks; which failures are
 final, and when each check of a loop is made, is also in §3.8.5.
 
+A loop may have a `parameterSpace`, as a Step does. It then runs one **strand** per combination of its parameters,
+as a Step runs one Task per combination. Each strand runs the iterations described above on its own, with its own
+`Loop.Iteration`, loop variables, and condition, and reads its parameter values as `Loop.Param.<Name>`; no strand
+waits for another, so one strand may end after one iteration while another goes on. The loop succeeds when every
+strand has, and its outputs are then lists over the strands, in parameter-space order. A failure in any strand fails
+the loop, and the other strands go on after a failure that can be recovered, unless the scheduler holds them until it
+recovers. See [Template Schemas §3.8.5](2023-09-Template-Schemas#385-running-a-loop).
+
 [Template Schemas §3.8.5](2023-09-Template-Schemas#385-running-a-loop) says when a Step output, or a caught Task
 failure, that a loop's expressions read counts as consumed for the re-run rules of [Step States and Step Input
 Binding](#step-states-and-step-input-binding), what a re-run during or after a loop changes, how Sessions run the Step
