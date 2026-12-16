@@ -2370,9 +2370,10 @@ A Step's *onFailure* says whether a Task's final failure fails the Step (`FAIL`,
 6. **The Job.** A Job whose only failures were caught succeeds (see [Job success](#job-success)).
 
 With `TASK_CHUNKING`, a chunk that fails fails each of its Tasks that had not already succeeded, so each of them has
-`TaskFailed` `true` once its failure is final, while a chunk canceled by a user or with its Step or Job has its Tasks
-canceled, not caught ([RFC 0012 §Chunked Steps](0012-step-output-variables.md#chunked-steps) item 3); for a canceled
-retry of caught Tasks, see item 2, and for a retried chunk that mixes caught and succeeded Tasks, [RFC 0012 §Retries and
+`TaskFailed` `true` once its failure is final, while a chunk canceled by a user, or with its Step or Job, including by
+the scheduler because the Job has failed, has its Tasks canceled, not caught ([RFC 0012 §Chunked
+Steps](0012-step-output-variables.md#chunked-steps) item 3); for a canceled retry of caught Tasks, see item 2, and for a
+retried chunk that mixes caught and succeeded Tasks, [RFC 0012 §Retries and
 re-runs](0012-step-output-variables.md#retries-and-re-runs). Job outputs over a Step whose *onFailure* is `CONTINUE` are
 in [Job outputs](#job-outputs) items 1, 4, and 5, a subspace dependency on it with `TASK_DEPENDENCIES` is in
 [Composition with `TASK_DEPENDENCIES`](#composition-with-task_dependencies) item 5, and a body Step of a loop with

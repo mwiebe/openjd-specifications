@@ -608,14 +608,16 @@ has its own outputs. A directive says which Task it is for with a `<TaskSelector
    `APPEND` outputs meets its `minLength`.
 3. **The chunk is one attempt.** If the Action fails, is canceled, or times out, a directive is invalid, or the exit
    check of item 2 fails for any Task of the chunk, the whole chunk fails (or, if a user canceled it or it was canceled
-   with its Step or Job, is canceled; see below) and no Task in it commits any output, as no Task in a failed chunk
-   succeeds under `TASK_CHUNKING`; a Task of the chunk that had already succeeded keeps its earlier state and values
-   (see [Retries and re-runs](#retries-and-re-runs)). The selector is required whatever the chunk's size, including
-   chunks of one Task. In a Step whose *onFailure* is `CONTINUE` ([RFC 0011 §Continuing after Task
-   failures](0011-control-flow.md#continuing-after-task-failures-onfailure)), each Task of the failed chunk that had not
-   already succeeded has failed, so once that failure is final its `TaskFailed` is `true`, even if its own work finished
-   before the chunk failed. The same is true when the runtime cancels the chunk's Action, such as for an invalid
-   directive. A chunk that a user cancels, or that is canceled with its Step or Job, has its Tasks canceled, not failed,
+   with its Step or Job, including by the scheduler because the Job has failed, is canceled; see below) and no Task in
+   it commits any output, as no Task in a failed chunk succeeds under `TASK_CHUNKING`; a Task of the chunk that had
+   already succeeded keeps its earlier state and values (see [Retries and re-runs](#retries-and-re-runs)). The selector
+   is required whatever the chunk's size, including chunks of one Task. In a Step whose *onFailure* is `CONTINUE` ([RFC
+   0011 §Continuing after Task failures](0011-control-flow.md#continuing-after-task-failures-onfailure)), each Task of
+   the failed chunk that had not already succeeded has failed, so once that failure is final its `TaskFailed` is `true`,
+   even if its own work finished before the chunk failed. The same is true when the runtime cancels the chunk's Action,
+   such as for an invalid directive. A chunk that a user cancels, or that is canceled with its Step or Job, including
+   because the Job has failed ([RFC 0011 §Continuing after Task
+   failures](0011-control-flow.md#continuing-after-task-failures-onfailure) item 2), has its Tasks canceled, not failed,
    and they are not caught; for a canceled retry of Tasks whose failure was already caught, see RFC 0011 §Continuing
    after Task failures item 2, and for a retried chunk, [Retries and re-runs](#retries-and-re-runs).
 4. **Consumers see Tasks, not chunks.** `Steps.<Name>.Output.*`, `Steps.<Name>.TaskParam.*`, and
