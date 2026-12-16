@@ -52,6 +52,18 @@ steps:
         - -c
         - |-
           print('ok')
+- name: B
+  dependencies:
+  - dependsOn: Maybe
+  enableIf: 'Steps.Maybe.TaskFailed'
+  script:
+    actions:
+      onRun:
+        command: python
+        args:
+        - -c
+        - |-
+          print('ok')
 - name: C
   dependencies:
   - dependsOn: One
