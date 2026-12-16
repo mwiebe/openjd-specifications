@@ -1,0 +1,64 @@
+# RFC 0013 §Loop binding item 3: the companion of 3.8.5--strand-enumeration-error-fails-job-
+# creation, with associated ranges of equal length, so a runtime that rejects that template
+# outright fails this test. Strand enumeration is evaluated at Job creation, and the strands
+# run.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  parameterDefinitions:
+  - name: Xs
+    type: LIST[INT]
+    default:
+    - 1
+    - 2
+  steps:
+  - name: A
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('A_' + 'RAN')
+  - name: L
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: X
+        type: INT
+        range: '{{Param.Xs}}'
+      - name: Y
+        type: INT
+        range:
+        - 1
+        - 2
+        - 3
+      combination: (X, Y)
+    loop:
+      until: 'true'
+      maxIterations: 5
+      steps:
+      - name: W
+        script:
+          actions:
+            onRun:
+              command: python
+              args:
+              - -c
+              - |-
+                print('W' + '_' + str({{Loop.Param.X}}) + '_' + str({{Loop.Param.Y}}))
+parameters:
+  Xs:
+  - 4
+  - 5
+  - 6
+expected:
+  output:
+  - A_RAN
+  - W_4_1
+  - W_5_2
+  - W_6_3
