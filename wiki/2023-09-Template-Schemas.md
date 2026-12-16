@@ -1013,7 +1013,7 @@ The render management system handles Job outputs as follows:
    is evaluated then), and it should be shown as unavailable, naming the Step, rather than as pending. If the Step is
    skipped, its values are `null` and the output is evaluated with them. A Step whose *onFailure* is `CONTINUE` and one
    or more of whose Tasks failed finally has not failed: it succeeded, and the output is evaluated with its `null`
-   `Output` values, as for a skipped Step, and with its `TaskFailed`
+   `Output` and `RawOutput` values, as for a skipped Step, and with its `TaskFailed`
    ([3.9](#39-continuing-after-task-failures-extension-control_flow)). An output that reduces such a value, such as
    `sum(Steps.Train.Output.X)`, fails the Job as in item 3 unless it guards, as in `sum(Steps.Train.Output.X) if not
    any(Steps.Train.TaskFailed) else null`. A Job that such an output has failed stays failed, even if a later retry of a
@@ -2823,38 +2823,40 @@ may still run, as independent Steps of a Job may after a Step fails. A failed at
 whose *onFailure* is `CONTINUE`, final or not, fails neither its instance nor the loop: once each of the instance's
 Tasks has succeeded or failed finally, the instance has succeeded, and the iteration can complete
 ([3.9](#39-continuing-after-task-failures-extension-control_flow)); a canceled Task still keeps the instance from
-succeeding, so the iteration doesn't complete, as [3.9](#39-continuing-after-task-failures-extension-control_flow) item
-2 says, where, if a user individually cancels a retry of a Task whose failure was already caught, or any retry is
-canceled once the instance has succeeded, the retry counts as a failed retry, not a canceled Task. The loop's *until*,
-*next*, and output *value*s, and the Steps of the body that depend on that Step, can read that Step's `TaskFailed`, as
-in `until: "not any(Steps.Render.TaskFailed)"`. Its `Output` values are `null` if one of its Tasks failed finally, so an
-expression of the loop whose result is then `null`, such as an output *value* that passes the value through, fails the
-loop. So does one that fails on `null`, such as arithmetic or a reduction over it. Only a failure of the Tasks of a Step
-instance of the iteration in progress can be recovered, as any failed Step can: a loop whose failure is recoverable is
-`FAILED` until every failed body Step instance of the iteration in progress has succeeded after a retry or requeue of
-its Tasks; it then returns to `RUNNING`, and the iteration continues to its boundary. Until then the Steps that depend
-on it are blocked, and a Job output that reads it is not evaluated. Every other failure of a loop is final: an error in
-a materialization expression of a Step instance or of the loop (its *enableIf*, *maxIterations*, an *initial*, or the
+succeeding while it stays canceled, so the iteration doesn't complete until a retry or requeue of it succeeds or fails
+finally, as [3.9](#39-continuing-after-task-failures-extension-control_flow) item 2 says, where, if a user individually
+cancels a retry of a Task whose failure was already caught, or any retry is canceled once the instance has succeeded,
+the retry counts as a failed retry, not a canceled Task. The loop's *until*, *next*, and output *value*s, and the Steps
+of the body that depend on that Step, can read that Step's `TaskFailed`, as in `until: "not
+any(Steps.Render.TaskFailed)"`. Its `Output` values are `null` if one of its Tasks failed finally, so an expression of
+the loop whose result is then `null`, such as an output *value* that passes the value through, fails the loop. So does
+one that fails on `null`, such as arithmetic or a reduction over it. Only a failure of the Tasks of a Step instance of
+the iteration in progress can be recovered, as any failed Step can: a loop whose failure is recoverable is `FAILED`
+until every failed body Step instance of the iteration in progress has succeeded after a retry or requeue of its Tasks;
+it then returns to `RUNNING`, and the iteration continues to its boundary. Until then the Steps that depend on it are
+blocked, and a Job output that reads it is not evaluated. Every other failure of a loop is final: an error in a
+materialization expression of a Step instance or of the loop (its *enableIf*, *maxIterations*, an *initial*, or the
 first *while*), exceeding a limit of the list above, including an instance whose Tasks would take the loop or the Job
 over a Task limit, an error in *while*, *until*, *next*, or an output *value*, a violated constraint, including
 `minLength` when the loop ends, and reaching *maxIterations*. Once any final failure occurs, the loop cannot return to
 `RUNNING`, even if a failed Task of the iteration in progress is later retried or requeued and succeeds.
 
-Any `Steps.*` output that a loop's *while*, *until*, *next*, *initial*, or output *value* references counts as consumed
-(see [How Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding)) once that expression has been evaluated,
-so a re-run of a Task of a completed iteration that succeeds with a different value for it is reported as a failed
-attempt under the consumed-output rule, and the Task keeps its earlier values. In the same way, a caught failure of a
-Task of a Step instance of the body counts as consumed once such an expression of that instance's iteration that
-references the Step's `TaskFailed`, `Output`, or `RawOutput` has been evaluated, and a caught failure of a Task of a
-Step the loop depends on once any such expression that references that Step's `TaskFailed`, `Output`, or `RawOutput` has
-been evaluated. Loop variables and loop outputs are never evaluated again, and an iteration is never run again. A re-run
-of a body Task that has already succeeded leaves the Task and its Step instance `SUCCEEDED` (see [How Jobs Are
-Run](How-Jobs-Are-Run#step-states-and-step-input-binding)), so it never fails the loop or changes its state, variables,
-or outputs, and the iteration boundary does not wait for it. Likewise, a retry of a Task whose failure was caught, in a
-Step instance that has succeeded, leaves the instance succeeded, and the iteration boundary does not wait for it. Only a
-failed attempt of a Task that has not yet succeeded counts as a failure of a Step instance, and not even that for a Step
-of the body whose *onFailure* is `CONTINUE`. The loop's outputs are available to the Steps that depend on it when it
-succeeds.
+A loop's *enableIf*, *initial*s, and first *while* consume as any Step's groups do. Any `Steps.*` output that a loop's
+*while*, *until*, *next*, *initial*, or output *value* references counts as consumed (see [How Jobs Are
+Run](How-Jobs-Are-Run#step-states-and-step-input-binding)) once that expression has been evaluated (for a Step instance
+of the body, an expression of that instance's iteration), so a re-run of a Task of a completed iteration that succeeds
+with a different value for it is reported as a failed attempt under the consumed-output rule, and the Task keeps its
+earlier values. In the same way, a caught failure of a Task of a Step instance of the body counts as consumed once such
+an expression of that instance's iteration that references the Step's `TaskFailed`, `Output`, or `RawOutput` has been
+evaluated, and a caught failure of a Task of a Step the loop depends on once any such expression that references that
+Step's `TaskFailed`, `Output`, or `RawOutput` has been evaluated. Loop variables and loop outputs are never evaluated
+again, and an iteration is never run again. A re-run of a body Task that has already succeeded leaves the Task and its
+Step instance `SUCCEEDED` (see [How Jobs Are Run](How-Jobs-Are-Run#step-states-and-step-input-binding)), so it never
+fails the loop or changes its state, variables, or outputs, and the iteration boundary does not wait for it. Likewise, a
+retry of a Task whose failure was caught, in a Step instance that has succeeded, leaves the instance succeeded, and the
+iteration boundary does not wait for it. Only a failed attempt of a Task that has not yet succeeded counts as a failure
+of a Step instance, and not even that for a Step of the body whose *onFailure* is `CONTINUE`. The loop's outputs are
+available to the Steps that depend on it when it succeeds.
 
 When each Step instance's Environment selection is made is in `CONTROL_FLOW` rule 3 of [4](#4-environment).
 
@@ -2893,13 +2895,13 @@ requeue of a Task whose failure was final is a retry of it.
    are not caught:
     * Canceling before the Step has ended. A Task canceled before its Step ends is not caught, whether the Step or the
       Job is canceled, the render management system cancels it because the Job has failed, such as after a Job output
-      fails ([2.17](#217-joboutputdefinition-extension-control_flow) item 3), in which case it is canceled with the Job,
-      or a user cancels it individually. While any of the Step's Tasks is canceled, the Step doesn't succeed, whatever
-      the states of its other Tasks, its dependents don't run, and the Step is shown as it would be without *onFailure*.
-      A retry or requeue of such a Task that succeeds or fails finally lets the Step complete. If a user individually
-      cancels a retry of a Task whose failure was already caught, the retry counts as a failed retry, not a canceled
-      Task. Once the Step has succeeded, any canceled retry of one of its Tasks counts as a failed retry, whatever
-      canceled it, so the Step stays succeeded.
+      fails ([2.17](#217-joboutputdefinition-extension-control_flow) item 3), or a user cancels it individually. A Task
+      canceled because the Job has failed is canceled with the Job. While any of the Step's Tasks is canceled, the Step
+      doesn't succeed, whatever the states of its other Tasks, its dependents don't run, and the Step is shown as it
+      would be without *onFailure*. A retry or requeue of such a Task that succeeds or fails finally lets the Step
+      complete. If a user individually cancels a retry of a Task whose failure was already caught, the retry counts as a
+      failed retry, not a canceled Task. Once the Step has succeeded, any canceled retry of one of its Tasks counts as a
+      failed retry, whatever canceled it, so the Step stays succeeded.
     * A materialization group of the Step ([3](#3-steptemplate)) that fails, including a Task count over a limit
       ([3.4](#34-stepparameterspacedefinition)). No Task has run, and the Step fails.
 
