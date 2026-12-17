@@ -848,18 +848,21 @@ Service, and the Step Environments of a Step that lists one, until the Service i
    until it is READY, so the order of Environments orders daemons (§4.6 item 2).
 2. **A daemon after a Service of either placement.** A daemon in an Environment that lists the Service, or in a Step
    Environment of a Step that lists it, starts only once the Service is READY, for a `WITH_CONSUMERS` Service its host
-   instance on the Session's host (form B item 2). A daemon in an Environment that does not list it, such as a Job
-   Environment entered before the Step's, is not held back.
+   instance on the Session's host (form B item 2). In a Task Session, a daemon in an Environment entered before any
+   that lists the Service, such as a Job Environment entered before the Step's, is not held back. In a Service Session,
+   no action begins until every Service that its Environments list is READY (lifecycle constraint 2), so every daemon
+   there starts after them.
 3. **A Service after a Service.** Through RFC 0009's `dependencies`. A `WITH_CONSUMERS` Service may depend on one of
    either placement, and uses the host instance on its own host of a `WITH_CONSUMERS` one (form B item 8). An
    `ANY_HOST` Service may not depend on a `WITH_CONSUMERS` one (§9.10).
 4. **A Service after a daemon.** Only after a daemon in its own Service Session, whose gate holds back the Service's
-   `onEnter` and `onRun`. A Service is never given the address of a daemon in a Task Session, since a daemon's ports are
-   read only in its own Environment, and nothing holds a Service Session back for such a daemon. Where a Service must
-   start after such a process, the process is made a Service of a placement that the later Service may depend on, and
-   the later Service lists it (case 3), or the later Service waits for it at run time. An `ANY_HOST` Service after a
-   `WITH_CONSUMERS` one cannot be written at all.
-5. **A Task after everything.** No Task of a Session runs until every daemon of the Environments it has entered,
+   `onEnter` and `onRun`, or, through case 3, one in the Service Session of a Service it depends on. A Service is never
+   given the address of a daemon in a Task Session, since a daemon's ports are read only in its own Environment, and
+   nothing holds a Service Session back for such a daemon. Where a Service must start after such a process, the process
+   is made a Service of a placement that the later Service may depend on, and the later Service lists it (case 3), or
+   the later Service waits for it at run time. An `ANY_HOST` Service after a `WITH_CONSUMERS` one cannot be written at
+   all.
+5. **A Task after everything.** No Task of a Session starts until every daemon of the Environments it has entered,
    every Service whose scope includes the Task's Step, and every Service that an Environment it has entered lists, is
    READY.
 
@@ -1290,7 +1293,9 @@ Under DDS:
 4. **Shared memory needs the same host, as Fast DDS sees it.** Fast DDS sends data between participants on one host
    through shared memory, and decides that two participants share a host from their network interfaces. Two Docker
    containers therefore use shared memory only when both run with `--network=host`, so they look like one host, and
-   `--ipc=host`, so they share the shared memory itself; otherwise they fall back to UDP
+   `--ipc=host`, so they share the shared memory itself. Without host networking they fall back to UDP; with host
+   networking but separate IPC namespaces they take each other for the same host but cannot reach each other's
+   memory, and do not communicate
    ([Fast DDS SHM in Docker](https://fast-dds.docs.eprosima.com/en/latest/docker/shm_docker.html)). A participant run by
    a more privileged user, such as root, can leave others unable to write its segments
    ([Shared Memory Transport](https://fast-dds.docs.eprosima.com/en/latest/fastdds/transport/shared_memory/shared_memory.html)).
@@ -1311,7 +1316,7 @@ Under DDS:
 4. **A model that needs a GPU of its own**, such as a perception model, is an RFC 0009 `ANY_HOST` Service on a GPU host,
    which raises the question of DDS across hosts ([Across hosts](#across-hosts)). It cannot join a graph whose
    discovery server is a `WITH_CONSUMERS` Service (§9.10 constraint 1), so a cell with such a part uses one
-   discovery server for the Job, itself an `ANY_HOST` Service, and its scenarios keep apart by ROS namespace
+   discovery server for the Job, itself an `ANY_HOST` Service, whose graph joins every host's scenarios
    (case 5 below).
 5. **Readiness** is `openjd_service_ready`, which a part's launch wrapper prints once the node has advertised its
    topics, read by a `STDOUT` health check. A ROS 2 node does not print it itself.
@@ -1334,11 +1339,17 @@ the smallest case:
 So no part but the Task itself is new for each scenario. A part that keeps a scenario's state must reset itself when a
 scenario starts, for example on a message from the test driver, wherever it runs; this is the cost this section does not
 remove. Case 3 is avoided by running one scenario at a time on each host, which a template does by making each Session
-take something the host has only one of, such as the GPU in the pattern below. Case 5 is avoided by giving each
-scenario's nodes a ROS namespace of their own, such as `--ros-args -r __ns:=/s{{ Task.Param.Scenario }}` for nodes the
-Task starts ([ROS arguments](https://docs.ros.org/en/jazzy/How-To-Guides/Node-arguments.html)), so that their topics do
-not meet; a part shared across hosts must then serve several namespaces. One instance per Task Session, for a part with
-software of its own that the Sessions on a host should not share, is [Future Work](#future-work).
+take something the host has only one of, such as the GPU in the pattern below. With that and a per-host discovery
+server, the scenarios that run at the same time are on different hosts and in different graphs, and only the reset of
+case 2 and case 4 is left to the parts. Case 5 cannot be avoided by the specification. A discovery server for the whole
+Job joins the parts of every host's scenarios in one graph, and the parts must keep them apart themselves. A ROS
+namespace for each Session or host moves a node's relative topic names ([ROS
+arguments](https://docs.ros.org/en/jazzy/How-To-Guides/Node-arguments.html)), but not its absolute ones, such as
+`/clock` and `/tf`, which do not respect namespaces ([Topic and Service
+Names](https://design.ros2.org/articles/topic_and_service_names.html)) and must each be remapped too. And the Expression
+Language has no Session identifier to build such a namespace from, so a daemon's `onEnter` makes one up and exports it
+with `openjd_env`. One instance per Task Session, for a part with software of its own that the Sessions on a host should
+not share, is [Future Work](#future-work).
 
 RFC 0009 also requires every Service to declare at least one port, which a DDS node does not have, since DDS chooses its
 own; the pattern's models declare a port for a status endpoint.
@@ -1366,8 +1377,8 @@ server decides which processes share a graph:
    Sessions there that request the client Environment, and its `WITH_CONSUMERS` Services that request it. An `ANY_HOST`
    Service cannot request it (§9.10 constraint 1).
 3. **An `ANY_HOST` Service.** One graph for the whole Job across hosts, which needs the networking of
-   [Across hosts](#across-hosts). The scenarios that run on different hosts at once then share it, so each keeps its
-   nodes apart with a ROS namespace (case 5 of [How the work cell maps onto the
+   [Across hosts](#across-hosts). The scenarios that run on different hosts at once then share it, and keeping
+   them apart is left to the parts (case 5 of [How the work cell maps onto the
    forms](#how-the-work-cell-maps-onto-the-forms)).
 
 The same shape serves `rmw_zenoh`: the daemon or Service runs `rmw_zenohd` listening on an allocated TCP port, and the
@@ -1381,11 +1392,12 @@ separate routers do not meet.
   address the parts of a run read: the same as a Zenoh router, a message broker, or the coordinator of RFC 0009's
   examples.
 * **New mechanism:** none.
-* **Weak points:** `ROS_DISCOVERY_SERVER` is Fast DDS's variable. Other DDS implementations have their own unicast peer
-  settings, which this RFC has not checked. Introspection tools may need a Super Client profile. The nodes of every run
-  on a host still bind the unicast ports of their domain, so a host with many nodes in domain 0 can run out of that
-  domain's block, which a template avoids by also setting `ROS_DOMAIN_ID`; that only spreads the ports, and is not
-  needed for isolation. It is one more process for each graph.
+* **Weak points:** `ROS_DISCOVERY_SERVER` is Fast DDS's variable. ROS 2's own `ROS_STATIC_PEERS` adds unicast peers for
+  every DDS middleware, but does not restrict discovery to them, so it does not keep runs apart (Improved Dynamic
+  Discovery). Other DDS implementations' own unicast peer settings have not been checked. Introspection tools may need a
+  Super Client profile. The nodes of every run on a host still bind the unicast ports of their domain, so a host with
+  many nodes in domain 0 can run out of that domain's block, which a template avoids by also setting `ROS_DOMAIN_ID`;
+  that only spreads the ports, and is not needed for isolation. It is one more process for each graph.
 
 #### Option 2: a value the runtime allocates from a range the template declares
 
@@ -1412,7 +1424,8 @@ variables:
 * **Why it does not isolate on its own:**
   1. A domain is unique only on the host that allocated it. Under the default discovery range, multicast reaches every
      host on the subnet, so two hosts that each give their run domain 5 join one graph, and the template must also set
-     `LOCALHOST`, as above, after which it can reach no other host without a second mechanism.
+     `LOCALHOST`, as above, after which it can reach no other host without a second mechanism, such as
+     `ROS_STATIC_PEERS`, which adds the peers it names but restricts nothing.
   2. A domain is also a block of 250 ports that the runtime knows nothing about. Its allocator could give one of them
      to a daemon's port, and a process outside OpenJD could hold one. Keeping the block free would need a rule about
      DDS's port formula, which a general value cannot carry.
@@ -1435,12 +1448,13 @@ submitted twice always clashes. And not every one of the 102 is as good as anoth
 
 Option 1, which needs no change to this RFC or RFC 0009. It isolates by construction rather than by a number that must
 be unique on a subnet, it works with host networking, and it is the only one of the three that also reaches across
-hosts, with an `ANY_HOST` server (item 3), whose scenarios then keep apart by ROS namespace. Its cost against Option 2,
-about 34 lines and one process, falls once on the queue's Environment Template rather than on each Job Template. What
-Option 2 would give, a number with no process, is worth having for a use that has no rendezvous process to run; it is
-[Future Work](#future-work), written out above in enough detail to build. This recommendation should be revisited if a
-ROS 2 middleware that matters to OpenJD users has no discovery server or router, or if a second use of host-unique
-values appears. NVIDIA OSMO's ROS 2 cookbook uses Option 1 across hosts (see [Prior Art](#prior-art)).
+hosts, with an `ANY_HOST` server (item 3), though that graph joins every host's scenarios, which the parts must then
+keep apart themselves. Its cost against Option 2, about 34 lines and one process, falls once on the queue's Environment
+Template rather than on each Job Template. What Option 2 would give, a number with no process, is worth having for a use
+that has no rendezvous process to run; it is [Future Work](#future-work), written out above with the rules it would
+still need. This recommendation should be revisited if a ROS 2 middleware that matters to OpenJD users has no discovery
+server or router, or if a second use of host-unique values appears. NVIDIA OSMO's ROS 2 cookbook uses Option 1 across
+hosts (see [Prior Art](#prior-art)).
 
 ### The pattern
 
@@ -1492,7 +1506,7 @@ Job's `ANY_HOST` Services do not enter it. The discovery server requests no Dock
 Host, which needs `fastdds` and `ss` installed; a queue whose hosts lack them has the Service request its Docker
 Environment with a ROS 2 image. A Job Template then joins each part to the run's graph by requesting
 `RosGraph`. The model commands below are illustrative, and the queue also attaches a Docker Environment, as in the
-detector example, that defines the daemon and Service wrap hooks.
+detector example, that defines RFC 0009's Service wrap hooks and the daemon wrap hooks of [Wrap hooks](#wrap-hooks).
 
 ```yaml
 specificationVersion: "jobtemplate-2023-09"
@@ -1519,7 +1533,7 @@ services:
     ports:
       - name: status  # RFC 0009 requires a port; DDS chooses its own, so this one serves the model's status.
     healthCheck:
-      type: STDOUT  # The model prints "openjd_service_ready" once its topics are advertised.
+      type: STDOUT  # The model's launch wrapper prints "openjd_service_ready" once its topics are advertised.
     script:
       actions:
         onRun:
@@ -1589,8 +1603,8 @@ steps:
 Where every part of a scenario can run in the Session, as form A daemons, and each Session should be a graph of its own,
 the queue supplies a form A server instead, and a Step requests `RosSessionGraph` in the same way. Where a Docker
 Environment wraps the Session, the daemon and its probe run in the Session's container, so its image needs `fastdds`
-and `ss`, and `127.0.0.1` reaches the Tasks because the wrapper runs a Session's wrapped actions in one network
-namespace (§4.3.1):
+and `ss`, and `127.0.0.1` reaches the Tasks where the wrapper runs a Session's wrapped actions in one network namespace,
+as §4.3.1 says it should:
 
 ```yaml
 specificationVersion: "environment-2023-09"
@@ -1624,8 +1638,10 @@ Fast DDS uses shared memory between containers only with host networking and a s
 no part runs as a more privileged user than the others. So a queue that runs co-simulations needs a Docker Environment
 that can run a Session's and a Service Session's containers with host networking, the host's IPC namespace, and one
 user. The Docker sample in this repository runs its containers as one user, but offers neither host networking nor the
-host's IPC namespace. Without them the parts still meet through the discovery
-server's host address, which a scheduler gives when it cannot tell, but send their data over UDP. None of this changes
+host's IPC namespace. Without host networking the parts still meet through the discovery server's host address, which
+a scheduler gives when it cannot tell, but send their data over UDP. Host networking without the host's IPC namespace is
+worse: Fast DDS then fails to deliver between containers. So the two modes go together, or the template turns Fast
+DDS's shared memory transport off. None of this changes
 the specification: it is a property of the queue's Docker Environment, which Environment Name Conventions could name
 in a later revision with parameters for the network and IPC modes.
 
@@ -1755,27 +1771,27 @@ host isolation, as any DDS deployment does.
   readiness gate. This RFC takes Argo's scope-bounded daemon unchanged from RFC 0009, and adds the readiness gate to
   the same-pod case.
 * **NVIDIA OSMO groups.** An [OSMO](https://github.com/NVIDIA/OSMO) workflow's group is a set of tasks that are
-  gang-scheduled, starting together on one node or several, that can reach each other by the token
-  `{{host:<task>}}`, which resolves to a running task's IP address; each group has exactly one `lead: true` task,
-  and by default the group's status depends only on the lead's
-  ([Parallel Workflows](https://nvidia.github.io/OSMO/main/user_guide/tutorials/parallel_workflows/index.html),
-  [Workflow Lifecycle](https://nvidia.github.io/OSMO/main/user_guide/workflows/lifecycle/index.html)). OSMO calls
-  groups whose tasks need different hardware, such as a simulator on a GPU host and a controller on an embedded board,
-  heterogeneous gang scheduling ([Hardware In The
+  gang-scheduled, starting together on one node or several, that can reach each other by the token `{{host:<task>}}`,
+  which resolves to a running task's host name or address; each group has exactly one `lead: true` task, and by default
+  the group's status depends only on the lead's ([Parallel
+  Workflows](https://nvidia.github.io/OSMO/main/user_guide/tutorials/parallel_workflows/index.html), [Workflow
+  Lifecycle](https://nvidia.github.io/OSMO/main/user_guide/workflows/lifecycle/index.html)). OSMO calls groups whose
+  tasks need different hardware, such as a simulator on a GPU host and a controller on an embedded board, heterogeneous
+  gang scheduling ([Hardware In The
   Loop](https://nvidia.github.io/OSMO/main/user_guide/tutorials/hardware_in_the_loop/index.html)). Its ROS 2 cookbook
   runs `fastdds discovery` as one task of a group, and the other tasks set `ROS_DISCOVERY_SERVER` to the address of
   `{{host:discovery-server}}`, so they find each other without multicast
-  ([ros2_comm.yaml](https://github.com/NVIDIA/OSMO/blob/main/cookbook/ros/comm/ros2_comm.yaml),
-  [ROS 2: Multi-Node Communication](https://nvidia.github.io/OSMO/release/6.0/user_guide/how_to/ros2_comm.html)), and
-  its hardware-in-the-loop cookbook uses the same server between a simulator and a board on different networks
-  ([README](https://github.com/NVIDIA/OSMO/blob/main/cookbook/hil/README.md)). This is the precedent for
-  [Option 1](#option-1-a-discovery-server-for-each-run-as-a-daemon-or-a-service), with the server as an `ANY_HOST`
-  Service and `{{host:...}}` as its `connectAddress`. An OSMO group differs from form B in what it places: a group is a
-  fixed set of tasks started together wherever each fits, while a `WITH_CONSUMERS` Service follows its consumers, an
-  instance on each host where the scheduler happens to run the scope's Tasks, started before the first of them and
-  with no start together across hosts. OpenJD has no gang scheduling of Tasks; RFC 0009 lists co-scheduled Steps as
-  separate future work. The lead's role, ending the group when its own work ends, is the role of the Tasks of a scope,
-  whose completion ends the Service.
+  ([ros2_comm.yaml](https://github.com/NVIDIA/OSMO/blob/main/cookbook/ros/comm/ros2_comm.yaml), [ROS 2: Multi-Node
+  Communication](https://nvidia.github.io/OSMO/release/6.0/user_guide/how_to/ros2_comm.html)), and its
+  hardware-in-the-loop cookbook uses the same server between a simulator and a board on different networks
+  ([README](https://github.com/NVIDIA/OSMO/blob/main/cookbook/hil/README.md)). This is the precedent for [Option
+  1](#option-1-a-discovery-server-for-each-run-as-a-daemon-or-a-service), with the server as an `ANY_HOST` Service and
+  `{{host:...}}` as its `connectAddress`. An OSMO group differs from form B in what it places: a group is a fixed set of
+  tasks started together wherever each fits, while a `WITH_CONSUMERS` Service follows its consumers, an instance on each
+  host where the scheduler happens to run the scope's Tasks, started before the first of them and with no start together
+  across hosts. OpenJD has no gang scheduling of Tasks; RFC 0009 lists co-scheduled Steps as separate future work. The
+  lead's role, ending the group when its own work ends, is the role of the Tasks of a scope, whose completion ends the
+  Service.
 * **Nomad** tasks with a `lifecycle` block of `hook = "prestart"` and `sidecar = true` run beside a task group's main
   tasks, restarted under the group's restart policy, and Nomad's `system` jobs run on every node. They are the same two
   forms.
@@ -1967,8 +1983,8 @@ See [No shared directory for form B in this RFC](#no-shared-directory-for-form-b
   a router (see [Across hosts](#across-hosts)).
 * **Container network and IPC modes.** Parameters in [Environment Name
   Conventions](../wiki/Environment-Name-Conventions.md) for a Docker Environment's network and IPC modes, so that a
-  template can ask for host networking and a shared IPC namespace, which DDS shared memory needs (see [Containers,
-  shared memory, and users](#containers-shared-memory-and-users)).
+  template can ask for host networking and a shared IPC namespace together, which DDS shared memory needs (see
+  [Containers, shared memory, and users](#containers-shared-memory-and-users)).
 
 ## Copyright
 
