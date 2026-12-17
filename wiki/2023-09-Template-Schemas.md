@@ -1011,13 +1011,16 @@ The render management system handles Job outputs as follows:
    otherwise would. A loop's Task parameters are likewise concrete once its strands are known
    ([3.8.5](#385-running-a-loop)). They stay concrete if the Step or loop then fails, so an output that reads, of a
    failed Step or loop, only Task parameters that were known when it failed is evaluated once the other values it reads
-   are concrete. This holds even when the failing part is evaluated at the same moment as, and right after, the
-   *parameterSpace*, as when the Step's host requirements, or a loop's *initial* or first *while* for one strand, fail:
-   once the Tasks or strands are known, a failure of another part does not keep the output from being evaluated. A Step
-   that fails before its *parameterSpace* has been evaluated, for example in its *enableIf*, Environment selection, or
-   host requirements, or that fails in evaluating the *parameterSpace* itself, has no known Tasks, so for such a Step
-   whether its Tasks become known can depend on the order in which its inputs arrive. A loop's *initial* and *while* are
-   evaluated only after its *parameterSpace*, so a loop whose *parameterSpace* evaluates always has known strands. An
+   are concrete. This holds even when the failing part is evaluated right after the *parameterSpace*, at the same
+   moment, as when the Step's host requirements, or a loop's *initial* or first *while* for one strand, fail: once the
+   Tasks or strands are known, a failure of another part does not keep the output from being evaluated. A Step that
+   fails before its *parameterSpace* has been evaluated, or in evaluating it, has no known Tasks, since nothing more of
+   a failed Step is evaluated. A Step's host requirements and the rest of its fields, such as its Step Environments, can
+   be evaluated before its *parameterSpace* when their inputs are available first, so whether a Step that fails in one
+   of them has known Tasks can depend on the order in which its inputs arrive and on when the implementation evaluates
+   them (an implementation should, but need not, evaluate each part as soon as its inputs are available). A loop's
+   *maxIterations* reads only Job parameters and is evaluated before its *parameterSpace*, and its *initial* and *while*
+   are evaluated only after it, so whether a loop's strands become known does not depend on that order or timing. An
    output not yet evaluated waits while any value it reads is not concrete. Of a Step that has failed, or that can never
    run because one of its dependencies failed, the `Output`, `RawOutput`, and `TaskFailed` values are not concrete, and
    nor are its Task parameters while its Tasks are not known. An output that waits on such a value is not evaluated
@@ -2902,9 +2905,10 @@ The limits of a loop are:
    is evaluated, or Job creation if it is evaluated then, with a message that names the limit. This specification sets
    no minimum, as it sets none for a Step's Tasks. An implementation's limit on the total size of a loop's values over
    all its strands, or on loop values over several loops or the whole Job, or any limit that counts loop values together
-   with other values, must not fail the loop, or Job creation, while each of its strands stays within item 4's 1 MiB,
-   for any number of strands this maximum admits (any number, if it has none). Such an implementation bounds a loop's
-   memory with this maximum. A strand over its own limit under item 4 still fails the loop.
+   with other values, must not, on account of the loop's values, fail the loop, anything in it, or Job creation, while
+   each of its strands stays within item 4's 1 MiB, for any number of strands this maximum admits (any number, if it has
+   none). Such an implementation bounds a loop's memory with this maximum. A strand over its own limit under item 4
+   still fails the loop.
 
 A failed Step instance in the iteration in progress, or an error in any of the loop's expressions, fails the loop at
 once, and no further iteration starts. Other Step instances of the same iteration that do not depend on the failed one
