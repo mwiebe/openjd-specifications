@@ -1124,8 +1124,8 @@ Where:
    symbols of the loop's dependencies (see [`Steps.*` in and around a loop](#steps-in-and-around-a-loop)). It may not
    reference `Loop.*`, `RawLoop.*`, the body's Steps, `Task.*`, `Session.*`, or names bound by `let`. As in a Step's, a
    `range` given as a list, or computed by a format string, may repeat a value (a range expression cannot, since its
-   elements may not overlap): apart from that, no rule of the base specification or its extensions requires a Task
-   parameter's values to be distinct, except RFC 0012's rule for the `CHUNK[INT]` parameter of a Step that declares
+   sub-ranges may not overlap). No other rule of the base specification or its extensions requires a Task parameter's
+   values to be distinct, except RFC 0012's rule for the `CHUNK[INT]` parameter of a Step that declares
    *outputVariables* ([RFC 0012 §Chunked Steps](0012-step-output-variables.md#chunked-steps)), which a loop cannot have.
    Each repetition is its own combination, so `range: [1, 1, 2]` gives three strands, two of them with the value 1, each
    with its own iterations and its own element of each loop output and of `TaskParam`. Strands are identified by their
@@ -1430,17 +1430,18 @@ order:
    evaluated only after that group.
 
 An error in any group, for any strand, fails the loop at once, or fails Job creation if the group is evaluated then, as
-for a Step. A loop is bound when *enableIf* is `true` and every group has evaluated, for every strand, and then is
-`READY`. A bound loop whose first *while* is `false` has zero iterations. The `minLength` check of its `APPEND` loop
-outputs is not a materialization group and is never part of Job creation: it runs when the loop would succeed, which for
-a zero-iteration loop is once its own dependencies are satisfied, as a Step with zero Tasks succeeds then under [RFC
-0011 §Step states](0011-control-flow.md#step-states). It runs then even where everything it depends on is known at
-template validation or Job creation, in place of RFC 0010's Template Schemas §7.4 sentence that a check is made at the
-first stage at which everything it depends on is known. The `minLength` of each `APPEND` loop output is checked against
-`[]`, and if every one holds the loop succeeds; a violation fails the loop. Any other bound loop starts iteration 0 when
-its dependencies are satisfied, and is `RUNNING` until it succeeds or fails. In a loop with a *parameterSpace*, each of
-these applies to each strand (see [Strands](#strands)), and a loop with zero strands succeeds once its dependencies are
-satisfied.
+for a Step. Strands that were known before the error stay known, and `Steps.<L>.TaskParam.*` stays concrete ([RFC 0011
+§How a Step is bound](0011-control-flow.md#how-a-step-is-bound) item 3). A loop is bound when *enableIf* is `true` and
+every group has evaluated, for every strand, and then is `READY`. A bound loop whose first *while* is `false` has zero
+iterations. The `minLength` check of its `APPEND` loop outputs is not a materialization group and is never part of Job
+creation: it runs when the loop would succeed, which for a zero-iteration loop is once its own dependencies are
+satisfied, as a Step with zero Tasks succeeds then under [RFC 0011 §Step states](0011-control-flow.md#step-states). It
+runs then even where everything it depends on is known at template validation or Job creation, in place of RFC 0010's
+Template Schemas §7.4 sentence that a check is made at the first stage at which everything it depends on is known. The
+`minLength` of each `APPEND` loop output is checked against `[]`, and if every one holds the loop succeeds; a violation
+fails the loop. Any other bound loop starts iteration 0 when its dependencies are satisfied, and is `RUNNING` until it
+succeeds or fails. In a loop with a *parameterSpace*, each of these applies to each strand (see [Strands](#strands)),
+and a loop with zero strands succeeds once its dependencies are satisfied.
 
 #### Iterations
 
@@ -1721,12 +1722,12 @@ instance `SUCCEEDED`, as RFC 0012 says, so it never fails the loop and the bound
    finally, when its strand enumeration group is evaluated, with a message that names the limit, or fails Job creation
    if that group is evaluated then. This specification sets no minimum, as it sets none for a Step's Tasks ([RFC 0011
    §Range length](0011-control-flow.md#range-length)). A scheduler's limit on the total size of a loop's values over all
-   its strands, or on loop values over several loops or the whole Job, MUST NOT fail the loop, or Job creation, at a
-   strand's binding or boundary while each of its strands stays within item 4's 1 MiB, for any number of strands that
-   this maximum admits (any number, if the scheduler has none). Such a scheduler bounds a loop's memory with this
-   maximum. A strand that exceeds its own limit under item 4 still fails the loop. The loop's work is bounded by the
-   number of strands times *maxIterations* times the Tasks of an iteration's body Step instances, and is known once the
-   strands are.
+   its strands, or on loop values over several loops or the whole Job, or any limit that counts loop values together
+   with other values, MUST NOT fail the loop, or Job creation, while each of its strands stays within item 4's 1 MiB,
+   for any number of strands that this maximum admits (any number, if the scheduler has none). Such a scheduler bounds a
+   loop's memory with this maximum. A strand that exceeds its own limit under item 4 still fails the loop. The loop's
+   work is bounded by the number of strands times *maxIterations* times the Tasks of an iteration's body Step instances,
+   and is known once the strands are.
 
 #### Composition with other extensions
 
