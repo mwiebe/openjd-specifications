@@ -2512,28 +2512,32 @@ an expression over the Job's parameters and its Steps' outputs. A Task never wri
    that reads only the `TaskParam` and `TaskRawParam` symbols of a failed Step whose Tasks or strands were known when it
    failed is evaluated once the other symbols it reads are concrete. This includes a Step whose Task enumeration group
    evaluates and whose later group then fails, and a loop whose strand enumeration group evaluates and whose start group
-   then fails for a strand ([RFC 0013 §Loop binding](0013-step-loops.md#loop-binding)). It holds even when the failure
-   comes in the same evaluation that made the Tasks or strands known. (If both groups are evaluated at Job creation, the
-   failure fails Job creation instead.) When the failing group's inputs became concrete, and when the scheduler
-   evaluated the output, are timing that [When groups are evaluated](#when-groups-are-evaluated) leaves to the
-   scheduler, so once the Tasks or strands are known they do not decide whether the output is evaluated. A Step that
-   fails before its Task enumeration group has evaluated has no known Tasks, and its `TaskParam` is not concrete. An
-   output not yet evaluated waits while any symbol it reads is not concrete. Of a Step that has failed, or that can
-   never run because one of its dependencies failed, the `Output`, `RawOutput`, and `TaskFailed` symbols are not
-   concrete, and nor are its `TaskParam` and `TaskRawParam` while its Tasks are not known. An output that waits on such
-   a symbol is not evaluated while that remains so, and a scheduler SHOULD show it as unavailable, naming the Step,
-   rather than as pending. If a requeue later makes the Step succeed, the output is evaluated then. A Step that can
-   never run may still have its Tasks become known, if the scheduler evaluates its Task enumeration group, which [When
-   groups are evaluated](#when-groups-are-evaluated) makes a SHOULD, so whether an output that reads only its
-   `TaskParam` is evaluated is up to the scheduler. If a Step the output reads is `SKIPPED`, its symbols are `null` and
-   the output is evaluated with them; a `null` result means the output has no value, which is not an error. A Step whose
-   *onFailure* is `CONTINUE` and one or more of whose Tasks failed finally has not failed: it is `SUCCEEDED`, and an
-   output is evaluated with its `null` outputs as for a skipped Step, and with its `TaskFailed`. One that passes a
-   `null` output through has no value; one that reduces it, such as `sum(Steps.Train.Output.X)`, fails the Job as in
-   item 3, unless it guards, as in `sum(Steps.Train.Output.X) if not any(Steps.Train.TaskFailed) else null`. A Job that
-   such an output has failed stays failed, even if a later retry of a caught Task succeeds and the output then evaluates
-   (item 5). A Step with zero Tasks gives empty lists, so `min(Steps.P.Output.X)` fails the Job when the space is empty;
-   write `min(Steps.P.Output.X) if len(Steps.P.Output.X) > 0 else null` where emptiness is expected (see [Design
+   then fails for a strand ([RFC 0013 §Loop binding](0013-step-loops.md#loop-binding)), even when the failing group is
+   evaluated at the same moment as, and right after, the enumeration group. (If both are evaluated at Job creation, the
+   failure fails Job creation instead.) Once the Tasks or strands are known, neither the order in which the groups'
+   inputs arrived nor when the scheduler evaluates the output decides whether the output is evaluated. A Step that fails
+   before its Task enumeration group has evaluated, including a failure in that group itself, has no known Tasks, and
+   its `TaskParam` is not concrete. So for a Step whose other groups can fail before its Task enumeration group is
+   evaluated, whether its Tasks become known can depend on the order in which the groups' inputs arrive and on when the
+   scheduler evaluates them ([When groups are evaluated](#when-groups-are-evaluated)). A loop's start group is evaluated
+   only after its strand enumeration group, and its bound group's inputs are concrete at Job creation, so a loop whose
+   strand enumeration group evaluates always has known strands. An output not yet evaluated waits while any symbol it
+   reads is not concrete. Of a Step that has failed, or that can never run because one of its dependencies failed, the
+   `Output`, `RawOutput`, and `TaskFailed` symbols are not concrete, and nor are its `TaskParam` and `TaskRawParam`
+   while its Tasks are not known. An output that waits on such a symbol is not evaluated while that remains so, and a
+   scheduler SHOULD show it as unavailable, naming the Step, rather than as pending. If a requeue later makes the Step
+   succeed, the output is evaluated then. A Step that can never run may still have its Tasks become known, if the
+   scheduler evaluates its Task enumeration group, which [When groups are evaluated](#when-groups-are-evaluated) makes a
+   SHOULD, so whether an output that reads only its `TaskParam` is evaluated is up to the scheduler. If a Step the
+   output reads is `SKIPPED`, its symbols are `null` and the output is evaluated with them; a `null` result means the
+   output has no value, which is not an error. A Step whose *onFailure* is `CONTINUE` and one or more of whose Tasks
+   failed finally has not failed: it is `SUCCEEDED`, and an output is evaluated with its `null` outputs as for a skipped
+   Step, and with its `TaskFailed`. One that passes a `null` output through has no value; one that reduces it, such as
+   `sum(Steps.Train.Output.X)`, fails the Job as in item 3, unless it guards, as in `sum(Steps.Train.Output.X) if not
+   any(Steps.Train.TaskFailed) else null`. A Job that such an output has failed stays failed, even if a later retry of a
+   caught Task succeeds and the output then evaluates (item 5). A Step with zero Tasks gives empty lists, so
+   `min(Steps.P.Output.X)` fails the Job when the space is empty; write `min(Steps.P.Output.X) if len(Steps.P.Output.X)
+   > 0 else null` where emptiness is expected (see [Design
    Choices](#6-an-empty-computed-parameter-space-is-a-zero-task-success)).
 5. **Re-runs.** Job outputs do not count as consumers for [RFC 0012 §Retries and
    re-runs](0012-step-output-variables.md#retries-and-re-runs): a caller outside the Job can't be tracked. When a re-run

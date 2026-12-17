@@ -1011,19 +1011,22 @@ The render management system handles Job outputs as follows:
    otherwise would. A loop's Task parameters are likewise concrete once its strands are known
    ([3.8.5](#385-running-a-loop)). They stay concrete if the Step or loop then fails, so an output that reads, of a
    failed Step or loop, only Task parameters that were known when it failed is evaluated once the other values it reads
-   are concrete. This holds even when the failure comes in the same evaluation that made the Tasks or strands known, as
-   when a later group of the Step, or a loop's *initial* or first *while* for one strand, fails: once the Tasks or
-   strands are known, a failure of another group does not keep the output from being evaluated. A Step whose *enableIf*,
-   Environment selection, or host requirements fail before its *parameterSpace* has been evaluated has no known Tasks.
-   An output not yet evaluated waits while any value it reads is not concrete. Of a Step that has failed, or that can
-   never run because one of its dependencies failed, the `Output`, `RawOutput`, and `TaskFailed` values are not
-   concrete, and nor are its Task parameters while its Tasks are not known. An output that waits on such a value is not
-   evaluated while that remains so, and should be shown as unavailable, naming the Step, rather than as pending. If a
-   requeue later makes the Step succeed, the output is evaluated then. Whether a Step that can never run gets known
-   Tasks, and so whether an output that reads only its Task parameters is evaluated, is up to the implementation. If a
-   Step the output reads is skipped, its values are `null` and the output is evaluated with them. A Step whose
-   *onFailure* is `CONTINUE` and one or more of whose Tasks failed finally has not failed: it succeeded, and the output
-   is evaluated with its `null` `Output` and `RawOutput` values, as for a skipped Step, and with its `TaskFailed`
+   are concrete. This holds even when the failing part is evaluated at the same moment as, and right after, the
+   *parameterSpace*, as when the Step's host requirements, or a loop's *initial* or first *while* for one strand, fail:
+   once the Tasks or strands are known, a failure of another part does not keep the output from being evaluated. A Step
+   that fails before its *parameterSpace* has been evaluated, for example in its *enableIf*, Environment selection, or
+   host requirements, or that fails in evaluating the *parameterSpace* itself, has no known Tasks, so for such a Step
+   whether its Tasks become known can depend on the order in which its inputs arrive. A loop's *initial* and *while* are
+   evaluated only after its *parameterSpace*, so a loop whose *parameterSpace* evaluates always has known strands. An
+   output not yet evaluated waits while any value it reads is not concrete. Of a Step that has failed, or that can never
+   run because one of its dependencies failed, the `Output`, `RawOutput`, and `TaskFailed` values are not concrete, and
+   nor are its Task parameters while its Tasks are not known. An output that waits on such a value is not evaluated
+   while that remains so, and should be shown as unavailable, naming the Step, rather than as pending. If a requeue
+   later makes the Step succeed, the output is evaluated then. Whether a Step that can never run gets known Tasks, and
+   so whether an output that reads only its Task parameters is evaluated, is up to the implementation. If a Step the
+   output reads is skipped, its values are `null` and the output is evaluated with them. A Step whose *onFailure* is
+   `CONTINUE` and one or more of whose Tasks failed finally has not failed: it succeeded, and the output is evaluated
+   with its `null` `Output` and `RawOutput` values, as for a skipped Step, and with its `TaskFailed`
    ([3.9](#39-continuing-after-task-failures-extension-control_flow)). An output that reduces such a value, such as
    `sum(Steps.Train.Output.X)`, fails the Job as in item 3 unless it guards, as in `sum(Steps.Train.Output.X) if not
    any(Steps.Train.TaskFailed) else null`. A Job that such an output has failed stays failed, even if a later retry of a
@@ -2898,10 +2901,10 @@ The limits of a loop are:
 5. An implementation may impose a maximum number of strands per loop. A *parameterSpace* over it fails the loop when it
    is evaluated, or Job creation if it is evaluated then, with a message that names the limit. This specification sets
    no minimum, as it sets none for a Step's Tasks. An implementation's limit on the total size of a loop's values over
-   all its strands, or on loop values over several loops or the whole Job, must not fail the loop, or Job creation, at a
-   strand's binding or boundary while each of its strands stays within item 4's 1 MiB, for any number of strands this
-   maximum admits (any number, if it has none). Such an implementation bounds a loop's memory with this maximum. A
-   strand over its own limit under item 4 still fails the loop.
+   all its strands, or on loop values over several loops or the whole Job, or any limit that counts loop values together
+   with other values, must not fail the loop, or Job creation, while each of its strands stays within item 4's 1 MiB,
+   for any number of strands this maximum admits (any number, if it has none). Such an implementation bounds a loop's
+   memory with this maximum. A strand over its own limit under item 4 still fails the loop.
 
 A failed Step instance in the iteration in progress, or an error in any of the loop's expressions, fails the loop at
 once, and no further iteration starts. Other Step instances of the same iteration that do not depend on the failed one
