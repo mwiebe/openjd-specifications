@@ -1010,23 +1010,23 @@ The render management system handles Job outputs as follows:
    can run, and an output evaluated then stays committed even if that Step later fails; the Job then fails as it
    otherwise would. A loop's Task parameters are likewise concrete once its strands are known
    ([3.8.5](#385-running-a-loop)). They stay concrete if the Step or loop then fails, so an output that reads, of a
-   failed Step, only Task parameters that were known when it failed is evaluated once the other values it reads are
-   concrete. This holds even when the Step fails in the same evaluation that made its Tasks or strands known, as when a
-   later group of the Step, or a loop's *initial* or first *while* for one strand, fails, so that whether the output is
-   evaluated does not depend on when the implementation evaluated it or the group that failed. An output not yet
-   evaluated that reads a value which a Step's failure keeps from being concrete (its `Output`, `RawOutput`, or
-   `TaskFailed`, or its Task parameters if its Tasks were not yet known), where the Step fails or can never run because
-   one of its dependencies failed, is not evaluated while that remains so (if a requeue later makes the Step succeed, it
-   is evaluated then), and it should be shown as unavailable, naming the Step, rather than as pending. If the Step is
-   skipped, its values are `null` and the output is evaluated with them. A Step whose *onFailure* is `CONTINUE` and one
-   or more of whose Tasks failed finally has not failed: it succeeded, and the output is evaluated with its `null`
-   `Output` and `RawOutput` values, as for a skipped Step, and with its `TaskFailed`
-   ([3.9](#39-continuing-after-task-failures-extension-control_flow)). An output that reduces such a value, such as
-   `sum(Steps.Train.Output.X)`, fails the Job as in item 3 unless it guards, as in `sum(Steps.Train.Output.X) if not
-   any(Steps.Train.TaskFailed) else null`. A Job that such an output has failed stays failed, even if a later retry of a
-   caught Task succeeds and the output then evaluates. A Step with zero Tasks gives empty lists, so
-   `min(Steps.P.Output.X)` fails the Job when the parameter space is empty; write `min(Steps.P.Output.X) if
-   len(Steps.P.Output.X) > 0 else null` where emptiness is expected.
+   failed Step or loop, only Task parameters that were known when it failed is evaluated once the other values it reads
+   are concrete. This holds even when the failure comes in the same evaluation that made the Tasks or strands known, as
+   when a later group of the Step, or a loop's *initial* or first *while* for one strand, fails: once the Tasks or
+   strands are known, a failure of another group does not keep the output from being evaluated. A Step whose other group
+   fails before its *parameterSpace* has been evaluated has no known Tasks. An output not yet evaluated that reads a
+   value of a Step that is not concrete because the Step failed or can never run, as one of its dependencies failed (its
+   `Output`, `RawOutput`, or `TaskFailed`, or its Task parameters while its Tasks are not known), is not evaluated while
+   that value is not concrete (if a requeue later makes the Step succeed, it is evaluated then), and it should be shown
+   as unavailable, naming the Step, rather than as pending. If the Step is skipped, its values are `null` and the output
+   is evaluated with them. A Step whose *onFailure* is `CONTINUE` and one or more of whose Tasks failed finally has not
+   failed: it succeeded, and the output is evaluated with its `null` `Output` and `RawOutput` values, as for a skipped
+   Step, and with its `TaskFailed` ([3.9](#39-continuing-after-task-failures-extension-control_flow)). An output that
+   reduces such a value, such as `sum(Steps.Train.Output.X)`, fails the Job as in item 3 unless it guards, as in
+   `sum(Steps.Train.Output.X) if not any(Steps.Train.TaskFailed) else null`. A Job that such an output has failed stays
+   failed, even if a later retry of a caught Task succeeds and the output then evaluates. A Step with zero Tasks gives
+   empty lists, so `min(Steps.P.Output.X)` fails the Job when the parameter space is empty; write `min(Steps.P.Output.X)
+   if len(Steps.P.Output.X) > 0 else null` where emptiness is expected.
 5. **Re-runs.** Job outputs do not count as consumers for the re-run rules of [How Jobs Are
    Run](How-Jobs-Are-Run#step-states-and-step-input-binding). When a re-run of a Task commits new values, or when, after
    its Step has succeeded, a retry of a Task whose failure was caught succeeds, which changes the Step's `TaskFailed`,
@@ -2896,8 +2896,8 @@ The limits of a loop are:
    no minimum, as it sets none for a Step's Tasks. An implementation's limit on the total size of a loop's values over
    all its strands, or on loop values over several loops or the whole Job, must not fail a loop at a strand's binding or
    boundary while each of its strands stays within item 4's 1 MiB, for any number of strands this maximum admits (any
-   number, if it has none): an implementation bounds the memory of a loop's values by this maximum, checked when the
-   *parameterSpace* is evaluated. A strand over its own limit under item 4 still fails the loop.
+   number, if it has none). An implementation bounds the memory of a loop's values by this maximum instead, checked when
+   the *parameterSpace* is evaluated. A strand over its own limit under item 4 still fails the loop.
 
 A failed Step instance in the iteration in progress, or an error in any of the loop's expressions, fails the loop at
 once, and no further iteration starts. Other Step instances of the same iteration that do not depend on the failed one

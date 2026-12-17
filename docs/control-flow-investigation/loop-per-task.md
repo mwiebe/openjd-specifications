@@ -205,8 +205,10 @@ is reported when a limit or a final failure ends the loop.
 
 A body Step instance is identified by its loop, its strand, its iteration and its body Step's name. I'd write it
 `<Loop>[<Name>=<value>, ...][<Iteration>].<BodyStep>`, as in `act_loop[I0=1][2].act`, extending RFC 0013's
-`<Loop>[<Iteration>].<BodyStep>`; a scheduler may key strands by their index in parameter-space order instead. Its
-`Step.Name` is still the body Step's `name`, the same in every strand and iteration.
+`<Loop>[<Iteration>].<BodyStep>`. A scheduler keys strands by their index in parameter-space order; the
+`[<Name>=<value>, ...]` form is for display, since two strands may have equal values
+([§1.1](#11-parameterspace-on-steploop)). Its `Step.Name` is still the body Step's `name`, the same in every strand and
+iteration.
 
 Within a strand's iteration a body Step reads `Steps.*` of the body Steps it depends on in that strand and iteration,
 and the loop's dependencies, which are the same for every strand. A body Step that wants its strand's element of a
@@ -524,7 +526,7 @@ extension for debugging one strand, and can be added later. `--step-inputs` with
 | Iterations per strand | *maxIterations*, from 1 to 1,000, bounds each strand, as it bounds the loop today. | At each strand's boundary (RFC 0013 §The iteration boundary step 5). |
 | Body Step instances, and Tasks, per loop | RFC 0013 §Limits item 2's MAY maxima on a loop's total Tasks and on its body Step instances count every strand's instances. Which strand's instance takes the loop over such a limit depends on the order in which strands progress, as RFC 0011 §Limits item 1 already admits for the Job's Task limit. | When an instance's Task enumeration group is evaluated, or when an iteration would start. |
 | Tasks per Job | RFC 0011 §Limits item 1 counts every body Step instance's Tasks, of every strand. | As today. |
-| Loop values | RFC 0013 §Limits item 4's floor of 1 MiB applies **per strand**: a scheduler MUST accept loop variable and loop output values totaling at least 1,048,576 bytes for each strand at any moment, counted as today over that strand's current variables, its current `LAST` values and its `APPEND` elements. So a loop with `n` strands may hold `n` MiB, as RFC 0012's 1 MiB per Task attempt scales with a Step's Tasks. A scheduler that can't afford that bounds the strand count: a whole-loop limit on values MUST NOT refuse a loop within the per-strand floor for a strand count the strand maximum admits (RFC 0013 §Limits item 6). | At each strand's binding (its *initial* values) and at each of its boundaries, after the outputs and after *next*. |
+| Loop values | RFC 0013 §Limits item 4's floor of 1 MiB applies **per strand**: a scheduler MUST accept loop variable and loop output values totaling at least 1,048,576 bytes for each strand at any moment, counted as today over that strand's current variables, its current `LAST` values and its `APPEND` elements. So a loop with `n` strands may hold `n` MiB, as RFC 0012's 1 MiB per Task attempt scales with a Step's Tasks. A scheduler that can't afford that bounds the strand count: a limit on values over the whole loop, or over several loops or the Job, MUST NOT refuse a loop within the per-strand floor for a strand count the strand maximum admits; the scheduler bounds memory by that maximum, checked at strand enumeration with a message that names it (RFC 0013 §Limits item 6). | At each strand's binding (its *initial* values) and at each of its boundaries, after the outputs and after *next*. |
 | Expressions | EXPR's memory and operation limits, per evaluation, as today. A consumer that reads a list over many strands is bounded by them, as for a multi-Task producer. | At each evaluation. |
 | Template Steps | A loop with strands counts once as a Step of the template, and each body Step once (RFC 0013 §Limits item 3). | At template validation. |
 
@@ -917,10 +919,13 @@ removed, and a Design Choice records the reasons and the rejected alternatives:
 In `conformance-tests/2023-09/CONTROL_FLOW/`, as added by the spec change (they differ from this note's first list where
 the reviews of the spec found a test that depended on strand order, passed on a runtime that rejects the template, or
 was missing). One violation per `.invalid` file, and job tests that fail asserted with `expected.taskFailure` and
-markers, as the README's *Loop failures* convention says; no expected marker comes from a strand that need not run.
-32 template tests, one of which, `3.8--loop-with-parameter-space`, replaces a test that expected the field rejected, and
-29 job tests: 60 new tests, for 661 in the directory (601 before). The template tests list the rule each checks in
-their header comment, and so do the job tests.
+markers, as the README's *Loop failures* convention says; no expected marker comes from a strand that need not run. 32
+template tests, one of which, `3.8--loop-with-parameter-space`, replaces a test that expected the field rejected, and 29
+job tests: 60 new tests, for 661 in the directory (601 before). The template tests list the rule each checks in their
+header comment, and so do the job tests. A later change added two job tests, for 663:
+`3.8.5--strand-repeated-range-value`, a range that repeats a value, and
+`3.8.5--strand-loop-values-1mib-each-many-strands`, 16 strands of 1 MiB each, which a limit on the whole loop's values
+may not refuse.
 
 **`job_templates/`**
 
@@ -1013,8 +1018,9 @@ or a failed run pass without testing their rule, as the `onFailure` tests did be
 * **No floor on strands**, as there is none on a Step's Tasks. A floor, such as 1,000 strands, would make templates
   portable at the cost of a requirement on schedulers.
 * **The per-strand 1 MiB floor**, against one 1 MiB for the loop shared by its strands. Per strand follows RFC 0012's
-  per-Task floor and makes a strand's limit independent of how many strands there are; shared would keep a loop's
-  memory independent of its strand count, but make a template that fits with 10 strands fail with 1,000.
+  per-Task floor and makes a strand's limit independent of how many strands there are; shared would keep a loop's memory
+  independent of its strand count, but make a template that fits with 10 strands fail with 1,000. RFC 0013 §Limits item
+  6 now says a whole-loop limit may not refuse what the strand maximum admits.
 * **`maxStrands`**, rejected in [§4.1](#41-in-the-specification); cheap to add.
 * **The `LAST` ban on `while` loops** ([§2.3](#23-two-typing-bans)), against typing the output `list[T]?`.
 * **Names**: strand, `Loop.Param.*`, `RawLoop.Param.*` (or `Loop.RawParam.*`), and `TaskParam` on a loop.
