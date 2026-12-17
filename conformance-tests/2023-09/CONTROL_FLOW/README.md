@@ -5,7 +5,7 @@ Conformance tests for the draft `CONTROL_FLOW` extension defined in
 [RFC 0012 — Step Output Variables](../../../rfcs/0012-step-output-variables.md), and
 [RFC 0013 — Step Loops](../../../rfcs/0013-step-loops.md).
 
-> **Status.** There are 663 tests: 4 in `env_templates`, 332 in `job_templates`, and 327
+> **Status.** There are 664 tests: 4 in `env_templates`, 332 in `job_templates`, and 328
 > in `jobs`. Every Job Template that lists `CONTROL_FLOW` lists `ENV_PARAMS`, except
 > `1.1--control-flow-without-env-params`, because a Job Template that lists `CONTROL_FLOW`
 > must also list `ENV_PARAMS` and `EXPR` (RFC 0011 Design Choice 13). The `CONTROL_FLOW`
@@ -73,8 +73,10 @@ and its section.
   Working Directory, BOM and multi-line JSON, trailing-whitespace trimming, escapes via an
   absolute path, `..`, or a symbolic link, missing file, directory, not exactly one JSON
   value, NUL, invalid UTF-8, empty path, one element per `APPEND` directive, the 1 MiB
-  floor (an `@` file of exactly 1,048,576 bytes), and reading the file when the directive
-  is processed.
+  floor (an `@` file of exactly 1,048,576 bytes), which a limit on the Step's total output
+  values may not refuse for 16 Tasks each at the floor
+  (`3.7.1--file-value-1mib-each-many-tasks`, which assumes a limit of at least 16 Tasks per
+  Step), and reading the file when the directive is processed.
 - **Which Actions may print a directive** (`jobs/3.7.1--directive-*`): only `onRun` of a
   Step with `outputVariables`; Job/Step Environment `onEnter` and other Steps fail; an
   Environment Template's actions and a non-`CONTROL_FLOW` Job see ordinary output; a
