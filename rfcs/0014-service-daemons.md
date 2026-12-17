@@ -855,9 +855,10 @@ Service, and the Step Environments of a Step that lists one, until the Service i
    `ANY_HOST` Service may not depend on a `WITH_CONSUMERS` one (§9.10).
 4. **A Service after a daemon.** Only after a daemon in its own Service Session, whose gate holds back the Service's
    `onEnter` and `onRun`. A Service is never given the address of a daemon in a Task Session, since a daemon's ports are
-   read only in its own Environment, and nothing holds a Service Session back for such a daemon. A process that a
-   Service must start after is made a Service of a placement the first may depend on, which it lists (case 3), or the
-   Service waits for it at run time. An `ANY_HOST` Service after a `WITH_CONSUMERS` one cannot be written at all.
+   read only in its own Environment, and nothing holds a Service Session back for such a daemon. Where a Service must
+   start after such a process, the process is made a Service of a placement that the later Service may depend on, and
+   the later Service lists it (case 3), or the later Service waits for it at run time. An `ANY_HOST` Service after a
+   `WITH_CONSUMERS` one cannot be written at all.
 5. **A Task after everything.** No Task of a Session runs until every daemon of the Environments it has entered,
    every Service whose scope includes the Task's Step, and every Service that an Environment it has entered lists, is
    READY.
@@ -1298,7 +1299,7 @@ Under DDS:
    is off, and `ZENOH_CONFIG_OVERRIDE` sets the endpoints. A router can connect to routers on other hosts. The domain
    ID is part of every key expression, so nodes of different domains do not talk even through one router
    ([rmw_zenoh](https://github.com/ros2/rmw_zenoh), [design](https://github.com/ros2/rmw_zenoh/blob/rolling/docs/design.md)).
-   `ROS_AUTOMATIC_DISCOVERY_RANGE` does not apply to it.
+   `ROS_AUTOMATIC_DISCOVERY_RANGE` does not apply to it (Improved Dynamic Discovery).
 
 ### How the work cell maps onto the forms
 
@@ -1310,19 +1311,34 @@ Under DDS:
 4. **A model that needs a GPU of its own**, such as a perception model, is an RFC 0009 `ANY_HOST` Service on a GPU host,
    which raises the question of DDS across hosts ([Across hosts](#across-hosts)). It cannot join a graph whose
    discovery server is a `WITH_CONSUMERS` Service (§9.10 constraint 1), so a cell with such a part uses one
-   discovery server for the Job, itself an `ANY_HOST` Service.
-5. **Readiness** is `openjd_service_ready`, which each node prints once it has advertised its topics, read by a
-   `STDOUT` health check.
+   discovery server for the Job, itself an `ANY_HOST` Service, and its scenarios keep apart by ROS namespace
+   (case 5 below).
+5. **Readiness** is `openjd_service_ready`, which a part's launch wrapper prints once the node has advertised its
+   topics, read by a `STDOUT` health check. A ROS 2 node does not print it itself.
 
-Two costs show here that the rest of this section does not remove. A form B Service is shared by every Session of the
-Job on its host ([Form B: one instance per host](#form-b-one-instance-per-host)), both at once and one after another:
-its host instance runs until the scope completes, and ends early only under `completedTasks: KEEP` once the host gets no
-more of the scope's Tasks (form B item 4). So a form B model carries its state from one scenario on a host to the next,
-and two scenarios that run on one host at once drive one model. Form B suits a part that keeps no state of a scenario,
-or that resets itself when a scenario starts, for example on a message from the test driver; such a template still runs
-one scenario at a time on each host, by making each Session take something the host has only one of, such as the GPU in
-the pattern below. A part that keeps a scenario's state goes in form A; one instance per Task Session, for such a part
-with software of its own, is [Future Work](#future-work).
+Every form shares a part across scenarios in some way, so which scenarios share what decides where each part goes. From
+the smallest case:
+
+1. **Within one Task.** Nothing is shared: the Task is the simulator, and its own process ends with it.
+2. **The Tasks of one Session, one after another.** They share every form A daemon of the Session and every Service the
+   Session uses, since a daemon runs until the Session exits its Environment, not until a Task ends
+   ([Daemons](../wiki/How-Jobs-Are-Run.md#daemons)).
+3. **Sessions on one host at the same time.** They share each form B host instance, and the graph of a per-host
+   discovery server. Each has its own form A daemons.
+4. **Sessions on one host one after another.** They share each form B host instance, which runs until the scope
+   completes and ends early only under `completedTasks: KEEP` once the host gets no more of the scope's Tasks (form B
+   item 4).
+5. **Sessions on different hosts.** They share each `ANY_HOST` Service, and the graph of a discovery server for the
+   whole Job.
+
+So no part but the Task itself is new for each scenario. A part that keeps a scenario's state must reset itself when a
+scenario starts, for example on a message from the test driver, wherever it runs; this is the cost this section does not
+remove. Case 3 is avoided by running one scenario at a time on each host, which a template does by making each Session
+take something the host has only one of, such as the GPU in the pattern below. Case 5 is avoided by giving each
+scenario's nodes a ROS namespace of their own, such as `--ros-args -r __ns:=/s{{ Task.Param.Scenario }}` for nodes the
+Task starts ([ROS arguments](https://docs.ros.org/en/jazzy/How-To-Guides/Node-arguments.html)), so that their topics do
+not meet; a part shared across hosts must then serve several namespaces. One instance per Task Session, for a part with
+software of its own that the Sessions on a host should not share, is [Future Work](#future-work).
 
 RFC 0009 also requires every Service to declare at least one port, which a DDS node does not have, since DDS chooses its
 own; the pattern's models declare a port for a status endpoint.
@@ -1344,13 +1360,15 @@ uses no multicast, and only the participants connected to the same server networ
 Discovery Server), so two runs with servers of their own stay apart whatever domain each uses. Which form runs the
 server decides which processes share a graph:
 
-1. **Form A, in an Environment a Session requests.** One graph for each Session: its Task and its daemons. No Service
+1. **Form A, in an Environment a Session requests.** One graph for each Session: its Tasks and its daemons. No Service
    can join, because a daemon's port is read only in its own Environment.
 2. **Form B, a `WITH_CONSUMERS` Service with a client Environment.** One graph for each Job on each host: the Job's
    Sessions there that request the client Environment, and its `WITH_CONSUMERS` Services that request it. An `ANY_HOST`
    Service cannot request it (§9.10 constraint 1).
 3. **An `ANY_HOST` Service.** One graph for the whole Job across hosts, which needs the networking of
-   [Across hosts](#across-hosts).
+   [Across hosts](#across-hosts). The scenarios that run on different hosts at once then share it, so each keeps its
+   nodes apart with a ROS namespace (case 5 of [How the work cell maps onto the
+   forms](#how-the-work-cell-maps-onto-the-forms)).
 
 The same shape serves `rmw_zenoh`: the daemon or Service runs `rmw_zenohd` listening on an allocated TCP port, and the
 Environment sets `ZENOH_CONFIG_OVERRIDE` to connect to it. Since nodes meet only through their router, two runs with
@@ -1405,10 +1423,11 @@ variables:
 
 #### Option 3: leave it to each template
 
-A template picks a domain ID itself, at random or from a hash of something unique to the run, and sets `LOCALHOST`. It
-writes two lines and needs nothing new, but nothing stops two runs from choosing the same number. With the 102 domains
-below Linux's ephemeral range, two runs on a host clash with probability about 1%, four with about 6%, and eight with
-about 25%, by the birthday arithmetic of choosing independently. A hash of the Job's name is worse: the same Job
+A template picks a domain ID itself, at random or from a hash of something unique to the run, and sets `LOCALHOST`. The
+Expression Language has neither a random nor a hash function, so this is a few lines of `onEnter` script that print the
+choice as `openjd_env`; it needs nothing new, but nothing stops two runs from choosing the same number. With the 102
+domains below Linux's ephemeral range, two runs on a host clash with probability about 1%, four with about 6%, and eight
+with about 25%, by the birthday arithmetic of choosing independently. A hash of the Job's name is worse: the same Job
 submitted twice always clashes. And not every one of the 102 is as good as another: on Linux, domain 101 holds at most
 54 processes on a host before their ports reach the ephemeral range (The ROS_DOMAIN_ID).
 
@@ -1416,12 +1435,12 @@ submitted twice always clashes. And not every one of the 102 is as good as anoth
 
 Option 1, which needs no change to this RFC or RFC 0009. It isolates by construction rather than by a number that must
 be unique on a subnet, it works with host networking, and it is the only one of the three that also reaches across
-hosts, with an `ANY_HOST` server (item 3). Its cost against Option 2, about 34 lines and one process, falls once on the
-queue's Environment Template rather than on each Job Template. What Option 2 would give, a number with no process, is
-worth having for a use that has no rendezvous process to run; it is [Future Work](#future-work), written out above in
-enough detail to build. This recommendation should be revisited if a ROS 2 middleware that matters to OpenJD users has
-no discovery server or router, or if a second use of host-unique values appears. NVIDIA OSMO's ROS 2 cookbook uses
-Option 1 across hosts (see [Prior Art](#prior-art)).
+hosts, with an `ANY_HOST` server (item 3), whose scenarios then keep apart by ROS namespace. Its cost against Option 2,
+about 34 lines and one process, falls once on the queue's Environment Template rather than on each Job Template. What
+Option 2 would give, a number with no process, is worth having for a use that has no rendezvous process to run; it is
+[Future Work](#future-work), written out above in enough detail to build. This recommendation should be revisited if a
+ROS 2 middleware that matters to OpenJD users has no discovery server or router, or if a second use of host-unique
+values appears. NVIDIA OSMO's ROS 2 cookbook uses Option 1 across hosts (see [Prior Art](#prior-art)).
 
 ### The pattern
 
@@ -1483,6 +1502,10 @@ parameterDefinitions:
   - name: ScenarioCount
     type: INT
     default: 20
+  - name: BagDir
+    type: PATH
+    objectType: DIRECTORY
+    dataFlow: OUT
 
 services:
   # Hardware models, each in its own image, one instance on each host that runs Simulate Tasks.
@@ -1548,7 +1571,7 @@ steps:
           actions:
             onDaemonRun:
               command: cell-recorder
-              args: ["--out", "{{ Session.WorkingDirectory }}/bags"]
+              args: ["--out", "{{ Param.BagDir }}"]  # One recorder per Session, for every scenario it runs.
       - name: ArmController
         healthCheck:
           type: STDOUT
@@ -1564,7 +1587,10 @@ steps:
 ```
 
 Where every part of a scenario can run in the Session, as form A daemons, and each Session should be a graph of its own,
-the queue supplies a form A server instead, and a Step requests `RosSessionGraph` in the same way:
+the queue supplies a form A server instead, and a Step requests `RosSessionGraph` in the same way. Where a Docker
+Environment wraps the Session, the daemon and its probe run in the Session's container, so its image needs `fastdds`
+and `ss`, and `127.0.0.1` reaches the Tasks because the wrapper runs a Session's wrapped actions in one network
+namespace (§4.3.1):
 
 ```yaml
 specificationVersion: "environment-2023-09"
@@ -1605,16 +1631,16 @@ in a later revision with parameters for the network and IPC modes.
 
 ### Start order
 
-A co-simulation often needs its parts up in an order, such as the PLC model before the conveyor that it drives.
-[How the forms combine with RFC 0009 Services](#how-the-forms-combine-with-rfc-0009-services) lists the orders that can
-be written. In the pattern, the conveyor lists the PLC model, the Step's daemons wait for both models, and the
-controller's Environment, entered after the recorder's, waits for the recorder. Two orders cannot be written.
-A form B Service cannot start after a form A daemon: a Service is never given a daemon's address and is not held back
-by a Task Session's daemons. And an `ANY_HOST` Service, such as the perception model, cannot start after a
-`WITH_CONSUMERS` one. A part that must start after another is made a `WITH_CONSUMERS` Service that lists it, as the
-conveyor lists the PLC model, or waits for it at run time; DDS discovery is dynamic, so a node that starts early finds
-the others when they appear, and only the simulator's first step needs every part present, which it can wait for on
-its topics.
+A co-simulation often needs its parts up in an order, such as the PLC model before the conveyor that it drives. [How the
+forms combine with RFC 0009 Services](#how-the-forms-combine-with-rfc-0009-services) lists the orders that can be
+written. In the pattern, the conveyor lists the PLC model, the Step's daemons wait for both models, and the controller's
+Environment, entered after the recorder's, waits for the recorder. Two orders cannot be written. A form B Service cannot
+start after a daemon of a Task Session: a Service is never given such a daemon's address and is not held back by it. And
+an `ANY_HOST` Service, such as the perception model, cannot start after a `WITH_CONSUMERS` one. Where a part must start
+after another, both are made Services, the later one of a placement that may depend on the earlier, and the later lists
+the earlier, as the conveyor lists the PLC model; or the later part waits at run time; DDS discovery is dynamic, so a
+node that starts early finds the others when they appear, and only the simulator's first step needs every part present,
+which it can wait for on its topics.
 
 ### A failure ends a lockstep run
 
@@ -1625,11 +1651,12 @@ in a new Session, with every form A part started again.
 
 A form B part costs more. With no restarts, one host instance's failure makes the Service FAILED and fails its scope on
 every host (form B item 6), so one model's crash fails every scenario of the Job that has not completed. Restarts do not
-help: under `completedTasks: KEEP` a relaunch cancels no running Task, so the scenario goes on against a part that is
-out of step, and under `RERUN` it also returns the scenarios that completed on that host. A part whose failure should
-cost only one scenario therefore runs in form A; for one with software of its own, that needs one instance per Task
-Session, which is [Future Work](#future-work). The pattern gives no part a `restartPolicy` other than the default, and
-its discovery server states `maxRestarts: 0` only to show the choice.
+help much: under `completedTasks: KEEP` a relaunch cancels no running Task, so the scenario goes on against a part that
+is out of step, and under `RERUN` a relaunch does run the affected scenario again, but returns every scenario that
+completed on that host with it. A part whose failure should cost only one scenario therefore runs in form A, and resets
+itself when a scenario starts; for one with software of its own, that needs one instance per Task Session, which is
+[Future Work](#future-work). The pattern gives no part a `restartPolicy` other than the default, and its discovery
+server states `maxRestarts: 0` only to show the choice.
 
 ### Across hosts
 
@@ -1660,7 +1687,9 @@ Template that defines the wrap hooks, and an `ANY_HOST` Service that requests `R
 constraint 1, as the pattern says. The form A variant runs under `openjd run` with a Python process that binds the UDP
 port in place of `fastdds`: the daemon becomes READY through the `ss` probe, and the Task reads `ROS_DISCOVERY_SERVER`
 with the allocated port. DDS implementations other than Fast DDS, and the Zenoh router setups described, have not been
-tried.
+tried. Each pattern starts its server with `--server-id 0`, as the ROS 2 tutorial does, so two Jobs' servers on a host
+have the same server identity; that they stay apart then has not been tested, and current Fast DDS documents the flag
+as deprecated.
 
 ## Security Considerations
 
