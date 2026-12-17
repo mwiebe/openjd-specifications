@@ -811,13 +811,16 @@ Output values are stored, logged, and may be displayed, so they are not redacted
    limit is invalid.
 3. A runtime's or scheduler's limit on the total size of output values over a Step's Tasks, or on output values over
    several Steps or the whole Job, or any limit that counts output values together with other values, MUST NOT, on
-   account of the output values, fail a Task attempt, its Step, a loop the Step is in, or the Job, while each Task
-   attempt (each Task of a chunk) stays within item 2's 1 MiB, for any number of Tasks that the scheduler's maximum
-   numbers of Tasks per Step and per Job ([RFC 0011 §Limits](0011-control-flow.md#limits) item 1) admit (any number, if
-   the scheduler has none). An implementation with such a limit bounds the memory of output values with those maximums,
-   and with any limit on a loop's Tasks ([RFC 0013 §Limits](0013-step-loops.md#limits) item 2). A Task attempt that
-   exceeds the runtime's own limit under item 2 still fails. Limits on values computed from output values still apply,
-   and exceeding one fails what that limit says: EXPR's memory limit on an expression that reads them ([RFC 0011
+   account of the output values, fail the Task attempt that reports them, its Step, a loop that Step is in, or the Job,
+   while each Task attempt (each Task of a chunk) stays within item 2's 1 MiB. This holds for any number of Tasks that
+   the maximum numbers of Tasks per Step and per Job ([RFC 0011 §Limits](0011-control-flow.md#limits) item 1) and per
+   loop ([RFC 0013 §Limits](0013-step-loops.md#limits) item 2) admit, or any number if there are none. The values
+   counted are each Task's committed values and those of any attempt in progress. An implementation with such a limit
+   bounds the memory of output values with those maximums. A Task attempt that exceeds the runtime's own limit under
+   item 2 still fails. Limits on values computed from output values still apply, and exceeding one fails what that limit
+   says. A value that a consumer's expression or format string evaluates, including one that only reads
+   `Steps.<P>.Output.*`, is such a value, and exceeding a limit on it fails that consumer, and so the Job, as any failed
+   Step does. These limits include EXPR's memory limit on an expression that reads them ([RFC 0011
    §Limits](0011-control-flow.md#limits) item 2), so a consumer that reads many Tasks' values at once can fail; the
    limit on job output values ([RFC 0011 §Job outputs](0011-control-flow.md#job-outputs) item 7); and the limit on loop
    values ([RFC 0013 §Limits](0013-step-loops.md#limits) item 4).
