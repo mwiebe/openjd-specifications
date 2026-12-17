@@ -1,0 +1,53 @@
+# RFC 0013 §Limits items 4 and 6: a limit on the total size of a loop's values may not refuse
+# a loop whose strands each hold no more than 1 MiB, for a strand count the strand limit
+# admits; a scheduler bounds a loop's memory by limiting its strands. Each of 16 strands holds
+# a STRING variable of 1,048,574 characters and its quotes, 1,048,576 bytes, so the loop holds
+# 16 MiB. W does not print S, which would not fit on a command line.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: L
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: X
+        type: INT
+        range: 1-16
+    loop:
+      variables:
+      - name: S
+        type: STRING
+        initial: '{{''a'' * 1048574}}'
+        next: '{{''b'' * 1048574}}'
+      until: Loop.Iteration >= 1
+      maxIterations: 5
+      steps:
+      - name: W
+        script:
+          actions:
+            onRun:
+              command: python
+              args:
+              - -c
+              - |-
+                print('IT' + '_' + str({{Loop.Param.X}}) + '_' + str({{Loop.Iteration}}))
+  - name: C
+    dependencies:
+    - dependsOn: L
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('C_' + 'RAN')
+expected:
+  output:
+  - IT_1_1
+  - IT_16_1
+  - C_RAN
