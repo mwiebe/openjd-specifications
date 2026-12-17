@@ -1124,8 +1124,8 @@ Where:
    symbols of the loop's dependencies (see [`Steps.*` in and around a loop](#steps-in-and-around-a-loop)). It may not
    reference `Loop.*`, `RawLoop.*`, the body's Steps, `Task.*`, `Session.*`, or names bound by `let`. As in a Step's, a
    `range` given as a list, or computed by a format string, may repeat a value (a range expression cannot, since its
-   elements may not overlap). Apart from that rule, no rule of the base specification or its extensions requires a Task
-   parameter's values to be distinct, except RFC 0012's rule for the `CHUNK[INT]` parameter of a Step that declares
+   elements may not overlap). No other rule of the base specification or its extensions requires a Task parameter's
+   values to be distinct, except RFC 0012's rule for the `CHUNK[INT]` parameter of a Step that declares
    *outputVariables* ([RFC 0012 §Chunked Steps](0012-step-output-variables.md#chunked-steps)), which a loop cannot have.
    Each repetition is its own combination, so `range: [1, 1, 2]` gives three strands, two of them with the value 1, each
    with its own iterations and its own element of each loop output and of `TaskParam`. Strands are identified by their
@@ -1415,8 +1415,8 @@ A loop is bound by RFC 0011's rules for a Step (see
 order:
 
 1. **Enablement:** *enableIf*.
-2. **Bound:** *maxIterations*. Its inputs are concrete at Job creation, so it is evaluated as soon as *enableIf* is
-   decided `true`. A value outside 1 to 1,000 is an error.
+2. **Bound:** *maxIterations*. It reads only `Param.*`, so its inputs are those of the enablement group, and it is
+   evaluated as soon as *enableIf* is decided `true`. A value outside 1 to 1,000 is an error.
 3. **Strand enumeration**, for a loop with a *parameterSpace*: the *parameterSpace*, evaluated as a Step's Task
    enumeration group is ([RFC 0011 §How a Step is bound](0011-control-flow.md#how-a-step-is-bound)), with the same
    checks of its ranges, and a scheduler's limit on strands ([Limits](#limits) item 6) in place of its limits on Tasks:
@@ -1723,11 +1723,11 @@ instance `SUCCEEDED`, as RFC 0012 says, so it never fails the loop and the bound
    if that group is evaluated then. This specification sets no minimum, as it sets none for a Step's Tasks ([RFC 0011
    §Range length](0011-control-flow.md#range-length)). A scheduler's limit on the total size of a loop's values over all
    its strands, or on loop values over several loops or the whole Job, or any limit that counts loop values together
-   with other values, MUST NOT, on account of the loop's values, fail the loop, anything in it, or Job creation, while
-   each of its strands stays within item 4's 1 MiB, for any number of strands that this maximum admits (any number, if
-   the scheduler has none). Such a scheduler bounds a loop's memory with this maximum. A strand that exceeds its own
-   limit under item 4 still fails the loop. The loop's work is bounded by the number of strands times *maxIterations*
-   times the Tasks of an iteration's body Step instances, and is known once the strands are.
+   with other values, MUST NOT, on account of the loop's values, fail the loop, anything in it, the Job, or Job
+   creation, while each of its strands stays within item 4's 1 MiB, for any number of strands that this maximum admits
+   (any number, if the scheduler has none). Such a scheduler bounds a loop's memory with this maximum. A strand that
+   exceeds its own limit under item 4 still fails the loop. The loop's work is bounded by the number of strands times
+   *maxIterations* times the Tasks of an iteration's body Step instances, and is known once the strands are.
 
 #### Composition with other extensions
 
