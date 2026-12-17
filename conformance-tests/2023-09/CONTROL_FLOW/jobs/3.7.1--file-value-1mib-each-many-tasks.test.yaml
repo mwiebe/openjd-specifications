@@ -33,7 +33,7 @@ template:
             name = 'big_' + str({{Task.Param.X}}) + '.json'
             with open(name, 'w') as f: json.dump('a' * 1048574, f)
             print('openjd_output_var: V=@' + name)
-            print('P' + '_' + str({{Task.Param.X}}))
+            print('P_' + str({{Task.Param.X}}) + '_' + 'DONE')
   - name: C
     dependencies:
     - dependsOn: P
@@ -47,6 +47,6 @@ template:
             print('C_' + 'RAN')
 expected:
   output:
-  - P_1
-  - P_16
+  - P_1_DONE
+  - P_16_DONE
   - C_RAN
