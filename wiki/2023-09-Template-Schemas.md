@@ -2585,6 +2585,14 @@ it has no outputs, including when the Step's *onFailure* catches the failure. Li
 appears in the action's log by default. A runtime option to hide recognized messages may hide a valid directive, but an
 invalid one always stays in the log with the error.
 
+An implementation's limit on the total size of output values over a Step's Tasks, or on output values over several Steps
+or the whole Job, or any limit that counts output values together with other values, must not, on account of the output
+values, fail a Task attempt, its Step, or the Job while each Task attempt stays within the 1 MiB above, for any number
+of Tasks that its maximum numbers of Tasks per Step and per Job ([3.4](#34-stepparameterspacedefinition)) admit (any
+number, if it has none). Such an implementation bounds the memory of output values with those maximums. An expression
+that reads output values is still evaluated under the Expression Language's memory limit, so a consumer that reads many
+Tasks' values at once can exceed it and fail.
+
 A `PATH` value, or each element of a `LIST[PATH]` value, is stored in the **submission path context**, the form in which
 `PATH` Job Parameter values are given, by applying the Session's path mapping rules in reverse. A value that is not a
 URI and is not absolute in the worker host's path format, as [path mapping](How-Jobs-Are-Run#path-mapping) rule 1

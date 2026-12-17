@@ -1,0 +1,52 @@
+# RFC 0012 §Limits items 2 and 3: a limit on the total size of a Step's output values may
+# not refuse a Step whose Tasks each report no more than 1 MiB, for a Task count the Task
+# limits admit; a scheduler bounds the memory of output values by limiting Tasks. Each of 16
+# Tasks reports an @ file of exactly 1,048,576 bytes, a JSON string of 1,048,574 characters
+# and its two quotes, so the Step holds 16 MiB. The test assumes a limit of at least 16 Tasks
+# per Step, as the other tests assume their counts, and so checks the rule only up to 16
+# Tasks. C does not read V, which EXPR's memory limit may not admit.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: P
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: X
+        type: INT
+        range: 1-16
+    outputVariables:
+    - name: V
+      type: STRING
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            import json
+            name = 'big_' + str({{Task.Param.X}}) + '.json'
+            with open(name, 'w') as f: json.dump('a' * 1048574, f)
+            print('openjd_output_var: V=@' + name)
+            print('P' + '_' + str({{Task.Param.X}}))
+  - name: C
+    dependencies:
+    - dependsOn: P
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            print('C_' + 'RAN')
+expected:
+  output:
+  - P_1
+  - P_16
+  - C_RAN
