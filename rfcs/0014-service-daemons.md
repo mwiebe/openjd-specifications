@@ -890,9 +890,10 @@ The choices that concern both forms come first, then those of form A, then those
 
 #### One RFC with two forms
 
-An author's first question is which form to use, which [Choosing a form](#choosing-a-form) answers. One RFC answers that
-side by side, and lets both forms share RFC 0009's readiness and restart vocabulary. Putting them into RFC 0009 instead
-was rejected because RFC 0009 is close to final review, and a second lifecycle would touch most of its sections.
+An author's first question is which form to use, and [Choosing a form](#choosing-a-form) gives the answer. One RFC
+answers that side by side, and lets both forms share RFC 0009's readiness and restart vocabulary. Putting them into RFC
+0009 instead was rejected because RFC 0009 is close to final review, and a second lifecycle would touch most of its
+sections.
 
 #### Two extensions, and form A without `SERVICE`
 
@@ -1293,9 +1294,10 @@ Under DDS:
 4. **Shared memory needs the same host, as Fast DDS sees it.** Fast DDS sends data between participants on one host
    through shared memory, and decides that two participants share a host from their network interfaces. Two Docker
    containers therefore use shared memory when both run with `--network=host`, so they look like one host, and share an
-   IPC namespace, the host's with `--ipc=host` or one container's, so they share the shared memory itself. Without host
-   networking they fall back to UDP; with host networking but separate IPC namespaces they take each other for the same
-   host but cannot reach each other's memory, and do not communicate ([Fast DDS SHM in
+   IPC namespace, the host's with `--ipc=host` or one container's, so they share the shared memory itself, and from Fast
+   DDS Pro 3.7.0 each participant also sets the property `fastdds.shm.only_host_id_on_locators`. Without host networking
+   they fall back to UDP; with host networking but separate IPC namespaces they take each other for the same host but
+   cannot reach each other's memory, and do not communicate ([Fast DDS SHM in
    Docker](https://fast-dds.docs.eprosima.com/en/latest/docker/shm_docker.html)). A participant run by a more privileged
    user, such as root, can leave others unable to write its segments ([Shared Memory
    Transport](https://fast-dds.docs.eprosima.com/en/latest/fastdds/transport/shared_memory/shared_memory.html)).
@@ -1563,15 +1565,15 @@ steps:
     stepEnvironments:
       # Form A daemons in the simulator's own image, one per Session, entered once both models are READY.
       - name: Recorder
-        variables:
-          ROS_SUPER_CLIENT: "TRUE"  # A recorder of every topic needs all of the server's discovery data.
         healthCheck:
           type: STDOUT
         script:
           actions:
             onDaemonRun:
-              command: cell-recorder
-              args: ["--out", "{{ Param.BagDir }}"]  # One recorder per Session, for every scenario it runs.
+              # One recorder per Session, for every scenario it runs. It needs all of the server's
+              # discovery data, so only it is made a Super Client.
+              command: env
+              args: ["ROS_SUPER_CLIENT=TRUE", "cell-recorder", "--out", "{{ Param.BagDir }}"]
       - name: ArmController
         healthCheck:
           type: STDOUT
@@ -1609,8 +1611,10 @@ environment:
   script:
     actions:
       onDaemonRun:
-        command: fastdds
-        args: ["discovery", "--server-id", "0", "--udp-address", "127.0.0.1", "--udp-port", "{{ Env.Port.ds }}"]
+        # The daemon sees this Environment's variables, so it unsets the one meant for the server's clients.
+        command: env
+        args: ["-u", "ROS_DISCOVERY_SERVER", "fastdds", "discovery", "--server-id", "0",
+               "--udp-address", "127.0.0.1", "--udp-port", "{{ Env.Port.ds }}"]
       onDaemonHealthCheck:
         command: bash
         args: ["-c", "ss -Hlun \"sport = :$1\" | grep -q .", "probe", "{{ Env.Port.ds }}"]
@@ -1683,15 +1687,15 @@ for Windows, and it reaches the Linux parts across hosts as above. This needs no
 
 ### What this section has not checked
 
-No co-simulation has run under the prototype. The prototype does not run `WITH_CONSUMERS` Services, and
-`fastdds` is not installed where it was checked. The pattern's templates pass `openjd check` with a Docker Environment
-Template that defines the wrap hooks, and an `ANY_HOST` Service that requests `RosGraph` is rejected for §9.10
-constraint 1, as the pattern says. The form A variant runs under `openjd run` with a Python process that binds the UDP
-port in place of `fastdds`: the daemon becomes READY through the `ss` probe, and the Task reads `ROS_DISCOVERY_SERVER`
-with the allocated port. DDS implementations other than Fast DDS, and the Zenoh router setups described, have not been
-tried. Each pattern starts its server with `--server-id 0`, as the ROS 2 tutorial does, so two Jobs' servers on a host
-have the same server identity; that they stay apart then has not been tested, and current Fast DDS documents the flag
-as deprecated.
+No co-simulation has run under the prototype. The prototype does not run `WITH_CONSUMERS` Services, and `fastdds` is not
+installed where it was checked. The pattern's templates pass `openjd check` with a Docker Environment Template that
+defines the wrap hooks, and an `ANY_HOST` Service that requests `RosGraph` is rejected for §9.10 constraint 1, as the
+pattern says. The form A variant runs under `openjd run` with a Python process that binds the UDP port in place of
+`fastdds`: the daemon becomes READY through the `ss` probe, and the Task reads `ROS_DISCOVERY_SERVER` with the allocated
+port, while the server runs without it. DDS implementations other than Fast DDS, and the Zenoh router setups described,
+have not been tried. Each pattern starts its server with `--server-id 0`, as the ROS 2 tutorial does, so two Jobs'
+servers on a host have the same server identity; that they stay apart then has not been tested, and current Fast DDS
+documents the flag as deprecated.
 
 ## Security Considerations
 
