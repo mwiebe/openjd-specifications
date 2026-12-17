@@ -2505,25 +2505,29 @@ an expression over the Job's parameters and its Steps' outputs. A Task never wri
    doesn't spend the rest of the Job's run time on results that can't be reported.
 4. **Missing producers.** An output is evaluated as soon as every symbol it reads is concrete, including a `TaskParam`
    or `TaskRawParam` symbol that is concrete because a Step's Tasks are known before that Step is bound. Once evaluated,
-   it stays committed even if a Step it reads later fails; the Job then fails as it otherwise would. This holds when the
-   failure comes in the same evaluation that made the Tasks known: when a Step's Task enumeration group evaluates and a
-   group after it then fails ([How a Step is bound](#how-a-step-is-bound)), or a loop's strand enumeration group
-   evaluates and its start group then fails for a strand ([RFC 0013 §Loop binding](0013-step-loops.md#loop-binding)),
-   the Step's `TaskParam` and `TaskRawParam` symbols are concrete, as the facts a Step gains remain when it fails, and
-   an output that reads only those symbols of it is evaluated. Without this rule, whether such an output is evaluated
-   would depend on whether the later group's own inputs became concrete at the same moment or after, which is timing
-   that [When groups are evaluated](#when-groups-are-evaluated) leaves to the scheduler. (If both groups are evaluated
-   at Job creation, the failure fails Job creation instead.) Any other output not yet evaluated that references a Step
-   that fails, or that can never run because one of its dependencies failed, is not evaluated while that remains so (if
-   a requeue later makes the Step succeed, the output is evaluated then), and a scheduler SHOULD show it as unavailable,
-   naming the Step, rather than as pending. If the Step is `SKIPPED`, its symbols are `null` and the output is evaluated
-   with them; a `null` result means the output has no value, which is not an error. A Step whose *onFailure* is
-   `CONTINUE` and one or more of whose Tasks failed finally has not failed: it is `SUCCEEDED`, and an output is
-   evaluated with its `null` outputs as for a skipped Step, and with its `TaskFailed`. One that passes a `null` output
-   through has no value; one that reduces it, such as `sum(Steps.Train.Output.X)`, fails the Job as in item 3, unless it
-   guards, as in `sum(Steps.Train.Output.X) if not any(Steps.Train.TaskFailed) else null`. A Job that such an output has
-   failed stays failed, even if a later retry of a caught Task succeeds and the output then evaluates (item 5). A Step
-   with zero Tasks gives empty lists, so `min(Steps.P.Output.X)` fails the Job when the space is empty; write
+   it stays committed even if a Step it reads later fails; the Job then fails as it otherwise would. A Step's
+   `TaskParam` and `TaskRawParam` symbols are concrete once its Tasks are known, and a loop's once its strands are, and
+   they stay concrete if the Step or loop then fails, as the facts a Step already has remain when it is blocked behind a
+   failed dependency ([How a Step is bound](#how-a-step-is-bound)). So an output that reads only the `TaskParam` and
+   `TaskRawParam` symbols of a failed Step whose Tasks or strands were known when it failed is evaluated once the other
+   symbols it reads are concrete. This includes a Step whose Task enumeration group evaluates and whose later group then
+   fails, and a loop whose strand enumeration group evaluates and whose start group then fails for a strand ([RFC 0013
+   §Loop binding](0013-step-loops.md#loop-binding)), even in the same evaluation: whether the failing group's inputs
+   became concrete at the same moment or later, and when the scheduler evaluated the output, is timing that [When groups
+   are evaluated](#when-groups-are-evaluated) leaves to the scheduler, and does not decide whether the output is
+   evaluated. (If both groups are evaluated at Job creation, the failure fails Job creation instead.) An output not yet
+   evaluated that reads a symbol which a Step's failure keeps from being concrete (its `Output`, `RawOutput`, or
+   `TaskFailed`, or its `TaskParam` or `TaskRawParam` if its Tasks were not yet known), where the Step fails or can
+   never run because one of its dependencies failed, is not evaluated while that remains so (if a requeue later makes
+   the Step succeed, the output is evaluated then), and a scheduler SHOULD show it as unavailable, naming the Step,
+   rather than as pending. If the Step is `SKIPPED`, its symbols are `null` and the output is evaluated with them; a
+   `null` result means the output has no value, which is not an error. A Step whose *onFailure* is `CONTINUE` and one or
+   more of whose Tasks failed finally has not failed: it is `SUCCEEDED`, and an output is evaluated with its `null`
+   outputs as for a skipped Step, and with its `TaskFailed`. One that passes a `null` output through has no value; one
+   that reduces it, such as `sum(Steps.Train.Output.X)`, fails the Job as in item 3, unless it guards, as in
+   `sum(Steps.Train.Output.X) if not any(Steps.Train.TaskFailed) else null`. A Job that such an output has failed stays
+   failed, even if a later retry of a caught Task succeeds and the output then evaluates (item 5). A Step with zero
+   Tasks gives empty lists, so `min(Steps.P.Output.X)` fails the Job when the space is empty; write
    `min(Steps.P.Output.X) if len(Steps.P.Output.X) > 0 else null` where emptiness is expected (see [Design
    Choices](#6-an-empty-computed-parameter-space-is-a-zero-task-success)).
 5. **Re-runs.** Job outputs do not count as consumers for [RFC 0012 §Retries and

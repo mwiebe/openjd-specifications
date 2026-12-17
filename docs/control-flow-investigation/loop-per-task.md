@@ -441,11 +441,11 @@ A job output may read `Steps.<L>.Output.*`, `RawOutput.*`, `TaskParam.*` and `Ta
 with the types of [§2.1](#21-types), and never a body Step, as today. By RFC 0011 §Job outputs item 1, an output that
 reads only the loop's `TaskParam` is evaluated once strand enumeration has evaluated, at Job creation if that group is
 evaluated then, and an output that reads `Output` when the loop succeeds or is skipped. An output that reads only
-`TaskParam` is evaluated even when the start group then fails for a strand, since the strands are known by then (RFC
-0011 §Job outputs item 4). A job output over the loop's lists reduces them with ordinary EXPR, as in `sum([len(h) for h
-in Steps.act_loop.Output.Branches])` for the total iterations run. Zero strands give `[]`
-([§3.11](#311-zero-strands-and-strands-with-zero-iterations)), so `min(...)` over them fails the Job unless it guards,
-as for a zero-Task Step (RFC 0011 §Job outputs item 4).
+`TaskParam` is evaluated even if the loop then fails, including when its start group fails for a strand right after
+strand enumeration, since the strands are known by then (RFC 0011 §Job outputs item 4). A job output over the loop's
+lists reduces them with ordinary EXPR, as in `sum([len(h) for h in Steps.act_loop.Output.Branches])` for the total
+iterations run. Zero strands give `[]` ([§3.11](#311-zero-strands-and-strands-with-zero-iterations)), so `min(...)` over
+them fails the Job unless it guards, as for a zero-Task Step (RFC 0011 §Job outputs item 4).
 
 ### 3.8 `onFailure: CONTINUE` and `TaskFailed` on a body Step
 
