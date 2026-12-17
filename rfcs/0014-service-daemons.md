@@ -1247,20 +1247,20 @@ This section works through one application that uses both forms and RFC 0009's S
 whose parts are [ROS 2](https://docs.ros.org/en/jazzy/) nodes that talk over DDS. It is analysis, not normative text,
 and it proposes no schema change. Its conclusion is that the ports, variables, daemons, and Services of RFC 0009 and
 this RFC are enough to keep each run's nodes to themselves, through a pattern a queue can supply in one Environment
-Template, so that a Job Template that uses it writes one line for each Step or Service whose nodes join the run. The
-facts about ROS 2, DDS, and Zenoh below are from the public pages linked beside them, read in December 2026; the
-template in [The pattern](#the-pattern) passes `openjd check` on the prototype, and its form A variant runs under
-`openjd run` with a stand-in for the discovery server.
+Template, so that a Job Template that uses it writes one line for each Step, or `WITH_CONSUMERS` Service, whose nodes
+join the run. The facts about ROS 2, DDS, and Zenoh below are from the public pages linked beside them, read in December
+2026; the template in [The pattern](#the-pattern) passes `openjd check` on the prototype, and its form A variant runs
+under `openjd run` with a stand-in for the discovery server.
 
 ### The work cell
 
 A work cell, such as a robot arm that picks parts from a conveyor, is tested in simulation before it is built. A
 co-simulation runs the cell's parts as separate programs that exchange ROS 2 messages each control cycle: a physics
 simulator, such as Gazebo, which publishes the arm's joint states and the camera images; an arm controller; a model of
-the cell's programmable logic controller (PLC); models of the camera and the conveyor; a test driver that runs one
-scenario; and a recorder, such as `ros2 bag record`, that writes every topic to a file for later analysis. Each
-scenario is one Task. The parts often come from different vendors, in container images of their own, and a scenario is
-valid only if every part ran from its start to its end in step with the others.
+the cell's programmable logic controller (PLC); models of the camera and the conveyor; a test driver that steps the
+scenario the simulator is running; and a recorder, such as `ros2 bag record`, that writes every topic to a file for
+later analysis. Each scenario is one Task. The parts often come from different vendors, in container images of their
+own, and a scenario is valid only if every part ran from its start to its end in step with the others.
 
 ### How ROS 2 nodes find each other
 
@@ -1292,13 +1292,13 @@ Under DDS:
    whole graph through a server.
 4. **Shared memory needs the same host, as Fast DDS sees it.** Fast DDS sends data between participants on one host
    through shared memory, and decides that two participants share a host from their network interfaces. Two Docker
-   containers therefore use shared memory only when both run with `--network=host`, so they look like one host, and
-   `--ipc=host`, so they share the shared memory itself. Without host networking they fall back to UDP; with host
-   networking but separate IPC namespaces they take each other for the same host but cannot reach each other's
-   memory, and do not communicate
-   ([Fast DDS SHM in Docker](https://fast-dds.docs.eprosima.com/en/latest/docker/shm_docker.html)). A participant run by
-   a more privileged user, such as root, can leave others unable to write its segments
-   ([Shared Memory Transport](https://fast-dds.docs.eprosima.com/en/latest/fastdds/transport/shared_memory/shared_memory.html)).
+   containers therefore use shared memory when both run with `--network=host`, so they look like one host, and share an
+   IPC namespace, the host's with `--ipc=host` or one container's, so they share the shared memory itself. Without host
+   networking they fall back to UDP; with host networking but separate IPC namespaces they take each other for the same
+   host but cannot reach each other's memory, and do not communicate ([Fast DDS SHM in
+   Docker](https://fast-dds.docs.eprosima.com/en/latest/docker/shm_docker.html)). A participant run by a more privileged
+   user, such as root, can leave others unable to write its segments ([Shared Memory
+   Transport](https://fast-dds.docs.eprosima.com/en/latest/fastdds/transport/shared_memory/shared_memory.html)).
 5. **`rmw_zenoh` uses a router instead.** With ROS 2's Zenoh middleware, nodes find each other through a Zenoh router,
    `rmw_zenohd`, which listens on TCP port 7447 by default; a node connects to `tcp/localhost:7447`, multicast scouting
    is off, and `ZENOH_CONFIG_OVERRIDE` sets the endpoints. A router can connect to routers on other hosts. The domain
@@ -1314,42 +1314,22 @@ Under DDS:
 3. **The PLC, camera, and conveyor models**, each in its own image, are form B Services with
    `placement: WITH_CONSUMERS`, one instance on each host that runs the simulator.
 4. **A model that needs a GPU of its own**, such as a perception model, is an RFC 0009 `ANY_HOST` Service on a GPU host,
-   which raises the question of DDS across hosts ([Across hosts](#across-hosts)). It cannot join a graph whose
-   discovery server is a `WITH_CONSUMERS` Service (§9.10 constraint 1), so a cell with such a part uses one
-   discovery server for the Job, itself an `ANY_HOST` Service, whose graph joins every host's scenarios
-   (case 5 below).
+   which raises the question of DDS across hosts ([Across hosts](#across-hosts)). It is not given the address of a
+   discovery server that is a `WITH_CONSUMERS` Service (§9.10 constraint 1), so a cell with such a part uses one
+   discovery server for the Job, itself an `ANY_HOST` Service.
 5. **Readiness** is `openjd_service_ready`, which a part's launch wrapper prints once the node has advertised its
    topics, read by a `STDOUT` health check. A ROS 2 node does not print it itself.
 
-Every form shares a part across scenarios in some way, so which scenarios share what decides where each part goes. From
-the smallest case:
-
-1. **Within one Task.** Nothing is shared: the Task is the simulator, and its own process ends with it.
-2. **The Tasks of one Session, one after another.** They share every form A daemon of the Session and every Service the
-   Session uses, since a daemon runs until the Session exits its Environment, not until a Task ends
-   ([Daemons](../wiki/How-Jobs-Are-Run.md#daemons)).
-3. **Sessions on one host at the same time.** They share each form B host instance, and the graph of a per-host
-   discovery server. Each has its own form A daemons.
-4. **Sessions on one host one after another.** They share each form B host instance, which runs until the scope
-   completes and ends early only under `completedTasks: KEEP` once the host gets no more of the scope's Tasks (form B
-   item 4).
-5. **Sessions on different hosts.** They share each `ANY_HOST` Service, and the graph of a discovery server for the
-   whole Job.
-
-So no part but the Task itself is new for each scenario. A part that keeps a scenario's state must reset itself when a
-scenario starts, for example on a message from the test driver, wherever it runs; this is the cost this section does not
-remove. Case 3 is avoided by running one scenario at a time on each host, which a template does by making each Session
-take something the host has only one of, such as the GPU in the pattern below. With that and a per-host discovery
-server, the scenarios that run at the same time are on different hosts and in different graphs, and only the reset of
-case 2 and case 4 is left to the parts. Case 5 cannot be avoided by the specification. A discovery server for the whole
-Job joins the parts of every host's scenarios in one graph, and the parts must keep them apart themselves. A ROS
-namespace for each Session or host moves a node's relative topic names ([ROS
-arguments](https://docs.ros.org/en/jazzy/How-To-Guides/Node-arguments.html)), but not its absolute ones, such as
-`/clock` and `/tf`, which do not respect namespaces ([Topic and Service
-Names](https://design.ros2.org/articles/topic_and_service_names.html)) and must each be remapped too. And the Expression
-Language has no Session identifier to build such a namespace from, so a daemon's `onEnter` makes one up and exports it
-with `openjd_env`. One instance per Task Session, for a part with software of its own that the Sessions on a host should
-not share, is [Future Work](#future-work).
+Which scenarios share a part follows from where each form runs ([Choosing a form](#choosing-a-form)). A form A daemon
+serves every Task of its Session, one after another. A form B host instance serves every Session of the Job on its host
+that uses it, at once and one after another, until the scope completes or, under `completedTasks: KEEP`, the host gets
+no more of the scope's Tasks (form B item 4). An `ANY_HOST` Service serves every Session of the Job that uses it. So no
+part but the Task itself is new for each scenario, and a part that keeps a scenario's state must reset itself when a
+scenario starts, for example on a message from the test driver. A template keeps the scenarios that run at once on
+different hosts by making each Session take something a host has only one of, such as the GPU in the pattern below. A
+cell with an `ANY_HOST` part (item 4) needs a discovery server for the whole Job, whose graph joins the nodes of every
+scenario, and keeping them apart is then left to the parts. One instance per Task Session, for a part with software of
+its own that the Sessions on a host should not share, is [Future Work](#future-work).
 
 RFC 0009 also requires every Service to declare at least one port, which a DDS node does not have, since DDS chooses its
 own; the pattern's models declare a port for a status endpoint.
@@ -1366,38 +1346,43 @@ writes and by whether the mechanism is of use beyond DDS.
 
 The run's nodes find each other through a discovery server that the run starts, on a port the runtime or scheduler
 allocates, and that only they are told about. A daemon or Service runs `fastdds discovery` on its allocated UDP port,
-and an Environment sets `ROS_DISCOVERY_SERVER` to its address for every process that should join. A client of a server
+and an Environment sets `ROS_DISCOVERY_SERVER` to its address, so the server's clients are the processes that run
+with that Environment's variables: the Tasks of a Session that enters it, and the daemons of the Environments the
+Session enters after it. A process that is not given the address, such as a daemon of an Environment entered earlier,
+keeps to multicast discovery in its domain and is in no run's graph. A client of a server
 uses no multicast, and only the participants connected to the same server network discover each other (Fast DDS
 Discovery Server), so two runs with servers of their own stay apart whatever domain each uses. Which form runs the
-server decides which processes share a graph:
+server decides which processes are given its address:
 
-1. **Form A, in an Environment a Session requests.** One graph for each Session: its Tasks and its daemons. No Service
-   can join, because a daemon's port is read only in its own Environment.
-2. **Form B, a `WITH_CONSUMERS` Service with a client Environment.** One graph for each Job on each host: the Job's
-   Sessions there that request the client Environment, and its `WITH_CONSUMERS` Services that request it. An `ANY_HOST`
-   Service cannot request it (§9.10 constraint 1).
-3. **An `ANY_HOST` Service.** One graph for the whole Job across hosts, which needs the networking of
-   [Across hosts](#across-hosts). The scenarios that run on different hosts at once then share it, and keeping
-   them apart is left to the parts (case 5 of [How the work cell maps onto the
-   forms](#how-the-work-cell-maps-onto-the-forms)).
+1. **Form A, in an Environment a Session requests.** One server for each Session that requests it. No Service is
+   given its address, because a daemon's port is read only in its own Environment.
+2. **Form B, a `WITH_CONSUMERS` Service with a client Environment.** One server for each Job on each host, whose
+   address goes to the Job's Sessions there that request the client Environment, and to the Service Sessions there of
+   its `WITH_CONSUMERS` Services that request it. An `ANY_HOST` Service may not request it (§9.10 constraint 1).
+3. **An `ANY_HOST` Service.** One server for the whole Job, whose address any part can be given, which needs the
+   networking of [Across hosts](#across-hosts). Its graph joins the nodes of every scenario of the Job (see [How the
+   work cell maps onto the forms](#how-the-work-cell-maps-onto-the-forms)).
 
 The same shape serves `rmw_zenoh`: the daemon or Service runs `rmw_zenohd` listening on an allocated TCP port, and the
 Environment sets `ZENOH_CONFIG_OVERRIDE` to connect to it. Since nodes meet only through their router, two runs with
 separate routers do not meet.
 
-* **What a ROS 2 Job Template writes:** where a queue attaches the Environment Template of [The
-  pattern](#the-pattern), `ENV_PARAMS` and `EXPR` in its extensions and one `- environment: RosGraph` line in each
-  Step or Service whose nodes join. Where no queue supplies it, the template carries the same 34 lines itself.
+* **What a ROS 2 Job Template writes:** where a queue attaches the Environment Template of [The pattern](#the-pattern),
+  `ENV_PARAMS` and `EXPR` in its extensions and one `- environment: RosGraph` line in each Step, or `WITH_CONSUMERS`
+  Service, whose nodes join. Where no queue supplies it, the template carries the same 34 lines itself.
 * **Use beyond DDS:** none of it is specific to DDS. It is the general pattern of a rendezvous process whose
   address the parts of a run read: the same as a Zenoh router, a message broker, or the coordinator of RFC 0009's
   examples.
 * **New mechanism:** none.
 * **Weak points:** `ROS_DISCOVERY_SERVER` is Fast DDS's variable. ROS 2's own `ROS_STATIC_PEERS` adds unicast peers for
   every DDS middleware, but does not restrict discovery to them, so it does not keep runs apart (Improved Dynamic
-  Discovery). Other DDS implementations' own unicast peer settings have not been checked. Introspection tools may need a
-  Super Client profile. The nodes of every run on a host still bind the unicast ports of their domain, so a host with
-  many nodes in domain 0 can run out of that domain's block, which a template avoids by also setting `ROS_DOMAIN_ID`;
-  that only spreads the ports, and is not needed for isolation. It is one more process for each graph.
+  Discovery). Other DDS implementations' own unicast peer settings have not been checked. Introspection tools, and a
+  recorder of every topic, need a Super Client, which Fast DDS's `ROS_SUPER_CLIENT` variable gives ([environment
+  variables](https://fast-dds.docs.eprosima.com/en/latest/fastdds/env_vars/env_vars.html)); the pattern's recorder sets
+  it. The nodes of every run on a host still bind the unicast ports of their domain, so a host with many nodes in domain
+  0 can run out of that domain's block, which a template may avoid by also setting `ROS_DOMAIN_ID`, probably for the
+  server too, since a server and its clients are participants of a domain; that only spreads the ports, is not needed
+  for isolation, and has not been tried. It is one more process for each graph.
 
 #### Option 2: a value the runtime allocates from a range the template declares
 
@@ -1448,13 +1433,12 @@ submitted twice always clashes. And not every one of the 102 is as good as anoth
 
 Option 1, which needs no change to this RFC or RFC 0009. It isolates by construction rather than by a number that must
 be unique on a subnet, it works with host networking, and it is the only one of the three that also reaches across
-hosts, with an `ANY_HOST` server (item 3), though that graph joins every host's scenarios, which the parts must then
-keep apart themselves. Its cost against Option 2, about 34 lines and one process, falls once on the queue's Environment
-Template rather than on each Job Template. What Option 2 would give, a number with no process, is worth having for a use
-that has no rendezvous process to run; it is [Future Work](#future-work), written out above with the rules it would
-still need. This recommendation should be revisited if a ROS 2 middleware that matters to OpenJD users has no discovery
-server or router, or if a second use of host-unique values appears. NVIDIA OSMO's ROS 2 cookbook uses Option 1 across
-hosts (see [Prior Art](#prior-art)).
+hosts, with an `ANY_HOST` server (item 3), whose graph joins every scenario of the Job. Its cost against Option 2, about
+34 lines and one process, falls once on the queue's Environment Template rather than on each Job Template. What Option 2
+would give, a number with no process, is worth having for a use that has no rendezvous process to run; it is [Future
+Work](#future-work), written out above with the rules it would still need. This recommendation should be revisited if a
+ROS 2 middleware that matters to OpenJD users has no discovery server or router, or if a second use of host-unique
+values appears. NVIDIA OSMO's ROS 2 cookbook uses Option 1 across hosts (see [Prior Art](#prior-art)).
 
 ### The pattern
 
@@ -1579,6 +1563,8 @@ steps:
     stepEnvironments:
       # Form A daemons in the simulator's own image, one per Session, entered once both models are READY.
       - name: Recorder
+        variables:
+          ROS_SUPER_CLIENT: "TRUE"  # A recorder of every topic needs all of the server's discovery data.
         healthCheck:
           type: STDOUT
         script:
@@ -1600,17 +1586,17 @@ steps:
           args: ["--scenario", "{{ Task.Param.Scenario }}", "--lockstep"]
 ```
 
-Where every part of a scenario can run in the Session, as form A daemons, and each Session should be a graph of its own,
-the queue supplies a form A server instead, and a Step requests `RosSessionGraph` in the same way. Where a Docker
-Environment wraps the Session, the daemon and its probe run in the Session's container, so its image needs `fastdds`
-and `ss`, and `127.0.0.1` reaches the Tasks where the wrapper runs a Session's wrapped actions in one network namespace,
-as §4.3.1 says it should:
+Where every part of a scenario can run in the Session, as form A daemons, and each Session should have a server of its
+own, the queue supplies a form A server instead, and a Step requests `RosSessionGraph` in the same way. Where a Docker
+Environment wraps the Session and the queue attaches `RosSessionGraph` after it, the daemon and its probe run in the
+Session's container, so its image needs `fastdds` and `ss`, and `127.0.0.1` reaches the Tasks where the wrapper runs a
+Session's wrapped actions in one network namespace, as §4.3.1 says it should:
 
 ```yaml
 specificationVersion: "environment-2023-09"
 extensions: [ENV_DAEMON, ENV_PARAMS, EXPR]
 environment:
-  # One discovery server for each Session that requests it: only that Session's Task and daemons join its graph.
+  # One discovery server for each Session that requests it, for the processes that run with these variables.
   name: RosSessionGraph
   activation: ON_REQUEST
   ports:
@@ -1633,17 +1619,17 @@ environment:
 ### Containers, shared memory, and users
 
 The Docker Environment the work cell uses decides whether the parts meet at all. Each part in a container of its own
-reaches a loopback `connectAddress` only where neither side has a network namespace of its own (form B item 3), and
-Fast DDS uses shared memory between containers only with host networking and a shared IPC namespace, and only where
-no part runs as a more privileged user than the others. So a queue that runs co-simulations needs a Docker Environment
-that can run a Session's and a Service Session's containers with host networking, the host's IPC namespace, and one
-user. The Docker sample in this repository runs its containers as one user, but offers neither host networking nor the
-host's IPC namespace. Without host networking the parts still meet through the discovery server's host address, which
-a scheduler gives when it cannot tell, but send their data over UDP. Host networking without the host's IPC namespace is
-worse: Fast DDS then fails to deliver between containers. So the two modes go together, or the template turns Fast
-DDS's shared memory transport off. None of this changes
-the specification: it is a property of the queue's Docker Environment, which Environment Name Conventions could name
-in a later revision with parameters for the network and IPC modes.
+reaches a loopback `connectAddress` only where neither side has a network namespace of its own (form B item 3), and Fast
+DDS uses shared memory between containers when they have host networking and a shared IPC namespace, and that can fail
+where a part runs as a more privileged user than the others. So a queue whose co-simulations should use shared memory
+needs a Docker Environment that can run a Session's and a Service Session's containers with host networking, the host's
+IPC namespace, and one user. The Docker sample in this repository runs its containers as one user, but offers neither
+host networking nor the host's IPC namespace. Without host networking the parts still meet through the discovery
+server's host address, which a scheduler gives when it cannot tell, but send their data over UDP. Host networking
+without the host's IPC namespace is worse: Fast DDS then fails to deliver between containers. So the two modes go
+together, or the template turns Fast DDS's shared memory transport off. None of this changes the specification: it is a
+property of the queue's Docker Environment, which Environment Name Conventions could name in a later revision with
+parameters for the network and IPC modes.
 
 ### Start order
 
@@ -1962,7 +1948,7 @@ See [No shared directory for form B in this RFC](#no-shared-directory-for-form-b
 * **Excluding a host.** For a `WITH_CONSUMERS` Service, an option to stop sending Tasks to a host whose instance has no
   restarts left and carry on on other hosts, with a bound on how many hosts may fail before the Service is FAILED.
 * **One instance per Task Session.** Another `placement` value, for a daemon that needs software of its own and state
-  that no other Session may share, such as a model in a co-simulation that keeps one scenario's state.
+  that no other Session may share, such as a model in a co-simulation that keeps one Session's state.
 * **Probing a wrapped daemon's ports.** A wrapped daemon may not use a `TCP_CONNECT` probe today. A runtime could run
   the probe through the wrapper, or a wrapper could be given the daemon's ports, as `WrappedService.Ports` gives a
   Service's, to forward them, and the rule could then be lifted.
