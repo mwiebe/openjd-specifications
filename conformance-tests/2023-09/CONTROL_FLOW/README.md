@@ -5,18 +5,18 @@ Conformance tests for the draft `CONTROL_FLOW` extension defined in
 [RFC 0012 — Step Output Variables](../../../rfcs/0012-step-output-variables.md), and
 [RFC 0013 — Step Loops](../../../rfcs/0013-step-loops.md).
 
-> **Status.** There are 663 tests: 4 in `env_templates`, 332 in `job_templates`, and 327 in
-> `jobs`. Every Job Template that lists `CONTROL_FLOW` lists `ENV_PARAMS`, except
+> **Status.** There are 663 tests: 4 in `env_templates`, 332 in `job_templates`, and 327
+> in `jobs`. Every Job Template that lists `CONTROL_FLOW` lists `ENV_PARAMS`, except
 > `1.1--control-flow-without-env-params`, because a Job Template that lists `CONTROL_FLOW`
 > must also list `ENV_PARAMS` and `EXPR` (RFC 0011 Design Choice 13). The `CONTROL_FLOW`
-> prototype of openjd-rs, built on its `ENV_PARAMS` prototype, passes every test here.
-> No released implementation supports `CONTROL_FLOW` yet. The `ENV_PARAMS` prototype of openjd-rs checked
-> the `ENV_PARAMS` parts of the new Environment tests whose only other `CONTROL_FLOW` feature
-> is a Step's `enableIf` that reads Job Parameters: with `CONTROL_FLOW` and that `enableIf`
-> removed, it reports every check that the test defers for a Step not known to be enabled, and
-> with that Step removed, the rest of the Job runs. The tests were written from the RFC text.
-> If a test and the RFC disagree, the RFC wins: fix the test, or raise the question on the
-> RFC.
+> prototype of openjd-rs, built on its `ENV_PARAMS` prototype, passes every test here. No
+> released implementation supports `CONTROL_FLOW` yet. The `ENV_PARAMS` prototype of
+> openjd-rs checked the `ENV_PARAMS` parts of the new Environment tests whose only other
+> `CONTROL_FLOW` feature is a Step's `enableIf` that reads Job Parameters: with
+> `CONTROL_FLOW` and that `enableIf` removed, it reports every check that the test defers
+> for a Step not known to be enabled, and with that Step removed, the rest of the Job
+> runs. The tests were written from the RFC text. If a test and the RFC disagree, the RFC
+> wins: fix the test, or raise the question on the RFC.
 
 ## What this extension does
 
@@ -364,7 +364,7 @@ and its section.
   outputs and `TaskParam`; a body Step's `enableIf`, range, and Step Environment reading
   `Loop.Param.*`; a chunked body Step per strand; a caught failure in one strand; a consumer
   that fans out over `TaskParam` and indexes the outputs; a mapped `PATH` loop parameter; a
-  range that repeats a value, giving one strand per element with its own outputs
+  list range that repeats a value, giving one strand per element with its own outputs
   (`3.8.5--strand-repeated-range-value`); and the 1 MiB floor on loop values held per
   strand, for two strands and for 16, which a limit on the whole loop's values may not
   refuse (`3.8.5--strand-loop-values-1mib-each-many-strands`, which assumes a strand limit

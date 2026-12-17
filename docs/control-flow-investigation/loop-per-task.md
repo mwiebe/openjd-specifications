@@ -86,9 +86,10 @@ outputVariables: [ <LoopOutputVariableDefinition>, ... ] # @optional
 an error, because a loop has no Tasks to group into chunks. Its *taskParameterDefinitions* are `INT`, `FLOAT`, `STRING`
 and `PATH` parameters, with the same `range` forms, and its optional *combination* has the same grammar. The names are
 those of a Step's Task parameters: `<Identifier>`s, unique within the space. They may repeat the names of body Steps'
-own Task parameters, which are read as `Task.Param.*`, a different scope. A range may repeat a value, as a Step's may:
-`range: [1, 1, 2]` gives three strands, two with the value 1, and strands are identified by their position in the
-space's iteration order, not by their values (RFC 0013 §`<StepLoop>` item 5).
+own Task parameters, which are read as `Task.Param.*`, a different scope. A `range` given as a list, or computed, may
+repeat a value, as a Step's may (a range expression cannot): `range: [1, 1, 2]` gives three strands, two with the value
+1, and strands are identified by their position in the space's iteration order, not by their values (RFC 0013
+§`<StepLoop>` item 5).
 
 I call the combinations **strands** rather than instances or Tasks. RFC 0013 already uses "instance" for a body Step
 instance, and a strand is not a Task: it runs no script and has no state of its own beyond its loop values. The name
@@ -922,7 +923,7 @@ was missing). One violation per `.invalid` file, and job tests that fail asserte
 markers, as the README's *Loop failures* convention says; no expected marker comes from a strand that need not run. 32
 template tests, one of which, `3.8--loop-with-parameter-space`, replaces a test that expected the field rejected, and 29
 job tests: 60 new tests, for 661 in the directory (601 before). The template tests list the rule each checks in their
-header comment, and so do the job tests. A later change added two job tests, for 663:
+header comment, and so do the job tests. Two more job tests bring the directory to 663:
 `3.8.5--strand-repeated-range-value`, a range that repeats a value, and
 `3.8.5--strand-loop-values-1mib-each-many-strands`, 16 strands of 1 MiB each, which a limit on the whole loop's values
 may not refuse.
@@ -1020,7 +1021,7 @@ or a failed run pass without testing their rule, as the `onFailure` tests did be
 * **The per-strand 1 MiB floor**, against one 1 MiB for the loop shared by its strands. Per strand follows RFC 0012's
   per-Task floor and makes a strand's limit independent of how many strands there are; shared would keep a loop's memory
   independent of its strand count, but make a template that fits with 10 strands fail with 1,000. RFC 0013 §Limits item
-  6 now says a whole-loop limit may not refuse what the strand maximum admits.
+  6 says a whole-loop limit may not refuse what the strand maximum admits.
 * **`maxStrands`**, rejected in [§4.1](#41-in-the-specification); cheap to add.
 * **The `LAST` ban on `while` loops** ([§2.3](#23-two-typing-bans)), against typing the output `list[T]?`.
 * **Names**: strand, `Loop.Param.*`, `RawLoop.Param.*` (or `Loop.RawParam.*`), and `TaskParam` on a loop.
