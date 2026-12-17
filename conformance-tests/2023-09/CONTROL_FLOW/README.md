@@ -73,10 +73,10 @@ and its section.
   Working Directory, BOM and multi-line JSON, trailing-whitespace trimming, escapes via an
   absolute path, `..`, or a symbolic link, missing file, directory, not exactly one JSON
   value, NUL, invalid UTF-8, empty path, one element per `APPEND` directive, the 1 MiB
-  floor (an `@` file of exactly 1,048,576 bytes), a limit on a Step's total output values
-  that must not refuse 16 Tasks each at the floor
-  (`3.7.1--file-value-1mib-each-many-tasks`, which assumes a limit of at least 16 Tasks per
-  Step), and reading the file when the directive is processed.
+  floor (an `@` file of exactly 1,048,576 bytes), with no limit on a Step's total output
+  values refusing 16 Tasks each at the floor (`3.7.1--file-value-1mib-each-many-tasks`,
+  which assumes a limit of at least 16 Tasks per Step), and reading the file when the
+  directive is processed.
 - **Which Actions may print a directive** (`jobs/3.7.1--directive-*`): only `onRun` of a
   Step with `outputVariables`; Job/Step Environment `onEnter` and other Steps fail; an
   Environment Template's actions and a non-`CONTROL_FLOW` Job see ordinary output; a

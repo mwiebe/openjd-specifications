@@ -1415,8 +1415,9 @@ A loop is bound by RFC 0011's rules for a Step (see
 order:
 
 1. **Enablement:** *enableIf*.
-2. **Bound:** *maxIterations*. It references no `Steps.*` symbol, so its inputs are those of the enablement group, and
-   it is evaluated as soon as *enableIf* is decided `true`. A value outside 1 to 1,000 is an error.
+2. **Bound:** *maxIterations*. It references no `Steps.*` symbol, so its inputs are those of the enablement group. A
+   scheduler MUST evaluate it as soon as *enableIf* is decided `true`, before any other group of the loop. A value
+   outside 1 to 1,000 is an error.
 3. **Strand enumeration**, for a loop with a *parameterSpace*: the *parameterSpace*, evaluated as a Step's Task
    enumeration group is ([RFC 0011 §How a Step is bound](0011-control-flow.md#how-a-step-is-bound)), with the same
    checks of its ranges, and a scheduler's limit on strands ([Limits](#limits) item 6) in place of its limits on Tasks:
@@ -1727,10 +1728,13 @@ instance `SUCCEEDED`, as RFC 0012 says, so it never fails the loop and the bound
    creation, while each of its strands stays within item 4's 1 MiB, for any number of strands that this maximum admits
    (any number, if the scheduler has none). Such a scheduler bounds a loop's memory with this maximum. A strand that
    exceeds its own limit under item 4 still fails the loop. Limits on values computed from loop values still apply, and
-   exceeding one fails what that limit says: EXPR's memory limit on an expression that reads them (item 5 and [RFC 0011
-   §Limits](0011-control-flow.md#limits) item 2), and the limit on job output values ([RFC 0011 §Job
-   outputs](0011-control-flow.md#job-outputs) item 7). The loop's work is bounded by the number of strands times
-   *maxIterations* times the Tasks of an iteration's body Step instances, and is known once the strands are.
+   exceeding one fails what that limit says. A value that an expression or format string evaluates, including one that
+   only reads a loop variable or loop output, is such a value, and exceeding a limit on it fails what evaluated it.
+   These limits include EXPR's memory limit on an expression that reads them (item 5 and [RFC 0011
+   §Limits](0011-control-flow.md#limits) item 2), the limit on job output values ([RFC 0011 §Job
+   outputs](0011-control-flow.md#job-outputs) item 7), and another loop's limit on its own values (item 4). The loop's
+   work is bounded by the number of strands times *maxIterations* times the Tasks of an iteration's body Step instances,
+   and is known once the strands are.
 
 #### Composition with other extensions
 
