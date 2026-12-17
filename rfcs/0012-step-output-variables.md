@@ -269,6 +269,10 @@ checked as its Tasks report values. A discovery Step that finds a million keys f
 a message naming the constraint, rather than producing a consumer that fails later with a less obvious error.
 Airflow's `max_map_length`, which fails the producing task, is the precedent.
 
+Because the bound is per attempt, a scheduler bounds the output values of a Step or a Job with its Task count limits,
+not by refusing values that are within each attempt's 1 MiB ([Limits](#limits) item 3), as a loop's values over its
+strands are bounded with a strand count limit ([RFC 0013 §Limits](0013-step-loops.md#limits) item 6).
+
 ### 5. `PATH` values are stored in the submission path context
 
 A `PATH` that a Task reports names a location on its worker. A consumer on another host, or the submitter reading a
@@ -805,7 +809,15 @@ Output values are stored, logged, and may be displayed, so they are not redacted
    value, or a `PATH` element under `APPEND`, the larger of its reported bytes and the JSON serialization of its stored
    form (see [RFC 0011 §Limits](0011-control-flow.md#limits)) counts. A directive that takes the size over the runtime's
    limit is invalid.
-3. A producer's constraint properties bound its values. A scheduler SHOULD encourage authors to declare `maxLength` on
+3. A runtime's or scheduler's limit on the total size of output values over a Step's Tasks, or on output values over
+   several Steps or the whole Job, or any limit that counts output values together with other values, MUST NOT, on
+   account of the output values, fail a Task attempt, its Step, or the Job while each Task attempt stays within item 2's
+   1 MiB, for any number of Tasks that the scheduler's maximum numbers of Tasks per Step and per Job ([RFC 0011
+   §Limits](0011-control-flow.md#limits) item 1) admit (any number, if the scheduler has none). Such a scheduler bounds
+   the memory of output values with those maximums. A Task attempt that exceeds the runtime's own limit under item 2
+   still fails. An expression that reads output values is still evaluated under EXPR's memory limit (RFC 0011 §Limits
+   item 2), so a consumer that reads many Tasks' values at once can exceed it and fail.
+4. A producer's constraint properties bound its values. A scheduler SHOULD encourage authors to declare `maxLength` on
    list outputs that feed a parameter space, and on `APPEND` outputs.
 
 #### Retries and re-runs
