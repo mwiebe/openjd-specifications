@@ -2233,8 +2233,8 @@ its Tasks fail finally: it ends `SUCCEEDED`, and a group that reads it is evalua
   evaluating one group can make another Step's inputs concrete in turn. A scheduler that evaluates a group later than it
   could reaches the same outcome for that Step, except under a per-Job Task limit ([Limits](#limits) item 1), but it
   shows that Step's Tasks and host requirements later and reports an error later, so other Steps may run first (which
-  other Steps run before a Job fails depends on timing; partial completion is out of scope). When a group other than its
-  Task enumeration group fails, whether the Step's Tasks were known before the failure can also differ ([Job
+  other Steps run before a Job fails depends on timing; partial completion is out of scope). When its host selection or
+  remaining group fails, whether the Step's Tasks were known before the failure can also differ ([Job
   outputs](#job-outputs) item 4). A Step whose error is found late may by then be blocked behind a failed producer
   rather than `FAILED`; it never runs in either case.
 
@@ -2521,24 +2521,24 @@ an expression over the Job's parameters and its Steps' outputs. A Task never wri
    creation instead.) Once the Tasks or strands are known, neither the order in which the groups' inputs arrived nor
    when the scheduler evaluates the output decides whether the output is evaluated. A Step that fails before its Task
    enumeration group has evaluated, including a failure in that group itself, has no known Tasks, and its `TaskParam` is
-   not concrete, since none of its groups is evaluated once it has failed ([How a Step is bound](#how-a-step-is-bound)
-   item 3). Its host selection and remaining groups can be evaluated before its Task enumeration group when their inputs
-   are concrete first, so whether a Step that fails in one of them has known Tasks can depend on the order in which the
-   groups' inputs arrive and on when the scheduler evaluates them ([When groups are
-   evaluated](#when-groups-are-evaluated)). A loop's bound group reads only `Param.*`, so it is evaluated whenever the
-   loop's strand enumeration group can be, and before it, and the loop's start group is evaluated only after its strand
-   enumeration group. So whether a failed loop's strands were known when it failed does not depend on that order or
-   timing. An output not yet evaluated waits while any symbol it reads is not concrete. Of a Step that has failed, or
-   that can never run because one of its dependencies failed, the `Output`, `RawOutput`, and `TaskFailed` symbols are
-   not concrete, and nor are its `TaskParam` and `TaskRawParam` while its Tasks are not known. An output that waits on
-   such a symbol is not evaluated while that remains so, and a scheduler SHOULD show it as unavailable, naming the Step,
-   rather than as pending. If a requeue later makes the Step succeed, the output is evaluated then. A Step that can
-   never run may still have its Tasks become known, if the scheduler evaluates its Task enumeration group, which [When
-   groups are evaluated](#when-groups-are-evaluated) makes a SHOULD, so whether an output that reads only its
-   `TaskParam` is evaluated is up to the scheduler. If a Step the output reads is `SKIPPED`, its symbols are `null` and
-   the output is evaluated with them; a `null` result means the output has no value, which is not an error. A Step whose
-   *onFailure* is `CONTINUE` and one or more of whose Tasks failed finally has not failed: it is `SUCCEEDED`, and an
-   output is evaluated with its `null` outputs as for a skipped Step, and with its `TaskFailed`. One that passes a
+   not concrete, since none of its other groups is evaluated once it has failed ([How a Step is
+   bound](#how-a-step-is-bound) item 3). Its host selection and remaining groups can be evaluated before its Task
+   enumeration group when their inputs are concrete first, so whether a Step that fails in one of them has known Tasks
+   can depend on the order in which the groups' inputs arrive and on when the scheduler evaluates them ([When groups are
+   evaluated](#when-groups-are-evaluated)). A loop's bound group references no `Steps.*` symbol, so it is evaluated
+   whenever the loop's strand enumeration group can be, and before it, and the loop's start group is evaluated only
+   after its strand enumeration group. So whether a failed loop's strands were known when it failed does not depend on
+   that order or timing. An output not yet evaluated waits while any symbol it reads is not concrete. Of a Step that has
+   failed, or that can never run because one of its dependencies failed, the `Output`, `RawOutput`, and `TaskFailed`
+   symbols are not concrete, and nor are its `TaskParam` and `TaskRawParam` while its Tasks are not known. An output
+   that waits on such a symbol is not evaluated while that remains so, and a scheduler SHOULD show it as unavailable,
+   naming the Step, rather than as pending. If a requeue later makes the Step succeed, the output is evaluated then. A
+   Step that can never run may still have its Tasks become known, if the scheduler evaluates its Task enumeration group,
+   which [When groups are evaluated](#when-groups-are-evaluated) makes a SHOULD, so whether an output that reads only
+   its `TaskParam` is evaluated is up to the scheduler. If a Step the output reads is `SKIPPED`, its symbols are `null`
+   and the output is evaluated with them; a `null` result means the output has no value, which is not an error. A Step
+   whose *onFailure* is `CONTINUE` and one or more of whose Tasks failed finally has not failed: it is `SUCCEEDED`, and
+   an output is evaluated with its `null` outputs as for a skipped Step, and with its `TaskFailed`. One that passes a
    `null` output through has no value; one that reduces it, such as `sum(Steps.Train.Output.X)`, fails the Job as in
    item 3, unless it guards, as in `sum(Steps.Train.Output.X) if not any(Steps.Train.TaskFailed) else null`. A Job that
    such an output has failed stays failed, even if a later retry of a caught Task succeeds and the output then evaluates

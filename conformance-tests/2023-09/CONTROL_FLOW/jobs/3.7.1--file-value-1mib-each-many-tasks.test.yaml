@@ -1,10 +1,10 @@
-# RFC 0012 §Limits items 2 and 3: a limit on the total size of a Step's output values may
+# RFC 0012 §Limits items 2 and 3: a limit on the total size of a Step's output values must
 # not refuse a Step whose Tasks each report no more than 1 MiB, for a Task count the Task
 # limits admit; a scheduler bounds the memory of output values by limiting Tasks. Each of 16
 # Tasks reports an @ file of exactly 1,048,576 bytes, a JSON string of 1,048,574 characters
 # and its two quotes, so the Step holds 16 MiB. The test assumes a limit of at least 16 Tasks
 # per Step, as the other tests assume their counts, and so checks the rule only up to 16
-# Tasks. C does not read V, which EXPR's memory limit may not admit.
+# Tasks. C does not read V, which EXPR's memory limit might not admit.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:
