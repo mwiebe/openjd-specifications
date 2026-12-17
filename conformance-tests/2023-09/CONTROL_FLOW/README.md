@@ -367,8 +367,9 @@ and its section.
   range that repeats a value, giving one strand per element with its own outputs
   (`3.8.5--strand-repeated-range-value`); and the 1 MiB floor on loop values held per
   strand, for two strands and for 16, which a limit on the whole loop's values may not
-  refuse (`3.8.5--strand-loop-values-1mib-each-many-strands`). No test depends on the order
-  in which strands run: an expected marker comes only from a strand that must run.
+  refuse (`3.8.5--strand-loop-values-1mib-each-many-strands`, which assumes a strand limit
+  of at least 16). No test depends on the order in which strands run: an expected marker
+  comes only from a strand that must run.
 - **Running loops** (`jobs/3.8.5--*`): `until` after each iteration, with `APPEND`
   history, `LAST` final value, and `Loop.Iteration` from 0; `while` before each iteration,
   including zero iterations (`LAST` is `null`, `APPEND` is `[]`), and an `APPEND` output's

@@ -1123,13 +1123,13 @@ Where:
    `LIST[PATH]` parameters), `RawParam.*`, `Job.Name`, `Job.EnvNames`, `Step.Name` (the loop's name), and the `Steps.*`
    symbols of the loop's dependencies (see [`Steps.*` in and around a loop](#steps-in-and-around-a-loop)). It may not
    reference `Loop.*`, `RawLoop.*`, the body's Steps, `Task.*`, `Session.*`, or names bound by `let`. As in a Step's, a
-   range may repeat a value: neither the base specification nor RFCs 0011 to 0013 nor the `TASK_CHUNKING` extension
-   require a Task parameter's values to be distinct, except for the `CHUNK[INT]` parameter of a Step that declares
-   *outputVariables* ([RFC 0012 §Chunked Steps](0012-step-output-variables.md#chunked-steps)), which a loop cannot have.
-   Each repetition is its own combination, so `range: [1, 1, 2]` gives three strands, two of them with the value 1, each
-   with its own iterations and its own element of each loop output and of `TaskParam`. Strands are identified by their
-   position in parameter-space iteration order, not by their values (see [Terminology](#terminology)). Without a
-   *parameterSpace*, the loop has one strand.
+   range may repeat a value: no rule of the base specification or its extensions requires a Task parameter's values to
+   be distinct, except RFC 0012's rule for the `CHUNK[INT]` parameter of a Step that declares *outputVariables* ([RFC
+   0012 §Chunked Steps](0012-step-output-variables.md#chunked-steps)), which a loop cannot have. Each repetition is its
+   own combination, so `range: [1, 1, 2]` gives three strands, two of them with the value 1, each with its own
+   iterations and its own element of each loop output and of `TaskParam`. Strands are identified by their position in
+   parameter-space iteration order, not by their values (see [Terminology](#terminology)). Without a *parameterSpace*,
+   the loop has one strand.
 6. *loop* — The loop's variables, condition, bound, and body. See [`<LoopDefinition>`](#loopdefinition).
 7. *outputVariables* — The loop's outputs. See
    [`<LoopOutputVariableDefinition>`](#loopoutputvariabledefinition). Constraints:
@@ -1721,9 +1721,9 @@ instance `SUCCEEDED`, as RFC 0012 says, so it never fails the loop and the bound
    §Range length](0011-control-flow.md#range-length)). A scheduler's limit on the total size of a loop's values over all
    its strands, or on loop values over several loops or the whole Job, MUST NOT refuse a loop at a strand's binding or
    boundary while each of its strands stays within item 4's 1 MiB, for any number of strands that this maximum admits
-   (any number, if the scheduler has none): a scheduler bounds the memory of a loop's values by this maximum, which is
-   checked at strand enumeration with a message that names it. A strand that exceeds its own limit under item 4 still
-   fails the loop. The loop's work is bounded by the number of strands times *maxIterations* times the Tasks of an
+   (any number, if the scheduler has none). A scheduler bounds the memory of a loop's values by this maximum instead,
+   which is checked at strand enumeration with a message that names it. A strand that exceeds its own limit under item 4
+   still fails the loop. The loop's work is bounded by the number of strands times *maxIterations* times the Tasks of an
    iteration's body Step instances, and is known once the strands are.
 
 #### Composition with other extensions
