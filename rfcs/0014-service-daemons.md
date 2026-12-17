@@ -31,7 +31,15 @@ the `COLOCATED_SERVICE` extension, an RFC 0009 Service with `placement: WITH_CON
 each host that runs Tasks in its scope, so it can enter Environments of its own, such as a container with its own image,
 and still serve its consumers on the same host, one instance per host shared by the Job's Sessions there.
 
+Neither form is specific to one protocol: a ROS 2 co-simulation over DDS, analyzed in [its own
+section](#ros-2-co-simulation-over-dds), keeps its runs apart with a discovery server run as a daemon or a Service, on a
+port and through variables that the two forms already provide.
+
 ## Basic Examples
+
+The first three examples use form A, the fourth form B, and the fifth both forms with RFC 0009 Services. [Choosing a
+form](#choosing-a-form) says when to use which, and [ROS 2 Co-simulation over DDS](#ros-2-co-simulation-over-dds) works
+through a robot work cell whose parts talk over DDS.
 
 ### An asset cache in a Step Environment
 
@@ -595,6 +603,14 @@ in that ranking belong beside each runtime, and the policy and the renderer on G
 simulator with both forms and RFC 0009 Services](#a-driving-simulator-with-both-forms-and-rfc-0009-services) shows such
 a Job.
 
+Robotics co-simulation has the same shape, with a protocol that finds its peers on its own. A robot work cell, such as
+an arm that picks parts from a conveyor, is tested by running its physics simulator, its arm controller, models of its
+PLC, camera, and conveyor, a test driver, and a recorder together as ROS 2 nodes that exchange messages each control
+cycle, several of them in container images of their own. ROS 2's default middleware, DDS, discovers peers by multicast
+within a numbered domain, so two such runs on one host or one subnet join each other's graph unless something keeps
+them apart. [ROS 2 Co-simulation over DDS](#ros-2-co-simulation-over-dds) maps such a cell onto the two forms and RFC
+0009, and shows the pattern that keeps runs apart.
+
 ### How common these needs are
 
 Each of the five needs above is a pattern in common tools rather than one company's way of working: per-node caches such
@@ -624,6 +640,25 @@ unless another page is named.
 | **Placement** | Where the scheduler runs a Service: `ANY_HOST`, RFC 0009's one instance on a host it chooses, or `WITH_CONSUMERS`, an instance on each host that runs Tasks in the Service's scope ([§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service)). |
 | **Host instance** | For a `WITH_CONSUMERS` Service, its instances on one Worker Host, with their Service Sessions, state, and count of restarts. |
 | **Form A, form B** | Used in this RFC only: the daemon of an Environment (`ENV_DAEMON`), and the Service placed with its consumers (`COLOCATED_SERVICE`). |
+
+### Choosing a form
+
+The two forms differ in where they live, form A in `<Environment>` and form B in `<Service>`, but an author's first
+question is which one to use. Two things decide it. Does the daemon run the Tasks' own software, or a stack of its own?
+And should a Job's Sessions on one host share one instance? Form A runs one daemon in each Session, so a host that runs
+several Sessions of a Job at once runs one for each, while form B runs one instance on each host for each Job. A daemon
+with software of its own is form B; so is one that the Sessions on a host should share, such as a license proxy that
+should be the server's one client per host or a model that should be in a GPU's memory once, even when it could use the
+Tasks' software, which its Service Session can enter too. Every other daemon is simpler in form A.
+
+| How many instances | With the Tasks' software | With software of its own |
+|---|---|---|
+| One in each Session | Form A | None in this RFC (see [Future Work](#future-work)) |
+| One on each host for each Job, shared by its Sessions there | Form B, whose Service Session enters the Tasks' Environments | Form B |
+| One for the Job, on a host the scheduler chooses | RFC 0009 `ANY_HOST` Service | RFC 0009 `ANY_HOST` Service |
+
+A Job can use all three rows at once, as the driving simulator example does, within the rules of [How the forms
+combine with RFC 0009 Services](#how-the-forms-combine-with-rfc-0009-services).
 
 ### Extension names and the documents that list them
 
@@ -706,7 +741,7 @@ Service's `onRun` and `onHealthCheck`, and a note that a timeout on `onDaemonRun
 expiry is a failure of the daemon unless the Session has begun to exit the Environment, and that each wrap hook has the
 default of the daemon action it wraps, as RFC 0009 says of its `onWrapService*` hooks.
 
-### Reading a daemon's ports
+#### Reading a daemon's ports
 
 A port's number is `Env.Port.<name>`, an `int`, readable only in the Environment that declares the port: its
 *variables*, its script's `let`, its actions' *command* and *args*, and its embedded files. The Environment passes the
@@ -720,7 +755,7 @@ a row for the daemon's numbers resolved at Job creation and lists `Env.Port.*` a
 and known at task execution. The Expression Language adds an [Environment Daemon
 Symbols](../wiki/2026-02-Expression-Language.md#environment-daemon-symbols) table.
 
-### Wrap hooks
+#### Wrap hooks
 
 Under `WRAP_ACTIONS`, a Docker or remote-launcher Environment wraps the actions of the Environments entered after it.
 [§4.3](../wiki/2023-09-Template-Schemas.md#43-environmentactions) item 9 adds `onWrapDaemonRun` and
@@ -744,7 +779,7 @@ which connects from the Worker Host (see [A wrapped daemon has no `TCP_CONNECT`
 probe](#a-wrapped-daemon-has-no-tcp_connect-probe)). §4's list of format string scopes extends the scope rule for
 `WrappedEnv.*` to the new hooks.
 
-### Messages
+#### Messages
 
 The [Stdout/Stderr Messages](../wiki/How-Jobs-Are-Run.md#stdoutstderr-messages) section of How Jobs Are Run says that
 `openjd_fail` from `onDaemonRun` is a failure of the daemon unless the Session has begun to exit its Environment, that
@@ -802,6 +837,32 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
 8. **Dependents.** A `WITH_CONSUMERS` Service uses the host instance on its own host of a `WITH_CONSUMERS` Service it
    depends on, and RFC 0009's handling of the dependents of a new Service Session applies per host.
 
+### How the forms combine with RFC 0009 Services
+
+What waits for what follows from rules that already exist: §4.6's gate, which holds back what a Session does after a
+daemon's Environment until the daemon is READY, and How Jobs Are Run's [Service
+lifecycle](../wiki/How-Jobs-Are-Run.md#service-lifecycle) constraint 3, which holds back the Environments that list a
+Service, and the Step Environments of a Step that lists one, until the Service is READY. From the smallest case:
+
+1. **A daemon after a daemon in the same Session.** The Environments entered after a daemon's, with their daemons, wait
+   until it is READY, so the order of Environments orders daemons (§4.6 item 2).
+2. **A daemon after a Service of either placement.** A daemon in an Environment that lists the Service, or in a Step
+   Environment of a Step that lists it, starts only once the Service is READY, for a `WITH_CONSUMERS` Service its host
+   instance on the Session's host (form B item 2). A daemon in an Environment that does not list it, such as a Job
+   Environment entered before the Step's, is not held back.
+3. **A Service after a Service.** Through RFC 0009's `dependencies`. A `WITH_CONSUMERS` Service may depend on one of
+   either placement, and uses the host instance on its own host of a `WITH_CONSUMERS` one (form B item 8). An
+   `ANY_HOST` Service may not depend on a `WITH_CONSUMERS` one (§9.10).
+4. **A Service after a daemon.** Only after a daemon in its own Service Session, whose gate holds back the Service's
+   `onEnter` and `onRun`. A Service is never given the address of a daemon in a Task Session, since a daemon's ports are
+   read only in its own Environment, and nothing holds a Service Session back for such a daemon. A process that a
+   Service must start after is made a `WITH_CONSUMERS` Service that the first one lists (case 3), or the Service waits
+   for it at run time.
+5. **A Task after everything.** No Task of a Session runs until every daemon of the Environments it has entered and
+   every Service in its Step's scope is READY.
+
+[ROS 2 Co-simulation over DDS](#ros-2-co-simulation-over-dds) uses cases 1 to 3 and works around case 4.
+
 ### Validation
 
 [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) lists the constraints that
@@ -818,19 +879,18 @@ extensions as unreleased, as it does `SERVICE`.
 
 ## Design Choice Rationale
 
-### One RFC with two forms
+The choices that concern both forms come first, then those of form A, then those of form B.
+
+### For both forms
+
+#### One RFC with two forms
 
 The two forms differ in where they live, form A in `<Environment>` and form B in `<Service>`, but an author's first
-question is which one to use. Two things decide it. Does the daemon run the Tasks' own software, or a stack of its own?
-And should a Job's Sessions on one host share one instance? Form A runs one daemon in each Session, so a host that runs
-several Sessions of a Job at once runs one for each, while form B runs one instance on each host for each Job. A daemon
-with software of its own is form B; so is one that the Sessions on a host should share, such as a license proxy that
-should be the server's one client per host or a model that should be in a GPU's memory once, even when it could use the
-Tasks' software, which its Service Session can enter too. Every other daemon is simpler in form A. One RFC answers that
-side by side, and lets both forms share RFC 0009's readiness and restart vocabulary. Putting them into RFC 0009 instead
+question is which one to use, which [Choosing a form](#choosing-a-form) answers. One RFC answers that side by side, and
+lets both forms share RFC 0009's readiness and restart vocabulary. Putting them into RFC 0009 instead
 was rejected because RFC 0009 is close to final review, and a second lifecycle would touch most of its sections.
 
-### Two extensions, and form A without `SERVICE`
+#### Two extensions, and form A without `SERVICE`
 
 Form A needs no change to a scheduler's placement: the worker runtime that runs a Session runs its daemon. A scheduler
 that implements `SERVICE` also handles a daemon's failure in a Service Session and keeps Service ports apart from
@@ -850,7 +910,23 @@ a typed `int` in expressions, such as `"http://127.0.0.1:" + string(Env.Port.htt
 check's numeric fields follow §9.5.1's `int?` rules for a whole-field expression; and a daemon's command line, built
 from ports and paths, is the kind that needs `repr_sh`.
 
-### A daemon is an action of the Environment
+#### The names
+
+`onDaemonRun` names the action by the lifetime of its process. Plain `onRun` was rejected because in a Step it is a
+Task's work, and a reader of an Environment with `onRun` would expect it to run once per Task. `onBackgroundRun` says
+less about what the process is, and `onSessionRun` names the Session rather than the Environment, though a daemon's
+lifetime is its Environment's: a Session that exits the Environment and enters it again runs a new daemon. The `COMMAND`
+probe is `onDaemonHealthCheck`, after a Service's `onHealthCheck`, and the wrap hooks are `onWrapDaemonRun` and
+`onWrapDaemonHealthCheck`, after RFC 0008's pattern of `onWrap` and the wrapped action.
+
+`placement` names where a Service runs, and `WITH_CONSUMERS` names it by whom it is with rather than by how many
+instances there are, so the value keeps its meaning if a later revision adds one instance per Session (see [Future
+Work](#future-work)). `ANY_HOST` names RFC 0009's behavior. `ENV_DAEMON` follows `ENV_PARAMS` for an extension of
+`<Environment>`, and `COLOCATED_SERVICE` takes RFC 0009's name for the gap it fills.
+
+### For form A
+
+#### A daemon is an action of the Environment
 
 The daemon's command is the action `onDaemonRun` in `script.actions`, and its policy fields, `ports`, `healthCheck`,
 and `restartPolicy`, sit on the Environment, as a Service's long-lived command is `onRun` in its `script.actions` and
@@ -868,7 +944,7 @@ its policy is on the `<Service>`. Being an Environment's action gives the daemon
 * **Files and wrapping.** It gets its script's `let` and embedded files, and a wrapper can wrap it with one new pair of
   hooks, as RFC 0009 added the `onWrapService*` hooks.
 
-### New wrap hooks rather than `onWrapTaskRun`
+#### New wrap hooks rather than `onWrapTaskRun`
 
 A wrapper's `onWrapTaskRun` already runs a command inside its container, and could in principle run a daemon too. This
 RFC adds `onWrapDaemonRun` and `onWrapDaemonHealthCheck` instead, for three reasons. `onWrapTaskRun` describes a Task:
@@ -882,21 +958,7 @@ compatibility](#backward-compatibility)) rather than run with the daemon outside
 was not written for it. RFC 0009 likewise gives a Service's actions their own `onWrapService*` hooks rather than reusing
 RFC 0008's.
 
-### The names
-
-`onDaemonRun` names the action by the lifetime of its process. Plain `onRun` was rejected because in a Step it is a
-Task's work, and a reader of an Environment with `onRun` would expect it to run once per Task. `onBackgroundRun` says
-less about what the process is, and `onSessionRun` names the Session rather than the Environment, though a daemon's
-lifetime is its Environment's: a Session that exits the Environment and enters it again runs a new daemon. The `COMMAND`
-probe is `onDaemonHealthCheck`, after a Service's `onHealthCheck`, and the wrap hooks are `onWrapDaemonRun` and
-`onWrapDaemonHealthCheck`, after RFC 0008's pattern of `onWrap` and the wrapped action.
-
-`placement` names where a Service runs, and `WITH_CONSUMERS` names it by whom it is with rather than by how many
-instances there are, so the value keeps its meaning if a later revision adds one instance per Session (see [Future
-Work](#future-work)). `ANY_HOST` names RFC 0009's behavior. `ENV_DAEMON` follows `ENV_PARAMS` for an extension of
-`<Environment>`, and `COLOCATED_SERVICE` takes RFC 0009's name for the gap it fills.
-
-### The health check is RFC 0009's
+#### The health check is RFC 0009's
 
 A daemon has the same three questions as a Service: when is it ready, is it still healthy, and what happens when it
 dies. RFC 0009's answers carry over: the three probe types cover the three places readiness can be observed, the
@@ -905,7 +967,7 @@ vocabulary for the same questions would give authors two sets of field names and
 not fit a daemon are read out in §4.6 item 2: a `TCP_CONNECT` probe connects to `127.0.0.1`, since a daemon's ports
 are on loopback, and there is no `bindAddress`.
 
-### A relaunch does not fail the running Task
+#### A relaunch does not fail the running Task
 
 When a daemon fails while a Task runs, the Session relaunches it in place, and the Task keeps running, which is what
 RFC 0009's `KEEP` does for a Service's running Tasks. If the Task needed the daemon during the outage it fails on its
@@ -916,14 +978,17 @@ Task is canceled and fails, and the Session ends as when an `onEnter` fails.
 
 Failing the running Task at once was rejected. Many daemons are caches or proxies whose loss slows a Task without
 breaking it, and a Task that does break fails by itself. A field choosing between the two was rejected too, because the
-other choice is already available: `maxRestarts: 0`, the default, fails the Session at the daemon's first failure.
+other choice is already available: `maxRestarts: 0`, the default, fails the Session at the daemon's first failure. That
+is also the setting for a daemon whose state the running Task depends on throughout, such as a node of a co-simulation
+that runs in step with the Task, which a relaunch would bring back out of step (see [A failure ends a lockstep
+run](#a-failure-ends-a-lockstep-run)).
 
 There is no `completedTasks`. RFC 0009 needs it because a Service's state can be shared by every Task of a scope across
 hosts, and a lost coordinator invalidates results that later Steps consume. A daemon serves only the Tasks of one
 Session, and a Task that completed against it produced its outputs then. A daemon whose state the Tasks' results depend
 on beyond their own outputs, such as a coordinator that hands out work, should be a Service.
 
-### Ports are allocated, on loopback, and read only by their Environment
+#### Ports are allocated, on loopback, and read only by their Environment
 
 Several Sessions, of one Job or of several, share a Worker Host's loopback interface, so the runtime chooses every
 number, and a port has no fixed number. A daemon whose program insists on its own number can use it without declaring a
@@ -945,7 +1010,7 @@ Environment's `PATH`, and they are written in the template, so a tool that reads
 domain socket or a file in `Session.WorkingDirectory` needs no port at all, and works on every operating system that
 OpenJD supports except older Windows releases, which is why ports are offered as well.
 
-### The Session's exit does not wait for its daemon
+#### The Session's exit does not wait for its daemon
 
 A daemon holds back what could race it until it is READY. Its exit must not wait for it,
 or a daemon that never becomes READY would hold a failed or canceled Session open, each readiness timeout counting as a
@@ -969,7 +1034,7 @@ does not deadlock the Session. A later daemon's relaunch waits, using no restart
 one, and relaunching it in a loop against a daemon that is down would use up its restarts for one outage. The wait uses
 no restart and the relaunch uses one, so the outage costs the later daemon at most the one failure it caused.
 
-### A count of restarts per entry, with no rate window
+#### A count of restarts per entry, with no rate window
 
 `maxRestarts` counts relaunches for each time a Session enters the Environment, as RFC 0009 counts them for a Service,
 with no window after which the count resets and no required delay between relaunches. systemd and Kubernetes
@@ -979,7 +1044,7 @@ reads the same as a Service's. A daemon that crashes in a loop uses up its resta
 which is the outcome the author asked for with a small count. §4.6 lets a runtime wait briefly before a relaunch, which
 is all a backoff would add here.
 
-### A daemon's policy is fixed for the Job
+#### A daemon's policy is fixed for the Job
 
 `maxRestarts` and the health check's numbers may be format strings, but they read only values fixed when the Job is
 created: Job Parameters, `Job.Name` and `Job.EnvNames`, and in a Step Environment `Step.Name` and the Step's `let`
@@ -989,7 +1054,7 @@ A daemon's policy is applied by the worker runtime, once per entry of the Enviro
 varying by Step that a parameter of the daemon's own command line could not give. Allowing it later would not change
 what a valid template means.
 
-### A daemon with ports that exits on its own before READY gets new ports
+#### A daemon with ports that exits on its own before READY gets new ports
 
 A daemon keeps its port numbers across relaunches, because the Environment's `variables` and every action after it have
 read them. Before the daemon has been READY since the Session entered the Environment, though, nothing after the
@@ -1009,7 +1074,7 @@ run the same Job differently. RFC 0009's matching rule is a "should", and its sc
 relocation (its step 5); a runtime has no other remedy, and nothing else decides it. The condition is exact, so a
 daemon that is not READY for any other reason, or that declares no ports, is relaunched in place.
 
-### A wrapped daemon has no `TCP_CONNECT` probe
+#### A wrapped daemon has no `TCP_CONNECT` probe
 
 A `TCP_CONNECT` probe connects from the Worker Host to `127.0.0.1`. A wrapper that runs the daemon in a container
 without host networking puts the daemon on the container's loopback interface, which the host's does not reach, so the
@@ -1021,7 +1086,7 @@ networking was rejected, since the specification cannot see that. The cost falls
 print nothing when ready: where they may be wrapped, they need a `COMMAND` probe. [Future Work](#future-work) lists ways
 to lift this.
 
-### A daemon's health check is required
+#### A daemon's health check is required
 
 A Service's `healthCheck` defaults to a `TCP_CONNECT` probe of its TCP ports. A daemon's has no default. Because a
 wrapped daemon may not use `TCP_CONNECT`, a daemon with a `TCP_CONNECT` check is valid on a queue without a container
@@ -1033,7 +1098,7 @@ used the default, and more for a daemon with no port that prints nothing, such a
 probe that checks its work, or, at the least, one that succeeds while the daemon runs. A probe type that checks nothing
 was not added, because a daemon that is never checked is the problem this RFC sets out to solve.
 
-### A daemon in a Service Session
+#### A daemon in a Service Session
 
 A Service Session chooses its Environments by RFC 0010's rules, so it may enter one with a daemon, and the daemon then
 runs there by the same rules. The alternative, a rule that keeps Service Sessions out of such Environments, would make a
@@ -1052,7 +1117,7 @@ current instance failed, before a relaunch launches `onRun` again there, is no f
 failure was already counted for that instance, and a relaunch decided for it, if one follows, begins a new Service
 Session.
 
-### The wrapper check is over the Environments entered
+#### The wrapper check is over the Environments entered
 
 RFC 0009 requires a wrapper's `onWrapService*` hooks whenever the Service Session of a Service with a non-empty scope
 may enter it, because a Service Session
@@ -1062,7 +1127,22 @@ Environment was written before `ENV_DAEMON`. The check is therefore over what a 
 daemon hooks only when a Session that enters it enters a daemon's Environment after it. The two hooks go together, so a
 wrapper either supports daemons or does not.
 
-### Form B: one instance per host
+#### Syntaxes rejected
+
+* **A `process` key on an Environment**, holding the daemon's command with its health and restart fields. It has no
+  precedent: `<Service>` already puts the long-lived command in `script.actions`, with its policy on the entity, and
+  an Environment's other commands are actions too.
+* **A `placement: SESSION` mode on `<Service>` for form A.** Most of RFC 0009's rules do not fit a process inside the
+  Task Session: scope, `completedTasks: RERUN`, cross-host endpoints, relocation, and Service Sessions with Environments
+  of their own. Every one of them would need an "unless placement is SESSION" clause, and the daemon would still need
+  rules for its place among the Environments, which an Environment's action gets for free.
+* **A Step-level `sessionServices:` list.** It would need its own rules for where it sits among the Environments and
+  for which Sessions run it. Attaching the daemon to an Environment gets both from the existing Environment order and
+  from RFC 0010.
+
+### For form B
+
+#### Form B: one instance per host
 
 A `WITH_CONSUMERS` Service runs one instance per host, which every Session of the Job on that host shares. This is the
 natural reading of "on the same host", and it is what lets several Sessions share a loaded model or a cache. One
@@ -1074,7 +1154,7 @@ must belong to one Session, which has no form in this RFC: form A runs in the Ta
 a Docker Environment wraps the Session, and form B is shared by the host's Sessions. One instance per Session can be
 added later as another `placement` value. A field choosing between the two was rejected for the same reason.
 
-### Each host has its own restarts, and one host's failure fails the Service
+#### Each host has its own restarts, and one host's failure fails the Service
 
 Each host instance has its own count of restarts, because a fault on one host, such as a GPU in a bad state, should not
 use up the restarts of the instances on other hosts. When one host's instance fails with no restarts left, the Service
@@ -1083,7 +1163,7 @@ elsewhere, was rejected for this RFC because a scheduler cannot tell a bad host 
 that crashes on every host would then retry on each host in turn, and cost each host's instance its restarts, before the
 Job failed. Failing at once bounds that cost. Excluding a host is [Future Work](#future-work).
 
-### An `ANY_HOST` Service does not depend on a `WITH_CONSUMERS` one
+#### An `ANY_HOST` Service does not depend on a `WITH_CONSUMERS` one
 
 A Service that lists another reads its endpoint, and for a `WITH_CONSUMERS` Service that endpoint exists only on the
 hosts that run its scope. The host the scheduler chooses for an `ANY_HOST` Service need not be one of them, so the
@@ -1096,14 +1176,14 @@ smaller rule; a queue that supplies a `WITH_CONSUMERS` Service makes its client 
 A `WITH_CONSUMERS` Service may depend on one of either placement: RFC 0009's scope rules put every Step in its scope
 into the scope of a Service it depends on, so each of its hosts runs an instance of a `WITH_CONSUMERS` Service it lists.
 
-### No fixed port numbers for form B
+#### No fixed port numbers for form B
 
 A `WITH_CONSUMERS` Service runs on every host of its scope, beside other Jobs' Sessions and Services, and RFC 0009's
 remedy for a fixed number that is taken, relocation to another host, does not exist for it. Two Jobs on one host that
 fix the same number would leave one of them failing to start until that host's restarts, and so the Service, were used
 up. The scheduler allocates every number instead.
 
-### Host loss uses no restart
+#### Host loss uses no restart
 
 RFC 0009 counts the loss of a Service host as an instance failure, which uses a restart, because the Service is then
 relaunched on another host. A host instance is not relaunched anywhere when its host is lost: the host, its Tasks, and
@@ -1133,7 +1213,7 @@ RFC 0009 asks an author to declare with `completedTasks: KEEP` rather than assum
 host instances are already never ended early. An author whose results do not depend on the instance gives
 `completedTasks: KEEP`.
 
-### Ending a host instance early only under `KEEP`
+#### Ending a host instance early only under `KEEP`
 
 A host may stop receiving Tasks of a scope long before the scope completes, and holding a Service Session there costs
 its amounts. RFC 0009 already has a rule for ending a Service Session while its scope still has work, suspension, and it
@@ -1144,7 +1224,7 @@ completion, since the host instance's next Service Session gets new ports and th
 ones. Whether the scope has work is judged over the whole scope, not per host, so a `RERUN` host instance on a
 host that gets no more Tasks is still supervised, and its failure still returns the Tasks that completed there.
 
-### No shared directory for form B in this RFC
+#### No shared directory for form B in this RFC
 
 An earlier draft of this RFC proposed a per-instance directory, `Service.<name>.Directory`, that a form B daemon and
 its consumers could both read and write, with each side's container Environment mounting it. This RFC leaves it to
@@ -1157,18 +1237,411 @@ needs a reserved name, and RFC 0009 keeps `Service.<name>.File.*` for values a S
 its consumers talk over ports, or through shared storage that a `PATH` Job Parameter names; a daemon that shares files
 with the Tasks through the Session's working directory is form A's case.
 
-### Syntaxes rejected
+## ROS 2 Co-simulation over DDS
 
-* **A `process` key on an Environment**, holding the daemon's command with its health and restart fields. It has no
-  precedent: `<Service>` already puts the long-lived command in `script.actions`, with its policy on the entity, and
-  an Environment's other commands are actions too.
-* **A `placement: SESSION` mode on `<Service>` for form A.** Most of RFC 0009's rules do not fit a process inside the
-  Task Session: scope, `completedTasks: RERUN`, cross-host endpoints, relocation, and Service Sessions with Environments
-  of their own. Every one of them would need an "unless placement is SESSION" clause, and the daemon would still need
-  rules for its place among the Environments, which an Environment's action gets for free.
-* **A Step-level `sessionServices:` list.** It would need its own rules for where it sits among the Environments and
-  for which Sessions run it. Attaching the daemon to an Environment gets both from the existing Environment order and
-  from RFC 0010.
+This section works through one application that uses both forms and RFC 0009's Services together: a robot work cell
+whose parts are [ROS 2](https://docs.ros.org/en/jazzy/) nodes that talk over DDS. It is analysis, not normative text,
+and it proposes no schema change. Its conclusion is that the ports, variables, daemons, and Services of RFC 0009 and
+this RFC are enough to keep each run's nodes to themselves, through a pattern a queue can supply in one Environment
+Template, so that a Job Template that uses it writes one line for each Step or Service whose nodes join the run. The
+facts about ROS 2, DDS, and Zenoh below are from the public pages linked beside them, read in December 2026; the
+template in [The pattern](#the-pattern) passes `openjd check` on the prototype, and its form A variant runs under
+`openjd run` with a stand-in for the discovery server.
+
+### The work cell
+
+A work cell, such as a robot arm that picks parts from a conveyor, is tested in simulation before it is built. A
+co-simulation runs the cell's parts as separate programs that exchange ROS 2 messages each control cycle: a physics
+simulator, such as Gazebo, which publishes the arm's joint states and the camera images; an arm controller; a model of
+the cell's programmable logic controller (PLC); models of the camera and the conveyor; a test driver that runs one
+scenario; and a recorder, such as `ros2 bag record`, that writes every topic to a file for later analysis. Each
+scenario is one Task. The parts often come from different vendors, in container images of their own, and a scenario is
+valid only if every part ran from its start to its end in step with the others.
+
+### How ROS 2 nodes find each other
+
+ROS 2 runs over a middleware layer, by default Fast DDS
+([ROS 2 middleware vendors](https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Different-Middleware-Vendors.html)).
+Under DDS:
+
+1. **Discovery is by multicast, within a domain.** Nodes on the same `ROS_DOMAIN_ID` discover each other and nodes on
+   different domains do not; every node uses domain 0 unless told otherwise
+   ([The ROS_DOMAIN_ID](https://docs.ros.org/en/jazzy/Concepts/Intermediate/About-Domain-ID.html)). By default a node
+   tries to discover every node on its subnet that multicast reaches, and `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`
+   narrows that to the same machine
+   ([Improved Dynamic Discovery](https://docs.ros.org/en/jazzy/Tutorials/Advanced/Improved-Dynamic-Discovery.html)).
+2. **The domain decides the ports.** The DDSI-RTPS standard derives each participant's default UDP ports from the
+   domain ID `d` and a participant ID `p`: `7400 + 250d` for discovery multicast, `7410 + 250d + 2p` for discovery
+   unicast, and `7401 + 250d` and `7411 + 250d + 2p` for user data
+   ([Fast DDS well-known ports](https://fast-dds.docs.eprosima.com/en/latest/fastdds/transport/listening_locators.html)).
+   So a domain takes a block of 250 ports, a 16-bit port allows domains 0 to 232, and on Linux, whose default ephemeral
+   range is 32768 to 60999, domains 0 to 101 and 215 to 232 avoid it. One domain on one host holds about 120
+   participants before their ports spill into the next domain's block (The ROS_DOMAIN_ID).
+3. **A discovery server replaces multicast.** With `ROS_DISCOVERY_SERVER` set to a server's address, a Fast DDS node
+   becomes a client of that server and uses no multicast; "only the DomainParticipants connected to the same server
+   network discover each other", and once discovered, they exchange data directly, not through the server
+   ([Fast DDS Discovery Server](https://fast-dds.docs.eprosima.com/en/latest/fastdds/discovery/discovery_server.html)).
+   The server is one process, `fastdds discovery`, listening on a UDP address and port that the command line gives,
+   by default 11811 ([environment variables](https://fast-dds.docs.eprosima.com/en/latest/fastdds/env_vars/env_vars.html),
+   [ROS 2 tutorial](https://docs.ros.org/en/jazzy/Tutorials/Advanced/Discovery-Server/Discovery-Server.html)). The
+   tutorial notes that ROS 2's command-line introspection tools may need a "Super Client" configuration to see the
+   whole graph through a server.
+4. **Shared memory needs the same host, as Fast DDS sees it.** Fast DDS sends data between participants on one host
+   through shared memory, and decides that two participants share a host from their network interfaces. Two Docker
+   containers therefore use shared memory only when both run with `--network=host`, so they look like one host, and
+   `--ipc=host`, so they share the shared memory itself; otherwise they fall back to UDP
+   ([Fast DDS SHM in Docker](https://fast-dds.docs.eprosima.com/en/latest/docker/shm_docker.html)). A participant run by
+   a more privileged user, such as root, can leave others unable to write its segments
+   ([Shared Memory Transport](https://fast-dds.docs.eprosima.com/en/latest/fastdds/transport/shared_memory/shared_memory.html)).
+5. **`rmw_zenoh` uses a router instead.** With ROS 2's Zenoh middleware, nodes find each other through a Zenoh router,
+   `rmw_zenohd`, which listens on TCP port 7447 by default; a node connects to `tcp/localhost:7447`, multicast scouting
+   is off, and `ZENOH_CONFIG_OVERRIDE` sets the endpoints. A router can connect to routers on other hosts. The domain
+   ID is part of every key expression, so nodes of different domains do not talk even through one router
+   ([rmw_zenoh](https://github.com/ros2/rmw_zenoh), [design](https://github.com/ros2/rmw_zenoh/blob/rolling/docs/design.md)).
+   `ROS_AUTOMATIC_DISCOVERY_RANGE` does not apply to it.
+
+### How the work cell maps onto the forms
+
+1. **The simulator** is the Task: one scenario each, with the scenario as a Task parameter.
+2. **The arm controller, the test driver, and the recorder**, which can run in the simulator's own image, are form A
+   daemons in Step Environments of the simulating Step, one set per Session.
+3. **The PLC, camera, and conveyor models**, each in its own image, are form B Services with
+   `placement: WITH_CONSUMERS`, one instance on each host that runs the simulator.
+4. **A model that needs a GPU of its own**, such as a perception model, is an RFC 0009 `ANY_HOST` Service on a GPU host,
+   which raises the question of DDS across hosts ([Across hosts](#across-hosts)).
+5. **Readiness** is `openjd_service_ready`, which each node prints once it has advertised its topics, read by a
+   `STDOUT` health check.
+
+Two costs show here that the rest of this section does not remove. A form B Service is shared by every Session of the
+Job on its host ([Form B: one instance per host](#form-b-one-instance-per-host)), so two scenarios that run on one host
+at once would drive one PLC model. A template keeps one scenario on each host by making each Session take something
+the host has only one of, such as the GPU in the pattern below, or puts every part that holds a scenario's state in
+form A; one instance per Task Session is [Future Work](#future-work). And RFC 0009 requires every Service to declare at
+least one port, which a DDS node does not have, since DDS chooses its own; the pattern's models declare a port for a
+status endpoint.
+
+### Keeping two runs apart
+
+If two Jobs run a co-simulation on one host, or on one subnet, their nodes in the default domain 0 discover each other
+and join one graph: the PLC model of one run answers the simulator of the other. RFC 0014's ports do not help, because
+DDS does not use a port the runtime gives it; it derives its ports from the domain. This is the one gap of the work cell
+that is about the specification's mechanisms. Three ways to close it follow, judged by how little a ROS 2 template
+writes and by whether the mechanism is of use beyond DDS.
+
+#### Option 1: a discovery server for each run, as a daemon or a Service
+
+The run's nodes find each other through a discovery server that the run starts, on a port the runtime or scheduler
+allocates, and that only they are told about. A daemon or Service runs `fastdds discovery` on its allocated UDP port,
+and an Environment sets `ROS_DISCOVERY_SERVER` to its address for every process that should join. A client of a server
+uses no multicast, and only the participants connected to the same server network discover each other (Fast DDS
+Discovery Server), so two runs with servers of their own stay apart whatever domain each uses. Which form runs the
+server decides which processes share a graph:
+
+1. **Form A, in an Environment a Session requests.** One graph for each Session: its Task and its daemons. No Service
+   can join, because a daemon's port is read only in its own Environment.
+2. **Form B, a `WITH_CONSUMERS` Service with a client Environment.** One graph for each Job on each host: the Job's
+   Sessions there, and its `WITH_CONSUMERS` Services that request the client Environment. An `ANY_HOST` Service
+   cannot request it (§9.10 constraint 1).
+3. **An `ANY_HOST` Service.** One graph for the whole Job across hosts, which needs the networking of
+   [Across hosts](#across-hosts).
+
+The same shape serves `rmw_zenoh`: the daemon or Service runs `rmw_zenohd` listening on an allocated TCP port, and the
+Environment sets `ZENOH_CONFIG_OVERRIDE` to connect to it. Since nodes meet only through their router, two runs with
+separate routers do not meet.
+
+* **What a ROS 2 Job Template writes:** where a queue attaches the Environment Template of [The
+  pattern](#the-pattern), `ENV_PARAMS` and `EXPR` in its extensions and one `- environment: RosGraph` line in each
+  Step or Service whose nodes join. Where no queue supplies it, the template carries the same 34 lines itself.
+* **Use beyond DDS:** none of it is specific to DDS. It is the general pattern of a rendezvous process whose
+  address the parts of a run read: the same as a Zenoh router, a message broker, or the coordinator of RFC 0009's
+  examples.
+* **New mechanism:** none.
+* **Weak points:** `ROS_DISCOVERY_SERVER` is Fast DDS's variable. Other DDS implementations have their own unicast peer
+  settings, which this RFC has not checked. Introspection tools may need a Super Client profile. The nodes of every run
+  on a host still bind the unicast ports of their domain, so a host with many nodes in domain 0 can run out of that
+  domain's block, which a template avoids by also setting `ROS_DOMAIN_ID`; that only spreads the ports, and is not
+  needed for isolation. It is one more process for each graph.
+
+#### Option 2: a value the runtime allocates from a range the template declares
+
+A general mechanism: an Environment, or a Service, declares a named value and a range, such as `0-101`, and the runtime
+or scheduler gives it a number from the range that no other live allocation of the same name on the host holds, read
+like a port as `Env.Value.<name>` or `Service.<name>.Value.<name>`. A ROS 2 template uses it as the domain ID. Written
+out:
+
+```yaml
+# Not part of this RFC: a sketch of Option 2 on an Environment.
+values:
+  - name: RosDomain   # Allocations of the same name on a host never share a number.
+    range: "0-101"
+variables:
+  ROS_DOMAIN_ID: "{{ Env.Value.RosDomain }}"
+  ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+```
+
+* **What a ROS 2 Job Template writes:** about six lines, and no extra process, where no queue supplies it.
+* **Use beyond DDS:** some. Any number a process must have to itself on a host, such as an X display number for a
+  virtual frame buffer, could use it.
+* **New mechanism:** a new field, scope, and allocator, with rules for the scope of a value (Session or Job), for the
+  name space of value names across documents and Jobs, and for running out of the range.
+* **Why it does not isolate on its own:**
+  1. A domain is unique only on the host that allocated it. Under the default discovery range, multicast reaches every
+     host on the subnet, so two hosts that each give their run domain 5 join one graph, and the template must also set
+     `LOCALHOST`, as above, after which it can reach no other host without a second mechanism.
+  2. A domain is also a block of 250 ports that the runtime knows nothing about. Its allocator could give one of them
+     to a daemon's port, and a process outside OpenJD could hold one. Keeping the block free would need a rule about
+     DDS's port formula, which a general value cannot carry.
+  3. Containers with network namespaces of their own do not share multicast, so the domain neither separates nor joins
+     them; they must use host networking to meet at all.
+  4. Under `rmw_zenoh` the domain separates only nodes that share a router; it does not stop a node from reaching one.
+
+#### Option 3: leave it to each template
+
+A template picks a domain ID itself, for example from a hash of the Job's name, and sets `LOCALHOST`. It writes two
+lines and needs nothing new, but nothing stops two runs from choosing the same number. With the 102 domains below
+Linux's ephemeral range, two runs on a host clash with probability about 1%, four with about 6%, and eight with about
+25%, by the birthday arithmetic of choosing independently.
+
+#### Recommendation
+
+Option 1, which needs no change to this RFC or RFC 0009. It isolates by construction rather than by a number that must
+be unique on a subnet, it works with host networking, and it is the only one of the three that also reaches across
+hosts (form B or `ANY_HOST`). Its cost against Option 2, about 34 lines and one process, falls once on the queue's
+Environment Template rather than on each Job Template. What Option 2 would give, a number with no process, is worth
+having for a use that has no rendezvous process to run; it is [Future Work](#future-work), written out above in enough
+detail to build. This recommendation should be revisited if a ROS 2 middleware that matters to OpenJD users has no
+discovery server or router, or if a second use of host-unique values appears. NVIDIA OSMO's ROS 2 cookbook uses
+Option 1 across hosts (see [Prior Art](#prior-art)).
+
+### The pattern
+
+A queue attaches this Environment Template, which supplies a discovery server for each Job on each host and a client
+Environment that tells a process where it is. The server's port is UDP, so its health check is a `COMMAND`; `ss` is one
+way to ask whether the port is bound.
+
+```yaml
+specificationVersion: "environment-2023-09"
+extensions: [SERVICE, COLOCATED_SERVICE, ENV_PARAMS, EXPR]
+services:
+  # One Fast DDS discovery server for each Job on each host that runs its Tasks.
+  - name: RosDiscovery
+    placement: WITH_CONSUMERS
+    ports:
+      - name: ds
+        protocol: UDP
+    healthCheck:
+      type: COMMAND  # The server binds UDP only, so the default TCP_CONNECT probe has nothing to connect to.
+    restartPolicy:
+      maxRestarts: 0  # A discovery server that dies has lost the graph; fail at once.
+    script:
+      actions:
+        onRun:
+          command: fastdds
+          args:
+            - "discovery"
+            - "--server-id"
+            - "0"
+            - "--udp-address"
+            - "{{ Service.RosDiscovery.ds.bindAddress }}"
+            - "--udp-port"
+            - "{{ Service.RosDiscovery.ds.port }}"
+        onHealthCheck:
+          command: bash
+          args: ["-c", "ss -Hlun \"sport = :$1\" | grep -q .", "probe", "{{ Service.RosDiscovery.ds.port }}"]
+environment:
+  # Requested by name by each Step or WITH_CONSUMERS Service whose processes join the Job's ROS 2 graph.
+  name: RosGraph
+  activation: ON_REQUEST
+  dependencies:
+    - service: RosDiscovery
+  variables:
+    ROS_DISCOVERY_SERVER: "{{ join_host_port(Service.RosDiscovery.ds.connectAddress, Service.RosDiscovery.ds.port) }}"
+```
+
+The client Environment is `ON_REQUEST`, as How Jobs Are Run recommends for a `WITH_CONSUMERS` Service's client, so a
+Job's `ANY_HOST` Services do not enter it. A Job Template then joins each part to the run's graph by requesting
+`RosGraph`. The model commands below are illustrative, and the queue also attaches a Docker Environment, as in the
+detector example, that defines the daemon and Service wrap hooks.
+
+```yaml
+specificationVersion: "jobtemplate-2023-09"
+extensions: [SERVICE, COLOCATED_SERVICE, ENV_DAEMON, ENV_PARAMS, EXPR]
+name: "Work Cell Co-simulation"
+parameterDefinitions:
+  - name: ScenarioCount
+    type: INT
+    default: 20
+
+services:
+  # Hardware models, each in its own image, one instance on each host that runs Simulate Tasks.
+  - name: Plc
+    placement: WITH_CONSUMERS
+    dependencies:
+      - environment: RosGraph
+      - environment: Docker
+        parameters:
+          Image: "example.com/cell-plc-model:1"
+    ports:
+      - name: status  # RFC 0009 requires a port; DDS chooses its own, so this one serves the model's status.
+    healthCheck:
+      type: STDOUT  # The model prints "openjd_service_ready" once its topics are advertised.
+    script:
+      actions:
+        onRun:
+          command: plc-model
+          args: ["--status", "{{ join_host_port(Service.Plc.status.bindAddress, Service.Plc.status.port) }}"]
+  - name: Conveyor
+    placement: WITH_CONSUMERS
+    dependencies:
+      - service: Plc  # Starts only once the host's PLC model is READY.
+      - environment: RosGraph
+      - environment: Docker
+        parameters:
+          Image: "example.com/cell-conveyor-model:1"
+    ports:
+      - name: status
+    healthCheck:
+      type: STDOUT
+    script:
+      actions:
+        onRun:
+          command: conveyor-model
+          args: ["--status", "{{ join_host_port(Service.Conveyor.status.bindAddress, Service.Conveyor.status.port) }}"]
+
+steps:
+  - name: Simulate
+    dependencies:
+      - service: Plc
+      - service: Conveyor
+      - environment: RosGraph
+      - environment: Docker
+        parameters:
+          Image: "example.com/cell-simulator:1"
+          Gpus: "all"
+    hostRequirements:
+      amounts:
+        - name: amount.worker.gpu  # On one-GPU hosts, this keeps one scenario, and so one PLC model, on each host.
+          min: 1
+    parameterSpace:
+      taskParameterDefinitions:
+        - name: Scenario
+          type: INT
+          range: "1-{{ Param.ScenarioCount }}"
+    stepEnvironments:
+      # Form A daemons in the simulator's own image, one per Session, entered once both models are READY.
+      - name: Recorder
+        healthCheck:
+          type: STDOUT
+        script:
+          actions:
+            onDaemonRun:
+              command: cell-recorder
+              args: ["--out", "{{ Session.WorkingDirectory }}/bags"]
+      - name: ArmController
+        healthCheck:
+          type: STDOUT
+        script:
+          actions:
+            onDaemonRun:
+              command: arm-controller
+    script:
+      actions:
+        onRun:
+          command: cell-simulator
+          args: ["--scenario", "{{ Task.Param.Scenario }}", "--lockstep"]
+```
+
+Where every part of a scenario can run in the Session, as form A daemons, and each Session should be a graph of its own,
+the queue supplies a form A server instead, and a Step requests `RosSessionGraph` in the same way:
+
+```yaml
+specificationVersion: "environment-2023-09"
+extensions: [ENV_DAEMON, ENV_PARAMS, EXPR]
+environment:
+  # One discovery server for each Session that requests it: only that Session's Task and daemons join its graph.
+  name: RosSessionGraph
+  activation: ON_REQUEST
+  ports:
+    - name: ds
+      protocol: UDP
+  variables:
+    ROS_DISCOVERY_SERVER: "127.0.0.1:{{ Env.Port.ds }}"
+  healthCheck:
+    type: COMMAND
+  script:
+    actions:
+      onDaemonRun:
+        command: fastdds
+        args: ["discovery", "--server-id", "0", "--udp-address", "127.0.0.1", "--udp-port", "{{ Env.Port.ds }}"]
+      onDaemonHealthCheck:
+        command: bash
+        args: ["-c", "ss -Hlun \"sport = :$1\" | grep -q .", "probe", "{{ Env.Port.ds }}"]
+```
+
+### Containers, shared memory, and users
+
+The Docker Environment the work cell uses decides whether the parts meet at all. Each part in a container of its own
+reaches a loopback `connectAddress` only where neither side has a network namespace of its own (form B item 3), and
+Fast DDS uses shared memory between containers only with host networking and a shared IPC namespace, and only where
+no part runs as a more privileged user than the others. So a queue that runs co-simulations needs a Docker Environment
+that can run a Session's and a Service Session's containers with host networking, the host's IPC namespace, and one
+user. The Docker sample in this repository offers none of these. Without them the parts still meet through the discovery
+server's host address, which a scheduler gives when it cannot tell, but send their data over UDP. None of this changes
+the specification: it is a property of the queue's Docker Environment, which Environment Name Conventions could name
+in a later revision with parameters for the network and IPC modes.
+
+### Start order
+
+A co-simulation often needs its parts up in an order, such as the PLC model before the conveyor that it drives.
+[How the forms combine with RFC 0009 Services](#how-the-forms-combine-with-rfc-0009-services) lists the orders that can
+be written. In the pattern, the conveyor lists the PLC model, the Step's daemons wait for both models, and the
+controller's Environment, entered after the recorder's, waits for the recorder. The one order that cannot be written is
+a form B Service after a form A daemon: a Service is never given a daemon's address and is not held back by a Task
+Session's daemons. A part that must start after another is made a `WITH_CONSUMERS` Service that lists it, as the
+conveyor lists the PLC model, or waits for it at run time; DDS discovery is dynamic, so a node that starts early finds
+the others when they appear, and only the simulator's first step needs every part present, which it can wait for on
+its topics.
+
+### A failure ends a lockstep run
+
+A scenario that loses a part partway through is invalid even if the part comes back, since the part restarts out of
+step. That is what `maxRestarts: 0`, the default for both a daemon and a Service, already gives: a daemon's first
+failure fails its Environment and cancels the running Task (§4.6 item 5), and a `WITH_CONSUMERS` Service's fails the
+Service and its scope (form B item 6). No new setting is needed, and the pattern leaves `restartPolicy` out of every
+part. A scenario that should be tried again is retried as a Task, by the scheduler's ordinary Task retries, in a new
+Session with every part started again.
+
+### Across hosts
+
+A part on another host, such as a GPU model in an `ANY_HOST` Service, gets from RFC 0009 one thing: an address and a
+port of its own, which its consumers read as `Service.<name>.<port>.*`. That is enough for the discovery server: an
+`ANY_HOST` discovery server is reachable from every host of the Job, so every part can be its client, which is what
+OSMO's cookbook does with `{{host:discovery-server}}`. It is not enough for the data. Once discovered, DDS participants
+send data directly to each other, on ports they choose themselves and to addresses they announce themselves, in both
+directions. RFC 0009 gives neither side's data ports, since DDS does not use declared ports, and gives a Service no
+address of its consumers. So across hosts the participants must reach each other's announced addresses directly: on
+the hosts' own network, which means host networking for any part in a container, and with no firewall between the
+hosts on the ports DDS derives. With `rmw_zenoh` the cross-host path is a router-to-router connection on one TCP
+endpoint, which matches RFC 0009's endpoint: each host's router, a `WITH_CONSUMERS` Service, lists an `ANY_HOST`
+router Service and connects to its `connectAddress` and port, which this RFC has not run. A scheduler-level way to
+give DDS what it needs across hosts, such as forwarding the domain's port blocks or a host-networking requirement a
+template can state, is [Future Work](#future-work).
+
+### A Windows component
+
+A part that runs only on Windows, such as a vendor's controller software, beside Linux simulators cannot be a
+`WITH_CONSUMERS` Service, which runs on the consumers' host. It is an `ANY_HOST` Service whose host requirements ask
+for Windows, and it reaches the Linux parts across hosts as above. This needs nothing more of this RFC.
+
+### What this section has not checked
+
+No co-simulation has run under the prototype. The prototype does not run `WITH_CONSUMERS` Services, and
+`fastdds` is not installed where it was checked. The pattern's templates pass `openjd check` with a Docker Environment
+Template that defines the wrap hooks, and an `ANY_HOST` Service that requests `RosGraph` is rejected for §9.10
+constraint 1, as the pattern says. The form A variant runs under `openjd run` with a Python process that binds the UDP
+port in place of `fastdds`: the daemon becomes READY through the `ss` probe, and the Task reads `ROS_DISCOVERY_SERVER`
+with the allocated port. DDS implementations other than Fast DDS, and the Zenoh router setups described, have not been
+tried.
 
 ## Security Considerations
 
@@ -1194,6 +1667,15 @@ otherwise: there is no authentication of clients and no isolation between Jobs, 
 A daemon's output goes to the Session's log with the Tasks' output. A daemon that prints credentials or the data it
 serves puts them there. `openjd_redacted_env` from a daemon sets nothing but its value is still redacted.
 
+### A ROS 2 graph
+
+The discovery server of [ROS 2 Co-simulation over DDS](#ros-2-co-simulation-over-dds) keeps runs apart, but not
+securely: any process that can reach the server's port can join the graph, and DDS without its own security plugins
+authenticates no participant. A server in a form A daemon is on `127.0.0.1`, reachable by every local process (see [Who
+can reach a daemon](#who-can-reach-a-daemon)), and one in a `WITH_CONSUMERS` Service is reachable as [A form B daemon's
+endpoint](#a-form-b-daemons-endpoint) says. A Job that must keep other users out of its graph needs DDS Security or
+host isolation, as any DDS deployment does.
+
 ## Prior Art
 
 * **Kubernetes native sidecar containers** (introduced in 1.28, on by default since 1.29): an init container with
@@ -1203,9 +1685,49 @@ serves puts them there. `openjd_redacted_env` from a daemon sets nothing but its
   the pod is the Session, readiness gates the main containers, a restart does not fail them, and the stop comes after
   them. Sidecars start in the order listed, and each one's startup probe holds back the next container, which is the
   Environment order of several daemons (§4.6 items 2 and 9).
+* **Kubernetes pods.** The containers of a pod share one network namespace, an IP address and port space, and can use
+  SystemV semaphores or POSIX shared memory with each other
+  ([Pods](https://kubernetes.io/docs/concepts/workloads/pods/)). That is the same-host path both forms rely on, and for
+  DDS it is the arrangement Fast DDS's shared memory needs: one network stack and one IPC namespace for every
+  participant. A pod gives it by construction, where an OpenJD Docker Environment must be configured for it (see
+  [Containers, shared memory, and users](#containers-shared-memory-and-users)).
 * **Kubernetes DaemonSets** run one pod on each node that matches a selector, such as a node-local cache or log shipper,
   with probes and restarts like any pod. Form B is a DaemonSet restricted to the nodes that run one Job's scope, started
   when the first Task there needs it, rather than on every node of the cluster.
+* **Argo Workflows daemon steps and sidecars.** A step with `daemon: true` keeps running in the background while the
+  workflow goes on, and is destroyed when the workflow leaves the template scope that started it; a `readinessProbe`
+  holds back the steps after it until it is ready, later steps reach it as `{{steps.<name>.ip}}` or
+  `{{tasks.<name>.ip}}`, a `retryStrategy` retries it, and a daemon that dies fails its template
+  ([Daemon Containers](https://argo-workflows.readthedocs.io/en/latest/walk-through/daemon-containers/)). That is RFC
+  0009's Service with its scope, readiness gate, endpoint, and restarts, in one pod that Kubernetes places like any
+  other, so it corresponds to `ANY_HOST`. Its endpoint is an IP address, with the port left to the template, where RFC
+  0009 allocates and names each port. An Argo sidecar runs in the same pod as a step's main container, so they share
+  `localhost`, but the order in which they start is random, and the main container must poll for it
+  ([Sidecars](https://argo-workflows.readthedocs.io/en/latest/walk-through/sidecars/)): form A's placement without its
+  readiness gate. This RFC takes Argo's scope-bounded daemon unchanged from RFC 0009, and adds the readiness gate to
+  the same-pod case.
+* **NVIDIA OSMO groups.** An [OSMO](https://github.com/NVIDIA/OSMO) workflow's group is a set of tasks that are
+  gang-scheduled, starting together on one node or several, that can reach each other by the token
+  `{{host:<task>}}`, which resolves to a running task's IP address; each group has exactly one `lead: true` task,
+  and by default the group's status depends only on the lead's
+  ([Parallel Workflows](https://nvidia.github.io/OSMO/main/user_guide/tutorials/parallel_workflows/index.html),
+  [Workflow Lifecycle](https://nvidia.github.io/OSMO/main/user_guide/workflows/lifecycle/index.html)). OSMO calls
+  groups whose tasks need different hardware, such as a simulator on a GPU host and a controller on an embedded board,
+  heterogeneous gang scheduling ([Hardware In The
+  Loop](https://nvidia.github.io/OSMO/main/user_guide/tutorials/hardware_in_the_loop/index.html)). Its ROS 2 cookbook
+  runs `fastdds discovery` as one task of a group, and the other tasks set `ROS_DISCOVERY_SERVER` to the address of
+  `{{host:discovery-server}}`, so they find each other without multicast
+  ([ros2_comm.yaml](https://github.com/NVIDIA/OSMO/blob/main/cookbook/ros/comm/ros2_comm.yaml),
+  [ROS 2: Multi-Node Communication](https://nvidia.github.io/OSMO/release/6.0/user_guide/how_to/ros2_comm.html)), and
+  its hardware-in-the-loop cookbook uses the same server between a simulator and a board on different networks
+  ([README](https://github.com/NVIDIA/OSMO/blob/main/cookbook/hil/README.md)). This is the precedent for
+  [Option 1](#option-1-a-discovery-server-for-each-run-as-a-daemon-or-a-service), with the server as an `ANY_HOST`
+  Service and `{{host:...}}` as its `connectAddress`. An OSMO group differs from form B in what it places: a group is a
+  fixed set of tasks started together wherever each fits, while a `WITH_CONSUMERS` Service follows its consumers, an
+  instance on each host where the scheduler happens to run the scope's Tasks, started before the first of them and
+  with no start together across hosts. OpenJD has no gang scheduling of Tasks; RFC 0009 lists co-scheduled Steps as
+  separate future work. The lead's role, ending the group when its own work ends, is the role of the Tasks of a scope,
+  whose completion ends the Service.
 * **Nomad** tasks with a `lifecycle` block of `hook = "prestart"` and `sidecar = true` run beside a task group's main
   tasks, restarted under the group's restart policy, and Nomad's `system` jobs run on every node. They are the same two
   forms.
@@ -1220,12 +1742,35 @@ serves puts them there. `openjd_redacted_env` from a daemon sets nothing but its
 * **Dask and Ray** start a worker or raylet per node beside a client, and Dask's nanny process restarts a dead worker.
   Their workers are shared by every task on the node, as a form B host instance is shared by every Session of the Job on
   its host.
+* **Ray placement groups and actors.** A placement group reserves a set of resource bundles atomically, which Ray calls
+  gang scheduling, and its `STRICT_PACK` strategy puts every bundle on one node or fails, where `PACK` only tries
+  ([Placement Groups](https://docs.ray.io/en/latest/core/scheduling/placement-group.html)). An actor is a long-lived
+  process that tasks call; `max_restarts`, 0 by default, restarts it, and its lifetime is its creator's unless it is
+  detached, when it outlives the job
+  ([Actor fault tolerance](https://docs.ray.io/en/latest/core/fault-tolerance/actors.html),
+  [Actor lifetimes](https://docs.ray.io/en/latest/core/actors/named-actors.html#actor-lifetimes)). An actor in a
+  `STRICT_PACK` group beside the tasks that call it is close to a form B host instance, with the same restart count
+  and default; a detached actor is closer to a Service shared across Jobs, which neither RFC has. Ray expresses all of
+  this in the program that the driver runs, with Python or Java calls, where OpenJD expresses it in a template that a
+  scheduler reads before anything runs.
 * **Docker Compose** has no per-host placement, but `network_mode: "service:<name>"` makes one container share
   another's network namespace, so they reach each other on `localhost`, which is the arrangement a form A daemon has
   inside a Docker Environment.
 
 None of these ties a daemon's failure to the results of completed work, which is why form A has no `completedTasks`,
 and form B uses RFC 0009's.
+
+### What these systems already do, and what this RFC adds
+
+Kubernetes covers form A for one pod, with native sidecars, and a per-node daemon for a whole cluster, with DaemonSets;
+it has no per-Job, per-node instance that follows where a Job's pods land. Argo adds RFC 0009's scope-bounded Service
+on top of Kubernetes, and a sidecar without a readiness gate. Ray covers co-location, long-lived processes, and
+restarts, inside one Ray program. OSMO covers a gang of tasks that start together and find each other's hosts, which is
+how its cookbooks run a ROS 2 discovery server. A Job built on any one of them can do what this RFC's examples do, by
+the means of that system. What this RFC adds is the same behavior written once in a template that does not depend on
+the scheduler: the same Job runs under `openjd run` on one workstation and on any farm whose scheduler implements the
+extensions, and its daemons run with the Environments that a queue already supplies, such as a Conda or Docker
+Environment, and amortize their start over the Tasks of a Session.
 
 ## Prototype
 
@@ -1353,7 +1898,7 @@ See [No shared directory for form B in this RFC](#no-shared-directory-for-form-b
 * **Excluding a host.** For a `WITH_CONSUMERS` Service, an option to stop sending Tasks to a host whose instance has no
   restarts left and carry on on other hosts, with a bound on how many hosts may fail before the Service is FAILED.
 * **One instance per Task Session.** Another `placement` value, for a daemon that needs software of its own and state
-  that no other Session may share.
+  that no other Session may share, such as a model in a co-simulation that keeps one scenario's state.
 * **Probing a wrapped daemon's ports.** A wrapped daemon may not use a `TCP_CONNECT` probe today. A runtime could run
   the probe through the wrapper, or a wrapper could be given the daemon's ports, as `WrappedService.Ports` gives a
   Service's, to forward them, and the rule could then be lifted.
@@ -1363,6 +1908,20 @@ See [No shared directory for form B in this RFC](#no-shared-directory-for-form-b
   #133](https://github.com/OpenJobDescription/openjd-specifications/issues/133) asks for monitoring of Environment
   actions in general. The daemon's health check is one form of it, and should share its vocabulary with whatever that
   issue becomes.
+* **Values allocated from a range.** A named value that an Environment or Service declares with a range, which the
+  runtime or scheduler allocates so that no two live allocations of the name on a host share a number, read as
+  `Env.Value.<name>` or `Service.<name>.Value.<name>`. A ROS 2 template could use it as its domain ID, and any program
+  that needs a number to itself on a host, such as an X display number, could use it too. [Option
+  2](#option-2-a-value-the-runtime-allocates-from-a-range-the-template-declares) writes it out and says why this RFC
+  recommends a discovery server instead.
+* **DDS data across hosts.** A way for a template to say that its parts must reach each other directly across hosts,
+  such as a host-networking requirement on a Service, or a scheduler that forwards the port blocks that a DDS domain
+  derives, so that an `ANY_HOST` Service and a Task can exchange DDS data without a router (see [Across
+  hosts](#across-hosts)).
+* **Container network and IPC modes.** Parameters in [Environment Name
+  Conventions](../wiki/Environment-Name-Conventions.md) for a Docker Environment's network and IPC modes, so that a
+  template can ask for host networking and a shared IPC namespace, which DDS shared memory needs (see [Containers,
+  shared memory, and users](#containers-shared-memory-and-users)).
 
 ## Copyright
 
