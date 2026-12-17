@@ -283,9 +283,10 @@ The Step then becomes one of:
 * **Failed** — An evaluation or check of step input binding failed; the step input binding row of [Template Schemas
   §7.4](2023-09-Template-Schemas#74-template-processing-stages) lists them, and with a future `TASK_DEPENDENCIES`
   extension, its dependencies between Tasks can fail too. It fails as soon as the group with the error is evaluated,
-  without waiting for the values its other groups read, and none of its Tasks runs. Such a Step has no failed Tasks to
-  retry, so it stays failed. A Step that failed because one of its Tasks failed can still succeed if a retry or requeue
-  of its failed Tasks succeeds.
+  without waiting for the values its other groups read, and none of its Tasks runs. None of its other groups is
+  evaluated after it fails, so its Tasks are known only if its parameter space was evaluated first. Such a Step has no
+  failed Tasks to retry, so it stays failed. A Step that failed because one of its Tasks failed can still succeed if a
+  retry or requeue of its failed Tasks succeeds.
 
 No Task of a Step is scheduled until every group has been evaluated, so evaluating groups early changes when a Step's
 Tasks and host requirements can be seen, not when its Tasks run.
