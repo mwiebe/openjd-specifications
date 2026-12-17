@@ -1013,20 +1013,23 @@ The render management system handles Job outputs as follows:
    failed Step or loop, only Task parameters that were known when it failed is evaluated once the other values it reads
    are concrete. This holds even when the failure comes in the same evaluation that made the Tasks or strands known, as
    when a later group of the Step, or a loop's *initial* or first *while* for one strand, fails: once the Tasks or
-   strands are known, a failure of another group does not keep the output from being evaluated. A Step whose other group
-   fails before its *parameterSpace* has been evaluated has no known Tasks. An output not yet evaluated that reads a
-   value of a Step that is not concrete because the Step failed or can never run, as one of its dependencies failed (its
-   `Output`, `RawOutput`, or `TaskFailed`, or its Task parameters while its Tasks are not known), is not evaluated while
-   that value is not concrete (if a requeue later makes the Step succeed, it is evaluated then), and it should be shown
-   as unavailable, naming the Step, rather than as pending. If the Step is skipped, its values are `null` and the output
-   is evaluated with them. A Step whose *onFailure* is `CONTINUE` and one or more of whose Tasks failed finally has not
-   failed: it succeeded, and the output is evaluated with its `null` `Output` and `RawOutput` values, as for a skipped
-   Step, and with its `TaskFailed` ([3.9](#39-continuing-after-task-failures-extension-control_flow)). An output that
-   reduces such a value, such as `sum(Steps.Train.Output.X)`, fails the Job as in item 3 unless it guards, as in
-   `sum(Steps.Train.Output.X) if not any(Steps.Train.TaskFailed) else null`. A Job that such an output has failed stays
-   failed, even if a later retry of a caught Task succeeds and the output then evaluates. A Step with zero Tasks gives
-   empty lists, so `min(Steps.P.Output.X)` fails the Job when the parameter space is empty; write `min(Steps.P.Output.X)
-   if len(Steps.P.Output.X) > 0 else null` where emptiness is expected.
+   strands are known, a failure of another group does not keep the output from being evaluated. A Step whose *enableIf*,
+   Environment selection, or host requirements fail before its *parameterSpace* has been evaluated has no known Tasks.
+   An output not yet evaluated waits while any value it reads is not concrete. Of a Step that has failed, or that can
+   never run because one of its dependencies failed, the `Output`, `RawOutput`, and `TaskFailed` values are not
+   concrete, and nor are its Task parameters while its Tasks are not known. An output that waits on such a value is not
+   evaluated while that remains so, and should be shown as unavailable, naming the Step, rather than as pending. If a
+   requeue later makes the Step succeed, the output is evaluated then. Whether a Step that can never run gets known
+   Tasks, and so whether an output that reads only its Task parameters is evaluated, is up to the implementation. If a
+   Step the output reads is skipped, its values are `null` and the output is evaluated with them. A Step whose
+   *onFailure* is `CONTINUE` and one or more of whose Tasks failed finally has not failed: it succeeded, and the output
+   is evaluated with its `null` `Output` and `RawOutput` values, as for a skipped Step, and with its `TaskFailed`
+   ([3.9](#39-continuing-after-task-failures-extension-control_flow)). An output that reduces such a value, such as
+   `sum(Steps.Train.Output.X)`, fails the Job as in item 3 unless it guards, as in `sum(Steps.Train.Output.X) if not
+   any(Steps.Train.TaskFailed) else null`. A Job that such an output has failed stays failed, even if a later retry of a
+   caught Task succeeds and the output then evaluates. A Step with zero Tasks gives empty lists, so
+   `min(Steps.P.Output.X)` fails the Job when the parameter space is empty; write `min(Steps.P.Output.X) if
+   len(Steps.P.Output.X) > 0 else null` where emptiness is expected.
 5. **Re-runs.** Job outputs do not count as consumers for the re-run rules of [How Jobs Are
    Run](How-Jobs-Are-Run#step-states-and-step-input-binding). When a re-run of a Task commits new values, or when, after
    its Step has succeeded, a retry of a Task whose failure was caught succeeds, which changes the Step's `TaskFailed`,
@@ -2644,10 +2647,11 @@ Where:
    allowed. Its ranges and their other format strings, but not its *combination*, may reference `Param.*` (except `PATH`
    and `LIST[PATH]` parameters), `RawParam.*`, `Job.Name`, `Job.EnvNames`, `Step.Name` (the loop's `name`), and the
    `Steps.*` values of the loop's *dependencies*; they may not reference `Loop.*`, `RawLoop.*`, the Steps of the loop's
-   body, `Task.*`, `Session.*`, or names bound by `let`. As in a Step's, a range may repeat a value, and each repetition
-   is its own strand: `range: [1, 1, 2]` gives three strands, two of them with the value 1, each with its own iterations
-   and its own element of each loop output and of `TaskParam`. Strands are identified by their position in the space's
-   iteration order, not by their values. Without a *parameterSpace*, the loop runs one sequence of iterations.
+   body, `Task.*`, `Session.*`, or names bound by `let`. As in a Step's, a `range` given as a list, or computed by a
+   format string, may repeat a value (a range expression cannot), and each repetition is its own strand: `range: [1, 1,
+   2]` gives three strands, two of them with the value 1, each with its own iterations and its own element of each loop
+   output and of `TaskParam`. Strands are identified by their position in the space's iteration order, not by their
+   values. Without a *parameterSpace*, the loop runs one sequence of iterations.
 6. *loop* — See: [&lt;LoopDefinition&gt;](#381-loopdefinition).
 7. *outputVariables* — The loop's outputs, read by the Steps that depend on the loop and by Job outputs as
    `Steps.<name>.Output.<VarName>`. See: [&lt;LoopOutputVariableDefinition&gt;](#383-loopoutputvariabledefinition).
@@ -2894,10 +2898,10 @@ The limits of a loop are:
 5. An implementation may impose a maximum number of strands per loop. A *parameterSpace* over it fails the loop when it
    is evaluated, or Job creation if it is evaluated then, with a message that names the limit. This specification sets
    no minimum, as it sets none for a Step's Tasks. An implementation's limit on the total size of a loop's values over
-   all its strands, or on loop values over several loops or the whole Job, must not fail a loop at a strand's binding or
-   boundary while each of its strands stays within item 4's 1 MiB, for any number of strands this maximum admits (any
-   number, if it has none). An implementation bounds the memory of a loop's values by this maximum instead, checked when
-   the *parameterSpace* is evaluated. A strand over its own limit under item 4 still fails the loop.
+   all its strands, or on loop values over several loops or the whole Job, must not fail the loop, or Job creation, at a
+   strand's binding or boundary while each of its strands stays within item 4's 1 MiB, for any number of strands this
+   maximum admits (any number, if it has none). Such an implementation bounds a loop's memory with this maximum. A
+   strand over its own limit under item 4 still fails the loop.
 
 A failed Step instance in the iteration in progress, or an error in any of the loop's expressions, fails the loop at
 once, and no further iteration starts. Other Step instances of the same iteration that do not depend on the failed one
@@ -2916,13 +2920,14 @@ one that fails on `null`, such as arithmetic or a reduction over it. Only a fail
 the iteration in progress can be recovered, as any failed Step can: a loop whose failure is recoverable is `FAILED`
 until every failed body Step instance of the iteration in progress has succeeded after a retry or requeue of its Tasks;
 it then returns to `RUNNING`, and the iteration continues to its boundary. Until then the Steps that depend on it are
-blocked, and a Job output that reads it is not evaluated. Every other failure of a loop is final: an error in a
-materialization expression of a Step instance or of the loop (its *enableIf*, *maxIterations*, *parameterSpace*, an
-*initial*, or the
-first *while*), exceeding a limit of the list above, including an instance whose Tasks would take the loop or the Job
-over a Task limit, an error in *while*, *until*, *next*, or an output *value*, a violated constraint, including
-`minLength` when the loop ends, and reaching *maxIterations*. Once any final failure occurs, the loop cannot return to
-`RUNNING`, even if a failed Task of the iteration in progress is later retried or requeued and succeeds.
+blocked, and a Job output that reads its `Output` or `RawOutput` is not evaluated, while one that reads only its Task
+parameters is, since its strands are known ([2.17](#217-joboutputdefinition-extension-control_flow) item 4). Every other
+failure of a loop is final: an error in a materialization expression of a Step instance or of the loop (its *enableIf*,
+*maxIterations*, *parameterSpace*, an *initial*, or the first *while*), exceeding a limit of the list above, including
+an instance whose Tasks would take the loop or the Job over a Task limit, an error in *while*, *until*, *next*, or an
+output *value*, a violated constraint, including `minLength` when the loop ends, and reaching *maxIterations*. Once any
+final failure occurs, the loop cannot return to `RUNNING`, even if a failed Task of the iteration in progress is later
+retried or requeued and succeeds.
 
 In a loop with a *parameterSpace*, these rules apply to each strand, and a failure in any strand fails the loop, whose
 dependents are then blocked. After a failure that can be recovered, a failure of the Tasks of a Step instance of a

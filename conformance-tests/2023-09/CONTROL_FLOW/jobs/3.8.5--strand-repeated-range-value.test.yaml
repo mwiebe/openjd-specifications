@@ -1,8 +1,9 @@
-# RFC 0013 §`<StepLoop>` item 5 and §Strands: a loop's range may repeat a value, as a Step's
-# may. The range [1, 1, 2] gives three strands, two of them with X 1, and Steps.L.TaskParam.X
-# and every loop output have one element per strand, by position. The consumer's XS, LAST
-# and H lines carry the check; the IT markers of the two X 1 strands are the same, and the
-# runner can't count them.
+# RFC 0013 §`<StepLoop>` item 5 and §Strands: a loop's range given as a list may repeat a
+# value, as a Step's may. The range [1, 1, 2] gives three strands, two of them with X 1, and
+# Steps.L.TaskParam.X and every loop output have one element per strand, by position. The
+# consumer's XS, LAST and H lines carry the check. The IT markers of the two X 1 strands are
+# the same and the runner can't count them, so a runtime that ran one strand per distinct
+# value and copied its results to both positions would also pass.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions:

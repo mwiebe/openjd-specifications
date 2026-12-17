@@ -2177,7 +2177,8 @@ arrive:
    per-Job limit, or with `TASK_DEPENDENCIES` a cycle or an out-of-range index), the Step becomes `FAILED` as soon as
    that group is evaluated, without waiting for the inputs of its other groups, and before any of its Tasks is
    dispatched. The failure message names the field and the expression. A Step that fails this way has the consequences
-   of any failed Step.
+   of any failed Step. The facts it gained before the failure remain: if its Tasks were known, they stay known, and its
+   `TaskParam` and `TaskRawParam` symbols stay concrete.
 4. **The Step is bound when every group has evaluated.** A Step is **bound** when *enableIf* is `true` and every
    one of its groups has evaluated successfully. It becomes `READY`, and its Tasks are scheduled as today: when
    every dependency is satisfied and a Worker Host meets its host requirements. A Step with zero Tasks completes
@@ -2507,24 +2508,25 @@ an expression over the Job's parameters and its Steps' outputs. A Task never wri
    or `TaskRawParam` symbol that is concrete because a Step's Tasks are known before that Step is bound. Once evaluated,
    it stays committed even if a Step it reads later fails; the Job then fails as it otherwise would. A Step's
    `TaskParam` and `TaskRawParam` symbols are concrete once its Tasks are known, and a loop's once its strands are, and
-   they stay concrete if the Step or loop then fails, as the facts a Step already has remain when it is blocked behind a
-   failed dependency ([How a Step is bound](#how-a-step-is-bound)). So an output that reads only the `TaskParam` and
-   `TaskRawParam` symbols of a failed Step whose Tasks or strands were known when it failed is evaluated once the other
-   symbols it reads are concrete. This includes a Step whose Task enumeration group evaluates and whose later group then
-   fails, and a loop whose strand enumeration group evaluates and whose start group then fails for a strand ([RFC 0013
-   §Loop binding](0013-step-loops.md#loop-binding)). It holds even when the failure comes in the same evaluation that
-   made the Tasks or strands known. (If both groups are evaluated at Job creation, the failure fails Job creation
-   instead.) When the failing group's inputs became concrete, and when the scheduler evaluated the output, are timing
-   that [When groups are evaluated](#when-groups-are-evaluated) leaves to the scheduler, so once the Tasks or strands
-   are known they do not decide whether the output is evaluated. A Step that fails before its Task enumeration group has
-   evaluated has no known Tasks, and its `TaskParam` is not concrete. An output not yet evaluated that reads a symbol of
-   a Step that is not concrete because the Step failed or can never run, as one of its dependencies failed (its
-   `Output`, `RawOutput`, or `TaskFailed`, or its `TaskParam` or `TaskRawParam` while its Tasks are not known), is not
-   evaluated while that symbol is not concrete (if a requeue later makes the Step succeed, the output is evaluated then;
-   and a Step that can never run still has its Tasks known once its Task enumeration group evaluates, as [How a Step is
-   bound](#how-a-step-is-bound) allows, which makes its `TaskParam` concrete), and a scheduler SHOULD show it as
-   unavailable, naming the Step, rather than as pending. If the Step is `SKIPPED`, its symbols are `null` and the output
-   is evaluated with them; a `null` result means the output has no value, which is not an error. A Step whose
+   they stay concrete if the Step or loop then fails ([How a Step is bound](#how-a-step-is-bound) item 3). So an output
+   that reads only the `TaskParam` and `TaskRawParam` symbols of a failed Step whose Tasks or strands were known when it
+   failed is evaluated once the other symbols it reads are concrete. This includes a Step whose Task enumeration group
+   evaluates and whose later group then fails, and a loop whose strand enumeration group evaluates and whose start group
+   then fails for a strand ([RFC 0013 §Loop binding](0013-step-loops.md#loop-binding)). It holds even when the failure
+   comes in the same evaluation that made the Tasks or strands known. (If both groups are evaluated at Job creation, the
+   failure fails Job creation instead.) When the failing group's inputs became concrete, and when the scheduler
+   evaluated the output, are timing that [When groups are evaluated](#when-groups-are-evaluated) leaves to the
+   scheduler, so once the Tasks or strands are known they do not decide whether the output is evaluated. A Step that
+   fails before its Task enumeration group has evaluated has no known Tasks, and its `TaskParam` is not concrete. An
+   output not yet evaluated waits while any symbol it reads is not concrete. Of a Step that has failed, or that can
+   never run because one of its dependencies failed, the `Output`, `RawOutput`, and `TaskFailed` symbols are not
+   concrete, and nor are its `TaskParam` and `TaskRawParam` while its Tasks are not known. An output that waits on such
+   a symbol is not evaluated while that remains so, and a scheduler SHOULD show it as unavailable, naming the Step,
+   rather than as pending. If a requeue later makes the Step succeed, the output is evaluated then. A Step that can
+   never run may still have its Tasks become known, if the scheduler evaluates its Task enumeration group, which [When
+   groups are evaluated](#when-groups-are-evaluated) makes a SHOULD, so whether an output that reads only its
+   `TaskParam` is evaluated is up to the scheduler. If a Step the output reads is `SKIPPED`, its symbols are `null` and
+   the output is evaluated with them; a `null` result means the output has no value, which is not an error. A Step whose
    *onFailure* is `CONTINUE` and one or more of whose Tasks failed finally has not failed: it is `SUCCEEDED`, and an
    output is evaluated with its `null` outputs as for a skipped Step, and with its `TaskFailed`. One that passes a
    `null` output through has no value; one that reduces it, such as `sum(Steps.Train.Output.X)`, fails the Job as in
