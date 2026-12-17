@@ -83,10 +83,12 @@ outputVariables: [ <LoopOutputVariableDefinition>, ... ] # @optional
 ```
 
 *parameterSpace* has the schema of a Step's (Template Schemas §3.4), with one change: a `CHUNK[INT]` Task parameter is
-an error, because a loop has no Tasks to group into chunks. Its *taskParameterDefinitions* are `INT`, `FLOAT`,
-`STRING` and `PATH` parameters, with the same `range` forms, and its optional *combination* has the same grammar. The
-names are those of a Step's Task parameters: `<Identifier>`s, unique within the space. They may repeat the names of
-body Steps' own Task parameters, which are read as `Task.Param.*`, a different scope.
+an error, because a loop has no Tasks to group into chunks. Its *taskParameterDefinitions* are `INT`, `FLOAT`, `STRING`
+and `PATH` parameters, with the same `range` forms, and its optional *combination* has the same grammar. The names are
+those of a Step's Task parameters: `<Identifier>`s, unique within the space. They may repeat the names of body Steps'
+own Task parameters, which are read as `Task.Param.*`, a different scope. A range may repeat a value, as a Step's may:
+`range: [1, 1, 2]` gives three strands, two with the value 1, and strands are identified by their position in the
+space's iteration order, not by their values (RFC 0013 §`<StepLoop>` item 5).
 
 I call the combinations **strands** rather than instances or Tasks. RFC 0013 already uses "instance" for a body Step
 instance, and a strand is not a Task: it runs no script and has no state of its own beyond its loop values. The name
@@ -438,10 +440,12 @@ parameter `I0` that indexes a dependency's list.
 A job output may read `Steps.<L>.Output.*`, `RawOutput.*`, `TaskParam.*` and `TaskRawParam.*` of a loop with strands,
 with the types of [§2.1](#21-types), and never a body Step, as today. By RFC 0011 §Job outputs item 1, an output that
 reads only the loop's `TaskParam` is evaluated once strand enumeration has evaluated, at Job creation if that group is
-evaluated then, and an output that reads `Output` when the loop succeeds or is skipped. A job output over the loop's
-lists reduces them with ordinary EXPR, as in `sum([len(h) for h in Steps.act_loop.Output.Branches])` for the total
-iterations run. Zero strands give `[]` ([§3.11](#311-zero-strands-and-strands-with-zero-iterations)), so `min(...)`
-over them fails the Job unless it guards, as for a zero-Task Step (RFC 0011 §Job outputs item 4).
+evaluated then, and an output that reads `Output` when the loop succeeds or is skipped. An output that reads only
+`TaskParam` is evaluated even when the start group then fails for a strand, since the strands are known by then (RFC
+0011 §Job outputs item 4). A job output over the loop's lists reduces them with ordinary EXPR, as in `sum([len(h) for h
+in Steps.act_loop.Output.Branches])` for the total iterations run. Zero strands give `[]`
+([§3.11](#311-zero-strands-and-strands-with-zero-iterations)), so `min(...)` over them fails the Job unless it guards,
+as for a zero-Task Step (RFC 0011 §Job outputs item 4).
 
 ### 3.8 `onFailure: CONTINUE` and `TaskFailed` on a body Step
 
@@ -520,7 +524,7 @@ extension for debugging one strand, and can be added later. `--step-inputs` with
 | Iterations per strand | *maxIterations*, from 1 to 1,000, bounds each strand, as it bounds the loop today. | At each strand's boundary (RFC 0013 §The iteration boundary step 5). |
 | Body Step instances, and Tasks, per loop | RFC 0013 §Limits item 2's MAY maxima on a loop's total Tasks and on its body Step instances count every strand's instances. Which strand's instance takes the loop over such a limit depends on the order in which strands progress, as RFC 0011 §Limits item 1 already admits for the Job's Task limit. | When an instance's Task enumeration group is evaluated, or when an iteration would start. |
 | Tasks per Job | RFC 0011 §Limits item 1 counts every body Step instance's Tasks, of every strand. | As today. |
-| Loop values | RFC 0013 §Limits item 4's floor of 1 MiB applies **per strand**: a scheduler MUST accept loop variable and loop output values totaling at least 1,048,576 bytes for each strand at any moment, counted as today over that strand's current variables, its current `LAST` values and its `APPEND` elements. So a loop with `n` strands may hold `n` MiB, as RFC 0012's 1 MiB per Task attempt scales with a Step's Tasks. A scheduler that can't afford that bounds the strand count. | At each strand's binding (its *initial* values) and at each of its boundaries, after the outputs and after *next*. |
+| Loop values | RFC 0013 §Limits item 4's floor of 1 MiB applies **per strand**: a scheduler MUST accept loop variable and loop output values totaling at least 1,048,576 bytes for each strand at any moment, counted as today over that strand's current variables, its current `LAST` values and its `APPEND` elements. So a loop with `n` strands may hold `n` MiB, as RFC 0012's 1 MiB per Task attempt scales with a Step's Tasks. A scheduler that can't afford that bounds the strand count: a whole-loop limit on values MUST NOT refuse a loop within the per-strand floor for a strand count the strand maximum admits (RFC 0013 §Limits item 6). | At each strand's binding (its *initial* values) and at each of its boundaries, after the outputs and after *next*. |
 | Expressions | EXPR's memory and operation limits, per evaluation, as today. A consumer that reads a list over many strands is bounded by them, as for a multi-Task producer. | At each evaluation. |
 | Template Steps | A loop with strands counts once as a Step of the template, and each body Step once (RFC 0013 §Limits item 3). | At template validation. |
 

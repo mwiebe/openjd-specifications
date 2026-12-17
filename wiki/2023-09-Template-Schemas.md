@@ -1008,12 +1008,16 @@ The render management system handles Job outputs as follows:
    checked earlier, at template validation (Constraint properties, item 5 of the list under the schema above).
 4. **Missing producers.** A Step's Task parameters are concrete once its Tasks are known, which can be before the Step
    can run, and an output evaluated then stays committed even if that Step later fails; the Job then fails as it
-   otherwise would. If a Step that an output not yet evaluated references fails, or can never run because one of its
-   dependencies failed, the output is not evaluated while that remains so (if a requeue later makes the Step succeed, it
-   is evaluated then), and it should be shown as unavailable, naming the Step, rather than as pending. If the Step is
-   skipped, its values are `null` and the output is evaluated with them. A Step whose *onFailure* is `CONTINUE` and one
-   or more of whose Tasks failed finally has not failed: it succeeded, and the output is evaluated with its `null`
-   `Output` and `RawOutput` values, as for a skipped Step, and with its `TaskFailed`
+   otherwise would. A loop's Task parameters are likewise concrete once its strands are known
+   ([3.8.5](#385-running-a-loop)). This holds even when the Step fails in the same evaluation that made its Tasks or
+   strands known, as when a later group of the Step, or a loop's *initial* or first *while* for one strand, fails: an
+   output that reads only its Task parameters is still evaluated, so that whether it is does not depend on when the
+   implementation evaluated the group that failed. Any other output not yet evaluated that references a Step that fails,
+   or that can never run because one of its dependencies failed, is not evaluated while that remains so (if a requeue
+   later makes the Step succeed, it is evaluated then), and it should be shown as unavailable, naming the Step, rather
+   than as pending. If the Step is skipped, its values are `null` and the output is evaluated with them. A Step whose
+   *onFailure* is `CONTINUE` and one or more of whose Tasks failed finally has not failed: it succeeded, and the output
+   is evaluated with its `null` `Output` and `RawOutput` values, as for a skipped Step, and with its `TaskFailed`
    ([3.9](#39-continuing-after-task-failures-extension-control_flow)). An output that reduces such a value, such as
    `sum(Steps.Train.Output.X)`, fails the Job as in item 3 unless it guards, as in `sum(Steps.Train.Output.X) if not
    any(Steps.Train.TaskFailed) else null`. A Job that such an output has failed stays failed, even if a later retry of a
@@ -2634,10 +2638,13 @@ Where:
    [3.8.5](#385-running-a-loop)). The same element as a Step's (see
    [&lt;StepParameterSpaceDefinition&gt;](#34-stepparameterspacedefinition)), with the same rules for ranges computed
    from other Steps' outputs, empty spaces, and range length, except that a Task parameter of type `CHUNK[INT]` is not
-   allowed. Its ranges and their other format strings, but not its *combination*, may reference `Param.*` (except
-   `PATH` and `LIST[PATH]` parameters), `RawParam.*`, `Job.Name`, `Job.EnvNames`, `Step.Name` (the loop's `name`), and
-   the `Steps.*` values of the loop's *dependencies*; they may not reference `Loop.*`, `RawLoop.*`, the Steps of the
-   loop's body, `Task.*`, `Session.*`, or names bound by `let`. Without it, the loop runs one sequence of iterations.
+   allowed. Its ranges and their other format strings, but not its *combination*, may reference `Param.*` (except `PATH`
+   and `LIST[PATH]` parameters), `RawParam.*`, `Job.Name`, `Job.EnvNames`, `Step.Name` (the loop's `name`), and the
+   `Steps.*` values of the loop's *dependencies*; they may not reference `Loop.*`, `RawLoop.*`, the Steps of the loop's
+   body, `Task.*`, `Session.*`, or names bound by `let`. As in a Step's, a range may repeat a value, and each repetition
+   is its own strand: `range: [1, 1, 2]` gives three strands, two of them with the value 1, each with its own iterations
+   and its own element of each loop output and of `TaskParam`. Strands are identified by their position in the space's
+   iteration order, not by their values. Without it, the loop runs one sequence of iterations.
 6. *loop* — See: [&lt;LoopDefinition&gt;](#381-loopdefinition).
 7. *outputVariables* — The loop's outputs, read by the Steps that depend on the loop and by Job outputs as
    `Steps.<name>.Output.<VarName>`. See: [&lt;LoopOutputVariableDefinition&gt;](#383-loopoutputvariabledefinition).
@@ -2881,9 +2888,12 @@ The limits of a loop are:
    creation if they are evaluated then), and after each iteration once the outputs and once the *next* values are
    evaluated. In a loop with a *parameterSpace*, this holds for each strand, counting that strand's own values, so a
    loop with `n` strands may hold `n` MiB.
-5. An implementation may impose a maximum number of strands per loop. A *parameterSpace* over it fails the loop when
-   it is evaluated, or Job creation if it is evaluated then, with a message that names the limit. This specification
-   sets no minimum, as it sets none for a Step's Tasks.
+5. An implementation may impose a maximum number of strands per loop. A *parameterSpace* over it fails the loop when it
+   is evaluated, or Job creation if it is evaluated then, with a message that names the limit. This specification sets
+   no minimum, as it sets none for a Step's Tasks. An implementation's limit on the total size of a loop's values over
+   all its strands must not refuse a loop whose strands each stay within item 4's 1 MiB, for any number of strands this
+   maximum admits: an implementation bounds the memory of a loop's values by this maximum, checked when the
+   *parameterSpace* is evaluated, and not by failing the loop later.
 
 A failed Step instance in the iteration in progress, or an error in any of the loop's expressions, fails the loop at
 once, and no further iteration starts. Other Step instances of the same iteration that do not depend on the failed one
