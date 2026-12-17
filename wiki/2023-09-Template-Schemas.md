@@ -992,12 +992,12 @@ The render management system handles Job outputs as follows:
 
 1. **When an output is evaluated.** Each Job output is evaluated on its own, as soon as every `Steps.*` value its
    *value* references is concrete (see [Value References](#731-value-references)). An output that references no
-   `Steps.*` value, or only Task parameters of Steps whose Tasks are known at Job creation, is evaluated at Job
-   creation. An output that reads `Output` or `RawOutput` of a Step is evaluated when that Step succeeds or is
-   skipped, and so is an output that reads its `TaskFailed`. It does not need the referenced Steps to be dependencies of
-   anything. A Job does not succeed until every Job output whose inputs are concrete has been evaluated, so a Job never
-   reports success and then fails on a Job output, except after a re-run or a successful retry of a Task whose failure
-   was caught (item 5).
+   `Steps.*` value, or only Task parameters of Steps whose Tasks are known at Job creation, or of loops whose strands
+   are known then ([3.8.5](#385-running-a-loop)), is evaluated at Job creation. An output that reads `Output` or
+   `RawOutput` of a Step is evaluated when that Step succeeds or is skipped, and so is an output that reads its
+   `TaskFailed`. It does not need the referenced Steps to be dependencies of anything. A Job does not succeed until
+   every Job output whose inputs are concrete has been evaluated, so a Job never reports success and then fails on a Job
+   output, except after a re-run or a successful retry of a Task whose failure was caught (item 5).
 2. **Commit and display.** An evaluated output is committed at once and kept for the life of the Job. The render
    management system should make Job outputs visible to users and return them to callers, using *description* and
    *unit*, and should show an output that is not yet evaluated as pending and name what it waits for.
@@ -1009,15 +1009,18 @@ The render management system handles Job outputs as follows:
 4. **Missing producers.** A Step's Task parameters are concrete once its Tasks are known, which can be before the Step
    can run, and an output evaluated then stays committed even if that Step later fails; the Job then fails as it
    otherwise would. A loop's Task parameters are likewise concrete once its strands are known
-   ([3.8.5](#385-running-a-loop)). This holds even when the Step fails in the same evaluation that made its Tasks or
-   strands known, as when a later group of the Step, or a loop's *initial* or first *while* for one strand, fails: an
-   output that reads only its Task parameters is still evaluated, so that whether it is does not depend on when the
-   implementation evaluated the group that failed. Any other output not yet evaluated that references a Step that fails,
-   or that can never run because one of its dependencies failed, is not evaluated while that remains so (if a requeue
-   later makes the Step succeed, it is evaluated then), and it should be shown as unavailable, naming the Step, rather
-   than as pending. If the Step is skipped, its values are `null` and the output is evaluated with them. A Step whose
-   *onFailure* is `CONTINUE` and one or more of whose Tasks failed finally has not failed: it succeeded, and the output
-   is evaluated with its `null` `Output` and `RawOutput` values, as for a skipped Step, and with its `TaskFailed`
+   ([3.8.5](#385-running-a-loop)). They stay concrete if the Step or loop then fails, so an output that reads, of a
+   failed Step, only Task parameters that were known when it failed is evaluated once the other values it reads are
+   concrete. This holds even when the Step fails in the same evaluation that made its Tasks or strands known, as when a
+   later group of the Step, or a loop's *initial* or first *while* for one strand, fails, so that whether the output is
+   evaluated does not depend on when the implementation evaluated it or the group that failed. An output not yet
+   evaluated that reads a value which a Step's failure keeps from being concrete (its `Output`, `RawOutput`, or
+   `TaskFailed`, or its Task parameters if its Tasks were not yet known), where the Step fails or can never run because
+   one of its dependencies failed, is not evaluated while that remains so (if a requeue later makes the Step succeed, it
+   is evaluated then), and it should be shown as unavailable, naming the Step, rather than as pending. If the Step is
+   skipped, its values are `null` and the output is evaluated with them. A Step whose *onFailure* is `CONTINUE` and one
+   or more of whose Tasks failed finally has not failed: it succeeded, and the output is evaluated with its `null`
+   `Output` and `RawOutput` values, as for a skipped Step, and with its `TaskFailed`
    ([3.9](#39-continuing-after-task-failures-extension-control_flow)). An output that reduces such a value, such as
    `sum(Steps.Train.Output.X)`, fails the Job as in item 3 unless it guards, as in `sum(Steps.Train.Output.X) if not
    any(Steps.Train.TaskFailed) else null`. A Job that such an output has failed stays failed, even if a later retry of a
@@ -2644,7 +2647,7 @@ Where:
    body, `Task.*`, `Session.*`, or names bound by `let`. As in a Step's, a range may repeat a value, and each repetition
    is its own strand: `range: [1, 1, 2]` gives three strands, two of them with the value 1, each with its own iterations
    and its own element of each loop output and of `TaskParam`. Strands are identified by their position in the space's
-   iteration order, not by their values. Without it, the loop runs one sequence of iterations.
+   iteration order, not by their values. Without a *parameterSpace*, the loop runs one sequence of iterations.
 6. *loop* — See: [&lt;LoopDefinition&gt;](#381-loopdefinition).
 7. *outputVariables* — The loop's outputs, read by the Steps that depend on the loop and by Job outputs as
    `Steps.<name>.Output.<VarName>`. See: [&lt;LoopOutputVariableDefinition&gt;](#383-loopoutputvariabledefinition).
@@ -2891,9 +2894,10 @@ The limits of a loop are:
 5. An implementation may impose a maximum number of strands per loop. A *parameterSpace* over it fails the loop when it
    is evaluated, or Job creation if it is evaluated then, with a message that names the limit. This specification sets
    no minimum, as it sets none for a Step's Tasks. An implementation's limit on the total size of a loop's values over
-   all its strands must not refuse a loop whose strands each stay within item 4's 1 MiB, for any number of strands this
-   maximum admits: an implementation bounds the memory of a loop's values by this maximum, checked when the
-   *parameterSpace* is evaluated, and not by failing the loop later.
+   all its strands, or on loop values over several loops or the whole Job, must not fail a loop at a strand's binding or
+   boundary while each of its strands stays within item 4's 1 MiB, for any number of strands this maximum admits (any
+   number, if it has none): an implementation bounds the memory of a loop's values by this maximum, checked when the
+   *parameterSpace* is evaluated. A strand over its own limit under item 4 still fails the loop.
 
 A failed Step instance in the iteration in progress, or an error in any of the loop's expressions, fails the loop at
 once, and no further iteration starts. Other Step instances of the same iteration that do not depend on the failed one
