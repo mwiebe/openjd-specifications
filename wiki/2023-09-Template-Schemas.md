@@ -1015,27 +1015,27 @@ The render management system handles Job outputs as follows:
    moment, as when the Step's host requirements, or a loop's *initial* or first *while* for one strand, fail: once the
    Tasks or strands are known, a failure of another part does not keep the output from being evaluated. A Step that
    fails before its *parameterSpace* has been evaluated, or in evaluating it, has no known Tasks, since nothing more of
-   a failed Step is evaluated. A Step's host requirements and its other fields after the *parameterSpace*, such as its
-   Step Environments, can be evaluated before its *parameterSpace* when their inputs are available first, so whether a
-   Step that fails in one of them has known Tasks can depend on the order in which its inputs arrive and on when the
-   implementation evaluates them (an implementation should, but need not, evaluate each part as soon as its inputs are
-   available). A loop's *maxIterations* reads only values known at Job creation and is evaluated before its
-   *parameterSpace*, and its *initial* and *while* are evaluated only after it, so whether a failed loop's strands were
-   known when it failed does not depend on that order or timing. An output not yet evaluated waits while any value it
-   reads is not concrete. Of a Step that has failed, or that can never run because one of its dependencies failed, the
-   `Output`, `RawOutput`, and `TaskFailed` values are not concrete, and nor are its Task parameters while its Tasks are
-   not known. An output that waits on such a value is not evaluated while that remains so, and should be shown as
-   unavailable, naming the Step, rather than as pending. If a requeue later makes the Step succeed, the output is
-   evaluated then. Whether a Step that can never run gets known Tasks, and so whether an output that reads only its Task
-   parameters is evaluated, is up to the implementation. If a Step the output reads is skipped, its values are `null`
-   and the output is evaluated with them. A Step whose *onFailure* is `CONTINUE` and one or more of whose Tasks failed
-   finally has not failed: it succeeded, and the output is evaluated with its `null` `Output` and `RawOutput` values, as
-   for a skipped Step, and with its `TaskFailed` ([3.9](#39-continuing-after-task-failures-extension-control_flow)). An
-   output that reduces such a value, such as `sum(Steps.Train.Output.X)`, fails the Job as in item 3 unless it guards,
-   as in `sum(Steps.Train.Output.X) if not any(Steps.Train.TaskFailed) else null`. A Job that such an output has failed
-   stays failed, even if a later retry of a caught Task succeeds and the output then evaluates. A Step with zero Tasks
-   gives empty lists, so `min(Steps.P.Output.X)` fails the Job when the parameter space is empty; write
-   `min(Steps.P.Output.X) if len(Steps.P.Output.X) > 0 else null` where emptiness is expected.
+   a failed Step is evaluated. A Step's host requirements, Step Environments and action timeouts can be evaluated before
+   its *parameterSpace* when their inputs are available first, so whether a Step that fails in one of them has known
+   Tasks can depend on the order in which its inputs arrive and on when the implementation evaluates them (an
+   implementation should, but need not, evaluate each part as soon as its inputs are available). A loop's
+   *maxIterations* is evaluated before its *parameterSpace* ([3.8.5](#385-running-a-loop)), and its *initial* and
+   *while* are evaluated only after it, so whether a failed loop's strands were known when it failed does not depend on
+   that order or timing. An output not yet evaluated waits while any value it reads is not concrete. Of a Step that has
+   failed, or that can never run because one of its dependencies failed, the `Output`, `RawOutput`, and `TaskFailed`
+   values are not concrete, and nor are its Task parameters while its Tasks are not known. An output that waits on such
+   a value is not evaluated while that remains so, and should be shown as unavailable, naming the Step, rather than as
+   pending. If a requeue later makes the Step succeed, the output is evaluated then. Whether a Step that can never run
+   gets known Tasks, and so whether an output that reads only its Task parameters is evaluated, is up to the
+   implementation. If a Step the output reads is skipped, its values are `null` and the output is evaluated with them. A
+   Step whose *onFailure* is `CONTINUE` and one or more of whose Tasks failed finally has not failed: it succeeded, and
+   the output is evaluated with its `null` `Output` and `RawOutput` values, as for a skipped Step, and with its
+   `TaskFailed` ([3.9](#39-continuing-after-task-failures-extension-control_flow)). An output that reduces such a value,
+   such as `sum(Steps.Train.Output.X)`, fails the Job as in item 3 unless it guards, as in `sum(Steps.Train.Output.X) if
+   not any(Steps.Train.TaskFailed) else null`. A Job that such an output has failed stays failed, even if a later retry
+   of a caught Task succeeds and the output then evaluates. A Step with zero Tasks gives empty lists, so
+   `min(Steps.P.Output.X)` fails the Job when the parameter space is empty; write `min(Steps.P.Output.X) if
+   len(Steps.P.Output.X) > 0 else null` where emptiness is expected.
 5. **Re-runs.** Job outputs do not count as consumers for the re-run rules of [How Jobs Are
    Run](How-Jobs-Are-Run#step-states-and-step-input-binding). When a re-run of a Task commits new values, or when, after
    its Step has succeeded, a retry of a Task whose failure was caught succeeds, which changes the Step's `TaskFailed`,
@@ -2587,13 +2587,16 @@ invalid one always stays in the log with the error.
 
 An implementation's limit on the total size of output values over a Step's Tasks, or on output values over several Steps
 or the whole Job, or any limit that counts output values together with other values, must not, on account of the output
-values, fail a Task attempt, its Step, a loop the Step is in, or the Job, while each Task attempt (each Task of a chunk)
-stays within the 1 MiB above, for any number of Tasks that its maximum numbers of Tasks per Step and per Job
-([3.4](#34-stepparameterspacedefinition)) admit (any number, if it has none). Such an implementation bounds the memory
-of output values with those maximums, and with any limit on a loop's Tasks ([3.8.5](#385-running-a-loop)). Limits on
-values computed from output values still apply, and exceeding one fails what that limit says: the Expression Language's
-memory limit on an expression that reads them, so a consumer that reads many Tasks' values at once can fail; the limit
-on Job output values ([2.17](#217-joboutputdefinition-extension-control_flow) item 7); and the limit on loop values
+values, fail the Task attempt that reports them, its Step, a loop that Step is in, or the Job, while each Task attempt
+(each Task of a chunk) stays within the 1 MiB above. This holds for any number of Tasks that its maximum numbers of
+Tasks per Step and per Job ([3.4](#34-stepparameterspacedefinition)) and per loop ([3.8.5](#385-running-a-loop)) admit,
+or any number if it has none. The values counted are each Task's committed values and those of any attempt in progress.
+Such an implementation bounds the memory of output values with those maximums. Limits on values computed from output
+values still apply, and exceeding one fails what that limit says. A value that a consumer's expression or format string
+evaluates, including one that only reads `Steps.<P>.Output.*`, is such a value, and exceeding a limit on it fails that
+consumer, and so the Job, as any failed Step does. These limits include the Expression Language's memory limit on an
+expression that reads them, so a consumer that reads many Tasks' values at once can fail; the limit on Job output values
+([2.17](#217-joboutputdefinition-extension-control_flow) item 7); and the limit on loop values
 ([3.8.5](#385-running-a-loop)).
 
 A `PATH` value, or each element of a `LIST[PATH]` value, is stored in the **submission path context**, the form in which
@@ -2841,21 +2844,21 @@ pass secrets.
 The loop's *enableIf* is decided first, as a Step's is. Then, in this order, its *maxIterations*, each variable's
 *initial* in declaration order, and, with *while*, the first *while* are evaluated, as materialization expressions of
 the loop in two groups (three with a *parameterSpace*, which comes between them, as below), each evaluated as soon as
-its inputs are concrete: *maxIterations*, whose inputs are concrete at Job creation, so that it is evaluated as soon as
-the *enableIf* is `true`; then the *initial*s and the first *while*, each *initial* value converted and checked against
-its variable's type and constraints. When the loop's dependencies are satisfied it runs its iterations in order,
-starting with iteration 0. Each iteration creates a new instance of every Step of the body, with its own Tasks, states,
-and output values, and the body's Steps run as the Steps of a Job do, in the order of their *dependencies*. `Loop.*`
-values are fixed for the whole iteration. The next iteration starts only when every Step of the current one has
-completed successfully or been skipped. After each iteration, in this order: every loop output's *value* is evaluated;
-*until*, if present, is checked, and if it is `true` the loop ends; every variable's *next* is evaluated; *while*, if
-present, is checked with the new values, and if it is `false` the loop ends; and if the loop has run *maxIterations*
-iterations, it fails, with a message that names *maxIterations* and its value. An error in any of these steps fails the
-loop at once, with a message that names the field, the expression, the iteration, and the problem, and no later step is
-evaluated. A loop whose first *while* is `false` ends with zero iterations once its dependencies are satisfied. When a
-loop ends, each `APPEND` output's `minLength` is checked, and then the loop succeeds; this check is not a
-materialization expression and is never part of Job creation. It is made only when the loop would succeed, even where
-everything it depends on is known at template validation or Job creation, in place of the first sentence under the
+its inputs are concrete: *maxIterations*, which reads no other Step's values and must be evaluated as soon as the
+*enableIf* is `true`, before the loop's other expressions; then the *initial*s and the first *while*, each *initial*
+value converted and checked against its variable's type and constraints. When the loop's dependencies are satisfied it
+runs its iterations in order, starting with iteration 0. Each iteration creates a new instance of every Step of the
+body, with its own Tasks, states, and output values, and the body's Steps run as the Steps of a Job do, in the order of
+their *dependencies*. `Loop.*` values are fixed for the whole iteration. The next iteration starts only when every Step
+of the current one has completed successfully or been skipped. After each iteration, in this order: every loop output's
+*value* is evaluated; *until*, if present, is checked, and if it is `true` the loop ends; every variable's *next* is
+evaluated; *while*, if present, is checked with the new values, and if it is `false` the loop ends; and if the loop has
+run *maxIterations* iterations, it fails, with a message that names *maxIterations* and its value. An error in any of
+these steps fails the loop at once, with a message that names the field, the expression, the iteration, and the problem,
+and no later step is evaluated. A loop whose first *while* is `false` ends with zero iterations once its dependencies
+are satisfied. When a loop ends, each `APPEND` output's `minLength` is checked, and then the loop succeeds; this check
+is not a materialization expression and is never part of Job creation. It is made only when the loop would succeed, even
+where everything it depends on is known at template validation or Job creation, in place of the first sentence under the
 [7.4](#74-template-processing-stages) table. Template validation reports an error that it can compute in a loop's own
 expressions whatever the loop's *enableIf*, *while*, and *until*, as it does for a Step (see [3](#3-steptemplate)),
 where the inputs that would otherwise avoid the error also include those that end the loop before the expression is
@@ -2920,8 +2923,11 @@ The limits of a loop are:
    creation, while each of its strands stays within item 4's 1 MiB, for any number of strands this maximum admits (any
    number, if it has none). Such an implementation bounds a loop's memory with this maximum. A strand over its own limit
    under item 4 still fails the loop. Limits on values computed from loop values still apply, and exceeding one fails
-   what that limit says: the Expression Language's memory limit on an expression that reads them, and the limit on Job
-   output values ([2.17](#217-joboutputdefinition-extension-control_flow) item 7).
+   what that limit says. A value that an expression or format string evaluates, including one that only reads a loop
+   variable or loop output, is such a value, and exceeding a limit on it fails what evaluated it. These limits include
+   the Expression Language's memory limit on an expression that reads them, the limit on Job output values
+   ([2.17](#217-joboutputdefinition-extension-control_flow) item 7), and another loop's limit on its own values (item
+   4).
 
 A failed Step instance in the iteration in progress, or an error in any of the loop's expressions, fails the loop at
 once, and no further iteration starts. Other Step instances of the same iteration that do not depend on the failed one
