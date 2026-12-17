@@ -715,10 +715,17 @@ The new [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-exten
 in eleven items: when it is launched and with which environment variables, how §9.4 is read for it and what it holds
 back until READY, what is a failure, the restart in place and the re-entry with new port numbers that replaces it when a
 daemon with ports exits on its own, without `openjd_fail`, before it has been READY since the Session entered the
-Environment, what the runtime does with the processes and output that an exit of `onDaemonRun` leaves behind, what
-FAILED does to the Session, how an exit of the daemon's own Environment, and only that, cancels the daemon without
-waiting for it, which `openjd_*` messages count, the actions that now run at the same time, several daemons in one
-Session, wrapping, and a daemon in a Service Session. It ends with its constraints, and
+Environment (a probe success or a ready line the runtime read counting as READY, whenever it was read), what the runtime
+does with the processes and output that an exit of `onDaemonRun` leaves behind, what FAILED does to the Session, how an
+exit of the daemon's own Environment, and only that, cancels the daemon without waiting for it, which `openjd_*`
+messages count, the actions that now run at the same time, several daemons in one Session, wrapping, and a daemon in a
+Service Session. Items 2, 3, 5, 6, and 11 also say how a runtime orders the daemon's exit against the events near it: it
+acts on events in the order in which it learns of them, and where it can ask the operating system whether
+`onDaemonRun`'s process has exited, it asks each time it acts on an event of the daemon, the start of the exit included,
+at each decision of the gate of item 2, and at the end of each Task, Chunk, or `onEnter`, so it may take an exit as
+earlier than it was but never as later; a Task, Chunk, or `onEnter` whose end it takes after it has learned that the
+daemon is FAILED fails (see [A runtime orders a daemon's exit by when it learns of
+it](#a-runtime-orders-a-daemons-exit-by-when-it-learns-of-it)). It ends with its constraints, and
 [§4.6.3](../wiki/2023-09-Template-Schemas.md#463-wrapped-daemons) gives the wrapper check, which applies whatever the
 wrapper's document declares, and the rule that a wrapped daemon has no `TCP_CONNECT` probe.
 [§9.7.1](../wiki/2023-09-Template-Schemas.md#971-concurrency-of-onhealthcheck-with-onrun) now says that a daemon's
@@ -738,8 +745,9 @@ directory and may be reading that file for their own cancelation; the daemon is 
 The [§5](../wiki/2023-09-Template-Schemas.md#5-action) table of default timeouts gains `onDaemonRun` and
 `onWrapDaemonRun`, with no timeout, and `onDaemonHealthCheck` and `onWrapDaemonHealthCheck`, with 30 seconds, as for a
 Service's `onRun` and `onHealthCheck`, and a note that a timeout on `onDaemonRun` is measured from its launch, that its
-expiry is a failure of the daemon unless the Session has begun to exit the Environment, and that each wrap hook has the
-default of the daemon action it wraps, as RFC 0009 says of its `onWrapService*` hooks.
+expiry is a failure of the daemon unless the runtime has acted on the start of the Environment's exit (§4.6 items 3 and
+6), and that each wrap hook has the default of the daemon action it wraps, as RFC 0009 says of its `onWrapService*`
+hooks.
 
 #### Reading a daemon's ports
 
@@ -782,12 +790,12 @@ probe](#a-wrapped-daemon-has-no-tcp_connect-probe)). §4's list of format string
 #### Messages
 
 The [Stdout/Stderr Messages](../wiki/How-Jobs-Are-Run.md#stdoutstderr-messages) section of How Jobs Are Run says that
-`openjd_fail` from `onDaemonRun` is a failure of the daemon unless the Session has begun to exit its Environment, that
-`openjd_service_ready` from `onDaemonRun` makes the daemon READY or is its heartbeat when its health check has type
-`STDOUT`, without the `SERVICE` extension, and that `openjd_progress`, `openjd_status`, `openjd_env`, and
-`openjd_unset_env` are ignored from it, while an `openjd_redacted_env` value is still redacted. Progress and status
-would describe the Task that is running, and only an `onEnter` sets variables. It adds `onWrapDaemonRun` to the wrap
-scripts whose stdout is scanned.
+`openjd_fail` from `onDaemonRun` is a failure of the daemon unless the runtime has acted on the start of its
+Environment's exit, that `openjd_service_ready` from `onDaemonRun` makes the daemon READY or is its heartbeat when its
+health check has type `STDOUT`, without the `SERVICE` extension, and that `openjd_progress`, `openjd_status`,
+`openjd_env`, and `openjd_unset_env` are ignored from it, while an `openjd_redacted_env` value is still redacted.
+Progress and status would describe the Task that is running, and only an `onEnter` sets variables. It adds
+`onWrapDaemonRun` to the wrap scripts whose stdout is scanned.
 
 ### Form B: a Service placed with its consumers
 
@@ -1017,20 +1025,19 @@ OpenJD supports except older Windows releases, which is why ports are offered as
 
 #### The Session's exit does not wait for its daemon
 
-A daemon holds back what could race it until it is READY. Its exit must not wait for it,
-or a daemon that never becomes READY would hold a failed or canceled Session open, each readiness timeout counting as a
-new failure. Once a Session begins to exit the daemon's Environment, a daemon that is not READY is canceled at once,
-and its later events are not failures. The trade-off is that the `onExit` of an Environment entered after the daemon's
-may run without the daemon, if it was relaunching when the exit began, and should tolerate that. RFC 0009 makes the
-opposite choice for a Service, whose client Environments exit while it is still running, on every planned stop
-(scope completion, suspension, a stop under RFC 0009's step 7 or 8), because a Service is shared and those stops are
-planned; a daemon that is not READY when its Session ends may never become READY,
-and waiting for it would hold every such Session open. The rule is about the daemon's
-own Environment, not the Session as a whole: under RFC 0010, a Session can exit only the Environments entered after
-the daemon's and enter others in their place, and RFC 0009 has a Session exit the Environments that list a Service
-whose scope has completed, with those entered after them. Where the daemon's Environment is not among them, it stays
-entered, so the daemon stays supervised, and the Environments entered next wait for it as the first ones did. Where it
-is among them, its daemon is stopped as for any exit.
+A daemon holds back what could race it until it is READY. Its exit must not wait for it, or a daemon that never becomes
+READY would hold a failed or canceled Session open, each readiness timeout counting as a new failure. Once a Session
+begins to exit the daemon's Environment, a daemon that is not READY is canceled at once, and the events the runtime
+learns of after it has acted on that are not failures. The trade-off is that the `onExit` of an Environment entered
+after the daemon's may run without the daemon, if it was relaunching when the exit began, and should tolerate that. RFC
+0009 makes the opposite choice for a Service, whose client Environments exit while it is still running, on every planned
+stop (scope completion, suspension, a stop under RFC 0009's step 7 or 8), because a Service is shared and those stops
+are planned; a daemon that is not READY when its Session ends may never become READY, and waiting for it would hold
+every such Session open. The rule is about the daemon's own Environment, not the Session as a whole: under RFC 0010, a
+Session can exit only the Environments entered after the daemon's and enter others in their place, and RFC 0009 has a
+Session exit the Environments that list a Service whose scope has completed, with those entered after them. Where the
+daemon's Environment is not among them, it stays entered, so the daemon stays supervised, and the Environments entered
+next wait for it as the first ones did. Where it is among them, its daemon is stopped as for any exit.
 
 The gate holds back only what could race the daemon: entering the next Environment and launching or relaunching its
 daemon, the next Task, and a Service's `onEnter` and the launch or relaunch of its `onRun`. Everything else, such as the
@@ -1038,6 +1045,27 @@ probes of every daemon, the relaunches of earlier daemons, and the Session's exi
 does not deadlock the Session. A later daemon's relaunch waits, using no restart, because it may depend on the earlier
 one, and relaunching it in a loop against a daemon that is down would use up its restarts for one outage. The wait uses
 no restart and the relaunch uses one, so the outage costs the later daemon at most the one failure it caused.
+
+#### A runtime orders a daemon's exit by when it learns of it
+
+No runtime can order two events closer together than the time it takes to learn of each: a blocked thread or a loaded
+Worker Host delays both, and the runtime then sees them together. So
+[§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) items 2, 3, 5, 6, and 11 state
+the order by when the runtime learns of each event, and require one more thing where the runtime can ask the operating
+system whether `onDaemonRun`'s process has exited: it asks before it acts on an event of the daemon, the start of the
+exit included, before it decides whether the daemon holds back an action, and when it takes the end of a Task, Chunk, or
+`onEnter`. That keeps two guarantees the examples rely on: no Task starts beside a daemon the runtime knows has exited,
+and a Task whose end is taken after its daemon is known to be FAILED fails. The cost is in the other direction: an exit
+may be taken as earlier than it was, never as later. A daemon that exits just after the Session begins to exit its
+Environment may then fail a Session that had done its work, and one that exits just after its readiness timeout may be
+re-entered rather than relaunched in place. That is the cautious direction for a daemon, which is not expected to exit,
+and an author avoids it by letting the daemon run until it is canceled. A runtime that cannot ask, such as one that runs
+the daemon through a helper process that records no process id, may take two such events in either order.
+
+A weaker rule, that any two events closer together than the runtime's latency may be taken in either order, was
+rejected: it would keep neither guarantee in writing. Item 2 cites How Jobs Are Run's lifecycle constraint 10 for what it
+says of a Service's exit; that constraint still speaks of what is observed after the exit, and this RFC does not change
+it.
 
 #### A count of restarts per entry, with no rate window
 
@@ -1067,7 +1095,10 @@ Environment has started, and the most likely cause of a daemon that exits withou
 took its port in the moment between allocation and bind. When the Environment declares ports, the runtime then exits and
 re-enters the Environment, with new numbers, as RFC 0009 asks a scheduler to begin a new Service Session with new ports
 when it suspects a port conflict. An instance that emitted `openjd_fail`, or that the runtime canceled, is relaunched in
-place, so that the decision rests on what the instance did and not on when the runtime read a line of its output.
+place, so that the decision rests on what the instance did and not on when the runtime read a line of its output. For
+the same reason any ready line the runtime reads from an instance, or any probe of it that succeeds, counts as the
+daemon's having been READY for this test, whether the runtime reads it while the instance runs, while it cancels the
+instance, or with its exit: an instance that printed its ready line could use its port, whatever happened to it after.
 Both tests look at one entry: RFC 0009 asks whether any instance of the current Service Session has been READY, and §4.6
 whether the daemon has been READY since the Session entered the Environment, which a re-entry starts again. Re-entering
 runs `onEnter` again, and resolves the Environment's `variables` and embedded files again, since `onEnter` may have
@@ -1112,15 +1143,15 @@ Environments. A FAILED daemon fails the Service's Session: a start failure befor
 Session, an instance failure after. The relaunch must begin a new Service Session, since the Session's Environment has
 failed. RFC 0009 counts nothing observed in a Service Session as a failure once the Service's scope has completed or the
 scheduler has decided to end that Service Session, and stops probing then. A daemon there follows the same moment: the
-Service Session has begun to exit the daemon's Environment, so the daemon is no longer probed or relaunched, and its
-failure is not the Service's. Supervising the daemon until RFC 0009's lifecycle constraint 7 begins, which can be later,
-while client Sessions exit, was rejected, for parity with RFC 0009, which stops probing the Service at the same moment
-and counts nothing observed in that Service Session as a failure. The cost is the one RFC 0009 accepts there: a daemon
-that is not READY at that moment is canceled, while the `onExit` of a client Environment may still be reaching the
-Service. A daemon that becomes FAILED in a Service Session that has already had a start failure, or where the Service's
-current instance failed, before a relaunch launches `onRun` again there, is no further failure of the Service: the
-failure was already counted for that instance, and a relaunch decided for it, if one follows, begins a new Service
-Session.
+Service Session has begun to exit the daemon's Environment, so the daemon is no longer probed or relaunched, and a
+failure the runtime learns of afterwards is not the Service's. Supervising the daemon until RFC 0009's lifecycle
+constraint 7 begins, which can be later, while client Sessions exit, was rejected, for parity with RFC 0009, which stops
+probing the Service at the same moment and counts nothing observed in that Service Session as a failure. The cost is the
+one RFC 0009 accepts there: a daemon that is not READY at that moment is canceled, while the `onExit` of a client
+Environment may still be reaching the Service. A daemon that becomes FAILED in a Service Session that has already had a
+start failure, or where the Service's current instance failed, before a relaunch launches `onRun` again there, is no
+further failure of the Service: the failure was already counted for that instance, and a relaunch decided for it, if one
+follows, begins a new Service Session.
 
 #### The wrapper check is over the Environments entered
 
@@ -1828,16 +1859,14 @@ Environment, and amortize their start over the Tasks of a Session.
 
 ## Prototype
 
-The prototype is the `service-daemons-prototype` branch of [mwiebe/openjd-rs](https://github.com/mwiebe/openjd-rs),
-developed alongside this RFC. It is built on the
+The prototype is the [`service-daemons-prototype`](https://github.com/mwiebe/openjd-rs/tree/service-daemons-prototype)
+branch of [mwiebe/openjd-rs](https://github.com/mwiebe/openjd-rs), developed alongside this RFC. It is built on the
 [`service-extension`](https://github.com/mwiebe/openjd-rs/tree/service-extension) branch, which implements RFC 0009 (see
 [its Prototype section](0009-service.md#prototype)). It implements `ENV_DAEMON` in `openjd-model`, `openjd-sessions`,
 and `openjd-cli`: template validation and Job creation of §4.6 to §4.6.3, and daemons in Task Sessions and Service
-Sessions, which `openjd run` runs. At this RFC's head, on Linux, its `openjd check` and `openjd run` pass 110 of the 112
-tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment templates, and 42 jobs; the two they
-fail are `daemon-run-timeout-before-ready-with-ports-relaunches-in-place` and
-`daemon-ready-then-exit-relaunches-in-place`, for the differences that item 2 of the second list below gives), and still
-pass all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under `conformance-tests/2023-09/ENV_PARAMS` that run
+Sessions, which `openjd run` runs. At this RFC's head, on Linux, its `openjd check` and `openjd run` pass all 112 tests
+under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment templates, and 42 jobs), and still pass
+all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under `conformance-tests/2023-09/ENV_PARAMS` that run
 there. For `COLOCATED_SERVICE` it implements template validation and Job creation of
 [§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service) in `openjd-model`,
 including the dependency check over the combined Job and the combined attribute check, and keeps each Service's
@@ -1863,24 +1892,31 @@ These were hard to implement or are left open:
    each invocation of its `onDaemonHealthCheck`, runs with its own cancelation and log tag, so it runs while the Session
    enters later Environments and runs Tasks. A value a daemon redacts with `openjd_redacted_env` goes on one list for
    the Session, which every running action reads line by line, so it is redacted from the next line any of them prints.
-2. **A daemon's exit is not the end of its output.** A daemon may redirect its output and go on running, and a child it
-   starts may hold its output open after it exits. The prototype watches the daemon's process apart from its output and
-   ends the daemon's run when the process exits: the probes stop, the Session starts no Task until a relaunch is READY,
-   and a daemon with no restarts left fails the running Task. A decision that holds only while the daemon runs, such as
-   a readiness timeout or the start of its Environment's exit, first asks the operating system whether the process has
-   exited, since the two events can reach the runtime together; two places, the wait before a Task and the cancel of the
-   whole Session, do not yet, so there an exit that reaches a slow runtime together with them can be ordered either way.
-   When a daemon exits, the rest of its process group is killed first, on POSIX. Output a child still holds is then read
-   for one more second and logged; no message is honored in it, though an `openjd_redacted_env` value is still redacted,
-   and a relaunch waits for it. This experience is the reason for
-   [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4's rule on what an exit
-   leaves behind. The prototype ends the process group on POSIX only, and a child that leaves the group survives (item 4
-   below). Of the output already waiting at the exit, which item 4 leaves to the runtime, it reads at most 65,536 lines
-   on POSIX and 32 elsewhere as the instance's own. It differs from item 4 in two ways. When `onDaemonRun`'s own
-   `timeout` expires before the daemon has been READY in an Environment with ports, it re-enters the Environment, while
-   item 4 relaunches in place after a cancel for a timeout. And it honors an `openjd_fail` waiting at the exit but not
-   an `openjd_service_ready`, so a daemon whose ready line is still waiting when it exits has not been READY there and
-   is re-entered, while item 4 counts it as having been READY and relaunches in place.
+2. **A daemon's exit is not the end of its output, and comes with other events.** A daemon may redirect its output and
+   go on running, and a child it starts may hold its output open after it exits. The prototype watches the daemon's
+   process apart from its output, and when the process exits, the probes stop, the Session starts no Task until a
+   relaunch is READY, and a daemon with no restarts left fails the running Task. Its first runtime decided on the exit
+   in several places, each of which learned of it at its own time, and its audits kept finding orderings in which a slow
+   runtime, seeing the exit together with another event, decided wrongly. Each daemon now has one owner task, which asks
+   the operating system whether the process has exited at each step, before the event or batch of messages the step
+   takes, and decides with one state machine; every other part of the runtime reads the daemon's state through one
+   function that runs the same machine with its own check, apart from a Service Session's `onRun` driver, which the
+   Session's record of a daemon's failure wakes, and the Session's last read of the state the owner leaves when it ends.
+   Its tests block the runtime across the exit and each other event, and check that the exit is taken first. This
+   experience is the reason for [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon)
+   items 2, 3, 5, 6, and 11's rule on how a runtime orders an exit (see [A runtime orders a daemon's exit by when it
+   learns of it](#a-runtime-orders-a-daemons-exit-by-when-it-learns-of-it)), and for item 4's rule on what an exit
+   leaves behind. When a daemon exits, the rest of its process group is killed first, on POSIX. Output a child still
+   holds is then read for one more second and logged; no message is honored in it, though an `openjd_redacted_env` value
+   is still redacted, and a relaunch waits for it. The prototype ends the process group on POSIX only, and a child that
+   leaves the group survives (item 4 below). Of the output already waiting at the exit, which item 4 leaves to the
+   runtime, it reads at most 65,536 lines on POSIX and 32 elsewhere as the instance's own: an `openjd_fail` among them
+   is the reason, and an `openjd_service_ready` counts as its having been READY for the re-entry test, as does one read
+   while the runtime cancels the instance. It differs from item 4 in one case: a probe that has succeeded but whose
+   result the runtime has not yet taken when it takes the exit, or an `openjd_fail`, is dropped, so under load such an
+   instance may be re-entered where item 4 relaunches it in place. A daemon that runs as another user records no process
+   id, so there the prototype takes its exit when the end of its output reaches the runtime, and two close events may be
+   taken in either order.
 3. **The cancel of every action.** Making a daemon's cancel follow its cancelation method changed how `openjd-sessions`
    cancels any action: after a `NOTIFY_THEN_TERMINATE` cancel the action's output is read until the end of its notify
    period rather than for a few seconds, a later and shorter cancel still applies, the process is waited for after a

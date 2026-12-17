@@ -91,8 +91,8 @@ within. A failed Task will result in a failed **Session**, which will subsequent
 Session** has two exceptions to this rule (see [Services](#services)). With the ENV_DAEMON extension, a daemon gives any
 **Session** the same two: a failed or canceled `onDaemonHealthCheck`, which is one probe result, and an `onDaemonRun`
 that fails and is relaunched in place under its **Environment**'s `restartPolicy`, or whose **Environment** is exited
-and entered again with new ports because it exited on its own, without `openjd_fail`, before it had been **READY**
-since the entry (see [Daemons](#daemons)).
+and entered again with new ports because it exited on its own, without `openjd_fail`, before it had been **READY**,
+passed a probe, or printed a ready line the runtime read, since the entry (see [Daemons](#daemons)).
 
 The following diagram provides an overview of the steps taken to run a Session.
 
@@ -296,10 +296,11 @@ attached **Environment**, so on a queue whose Docker **Environment** wraps the S
 check is rejected, and `STDOUT` or `COMMAND` works on any queue. A port keeps its number for as long as the **Session**
 is inside the **Environment**, so a daemon that is relaunched binds the same number. The one exception is a daemon whose
 `onDaemonRun` exits on its own, not canceled by the **Session** and without printing `openjd_fail`, before it has been
-**READY** since the **Session** entered the **Environment**, perhaps because another process took its port: while
-restarts remain, the **Session** then exits the **Environment** and enters it again with new numbers, running its
-`onExit` and `onEnter` again, which counts as one restart. A daemon that cannot bind its port should therefore exit with
-a non-zero status without printing `openjd_fail`: a daemon that prints it is relaunched in place on the same number.
+**READY**, passed a probe, or printed a ready line the runtime read, since the **Session** entered the **Environment**,
+perhaps because another process took its port: while restarts remain, the **Session** then exits the **Environment** and
+enters it again with new numbers, running its `onExit` and `onEnter` again, which counts as one restart. A daemon that
+cannot bind its port should therefore exit with a non-zero status without printing `openjd_fail`: a daemon that prints
+it is relaunched in place on the same number.
 
 The daemon has exited when the process the **Session** launched for `onDaemonRun` exits, even if processes it started go
 on running, so `onDaemonRun` must keep the daemon in the foreground. Many daemons put themselves in the background by
@@ -333,16 +334,25 @@ A **Session** never waits for a daemon to become **READY** in order to exit. Onc
 **Environments** in its place, or, with the SERVICE extension, a **Service**'s scope completing, when the daemon's
 **Environment** lists that **Service**, is a Step **Environment** of a Step that lists it, or was entered after such an
 **Environment**, a daemon that is not **READY** is canceled at once, a pending relaunch is dropped, the daemon is no
-longer probed, and nothing it does, exiting, printing `openjd_fail`, timing out, or failing a probe, is a failure. The
-`onExit` of an **Environment** entered after the daemon's may then run without the daemon, and should tolerate that. A
-**Session** that exits only **Environments** entered after the daemon's, to enter others in their place, keeps the
-daemon running and supervised, and enters the others only once it is **READY**. In a **Service Session**, the
-**Service**'s own `onEnter` and `onRun` also wait for the daemon to be **READY**, but a relaunch of the daemon does not
-stop the **Service**'s health check, so the **Service** stays **READY** as long as its own probes pass. A **Service
-Session** begins to exit its daemons' **Environments** as soon as the **Service**'s scope completes, the scheduler
-decides to end the **Service Session** (see [Service failure and restart](#service-failure-and-restart)), or it begins
-the steps of lifecycle constraint 7, whichever is first, so from then on nothing a daemon there does is a failure, of
-the daemon or of the **Service**.
+longer probed, and nothing it does that the runtime learns of from then on, exiting, printing `openjd_fail`, timing out,
+or failing a probe, is a failure. The `onExit` of an **Environment** entered after the daemon's may then run without the
+daemon, and should tolerate that. A **Session** that exits only **Environments** entered after the daemon's, to enter
+others in their place, keeps the daemon running and supervised, and enters the others only once it is **READY**. In a
+**Service Session**, the **Service**'s own `onEnter` and `onRun` also wait for the daemon to be **READY**, but a
+relaunch of the daemon does not stop the **Service**'s health check, so the **Service** stays **READY** as long as its
+own probes pass. A **Service Session** begins to exit its daemons' **Environments** as soon as the **Service**'s scope
+completes, the scheduler decides to end the **Service Session** (see [Service failure and
+restart](#service-failure-and-restart)), or it begins the steps of lifecycle constraint 7, whichever is first, so from
+then on nothing a daemon there does that the runtime learns of is a failure, of the daemon or of the **Service**.
+
+A runtime learns of a daemon's exit, and of each other event above, a little after it happens, later on a loaded
+**Worker Host**, and acts on the events in the order in which it learns of them. Where it can ask the operating system
+whether the daemon's process has exited, it asks whenever it acts on an event of the daemon, the start of the exit
+included, decides whether the daemon holds back an action, or takes the end of a Task, Chunk, or `onEnter`, so it never
+takes the exit as later than it was. So a daemon with no restarts left that exits just as a Task ends may still fail
+that Task, and one that exits just as the **Session** begins to exit its **Environment** may still be a failure.
+[Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) items 2, 3, 5, 6, and 11
+give the rule.
 
 An **Environment** has at most one daemon. A **Session** that enters several **Environments** with daemons runs each,
 makes each **READY** before it enters the next **Environment**, and stops them in the reverse order. A daemon's
@@ -859,7 +869,8 @@ messages to convey information about the **Action** to the render management sys
 * `openjd_fail: <message>` where `<message>` is any string. This provides a human-readable message that indicates why
   an **Action** has failed. With the SERVICE extension, in a **Service Session** it has the effects the paragraph after
   this list gives. With the ENV_DAEMON extension, from an **Environment**'s `onDaemonRun` it is a failure of the daemon,
-  unless the **Session** has begun to exit the **Environment** (see [Daemons](#daemons)).
+  unless the runtime has acted on the start of the **Session**'s exit of the **Environment** before it reads the line
+  (see [Daemons](#daemons)).
 * `openjd_env: <var>=<value>` where `<var>` is the string name of an environment variable, and `<value>` is a string.
   This can only be emitted by the **Action** for entering an **Environment**. It defines the value of an environment
   variable for all subsequent **Action**s in the **Session** until the defining **Environment** is exited, except the
