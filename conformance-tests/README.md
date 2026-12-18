@@ -162,7 +162,7 @@ Use `taskFailure` instead of the `.invalid.test.yaml` suffix when you also want 
 
 The `runOn` field restricts a test to run only on the listed operating systems. If omitted, the test runs on all platforms. Use this when a test requires a platform-specific command (e.g., `cmd` or `powershell` on Windows, `bash` on POSIX).
 
-The `requiresUnreleased` field lists unreleased extensions (see [Unreleased Extensions](#unreleased-extensions)) whose spec changes the test depends on, for a test outside those extensions' folders. For example, `requiresUnreleased: [EXAMPLE_EXT]` marks a base or `EXPR` test that the `EXAMPLE_EXT` RFC changed. The example runner skips the test while any listed extension is unreleased. No test lists one now.
+The `requiresUnreleased` field lists unreleased extensions (see [Unreleased Extensions](#unreleased-extensions)) whose spec changes the test depends on, for a test outside those extensions' folders. For example, `requiresUnreleased: [<EXTENSION>]` marks a base or `EXPR` test that the RFC of `<EXTENSION>` changed. The example runner skips the test while any listed extension is unreleased. No test lists one now.
 
 ### Unreleased Extensions
 
@@ -171,7 +171,7 @@ An extension can have tests here before any implementation supports it. Those ex
 To run them, name the extension's folder in the pattern, or pass `--include-unreleased`:
 
 ```bash
-uv run run_openjd_cli_tests.py 2023-09/EXAMPLE_EXT              # Run one unreleased extension's tests
+uv run run_openjd_cli_tests.py '2023-09/<EXTENSION>'           # Run one unreleased extension's tests
 uv run run_openjd_cli_tests.py --include-unreleased '2023-09/*' # Run every 2023-09 test
 ```
 
