@@ -314,6 +314,24 @@ unless the wrapper ends it. On a `NOTIFY_THEN_TERMINATE` cancelation, the proces
 `onDaemonRun` should wait for its children to stop before it exits, since any still in its group are killed when it
 exits.
 
+A template that starts a server in an **Environment**'s `onEnter` with `nohup`, `&`, or `setsid`, and stops it in
+`onExit`, moves it to a daemon with three changes (see [RFC 0014's form
+A](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0014-service-daemons.md#form-a-an-environments-daemon)).
+First, `onDaemonRun` runs the server in the foreground: drop the `nohup`, the trailing `&`, the `setsid`, and the
+server's own option to put itself in the background, and in a shell command `exec` the server, as above. On Windows, run
+the server's program directly rather than through `start` or `Start-Process`, which without `/wait` or `-Wait` return at
+once. In `onEnter`, the detach let the **Session** go on to its Tasks. With `onDaemonRun`, the **Session** itself holds
+back what could race the daemon until it is **READY**, as above, and it takes the exit of the process it launched as the
+daemon's exit, so a server that detaches looks like a daemon that exited at once, which is a failure. Second, keep the
+processes the server starts in its process group, by starting them without `setsid` or any other means that gives them a
+process group or session of their own (on Windows, keep them in the grouping the **Session** launched the daemon in,
+such as a Job Object: a child process is created inside it unless it breaks away or another service creates it). When
+the daemon exits, the **Session** terminates what is left in the daemon's process group, and a process that has left the
+group is not reached: it can outlive the daemon, and may still hold the port or the files that a relaunch of the daemon
+needs. Third, drop what the old pattern did by hand: give the **Environment** the `healthCheck` that every daemon needs,
+in place of any loop in `onEnter` that waited for the server, and drop the recorded process ID and the `kill` in
+`onExit`, since the **Session** stops the daemon before it runs `onExit`.
+
 When a daemon fails, the **Session** relaunches it in place, as many times as the **Environment**'s `restartPolicy`
 allows. A daemon fails when `onDaemonRun` exits before the **Session** begins to exit its **Environment**, prints
 `openjd_fail`, is not **READY** within `readinessTimeoutSeconds`, runs past its `timeout`, or fails its health check

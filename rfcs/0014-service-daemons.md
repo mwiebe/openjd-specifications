@@ -749,6 +749,14 @@ expiry is a failure of the daemon unless the runtime has acted on the start of t
 6), and that each wrap hook has the default of the daemon action it wraps, as RFC 0009 says of its `onWrapService*`
 hooks.
 
+A template that starts a server in `onEnter` today, with the pattern that [Motivation](#motivation) describes, moves it
+to `onDaemonRun` by running the server in the foreground, without `nohup`, `&`, `setsid`, or the server's own option to
+put itself in the background, and by keeping the processes the server starts in its process group. The runtime takes the
+exit of the process it launched for `onDaemonRun` as the daemon's exit, so a server that detaches looks like a daemon
+that exited at once, and after that exit the runtime terminates what is left in the daemon's process group, which a
+process started with `setsid` has left (§4.6 item 4). How Jobs Are Run's [Daemons](../wiki/How-Jobs-Are-Run.md#daemons)
+section gives the steps for template authors.
+
 #### Reading a daemon's ports
 
 A port's number is `Env.Port.<name>`, an `int`, readable only in the Environment that declares the port: its
