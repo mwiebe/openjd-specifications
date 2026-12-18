@@ -1920,11 +1920,17 @@ These were hard to implement or are left open:
    leaves the group survives (item 4 below). Of the output already waiting at the exit, which item 4 leaves to the
    runtime, it reads at most 65,536 lines on POSIX and 32 elsewhere as the instance's own: an `openjd_fail` among them
    is the reason, and an `openjd_service_ready` counts as its having been READY for the re-entry test, as does one read
-   while the runtime cancels the instance. It differs from item 4 in one case: a probe that has succeeded but whose
-   result the runtime has not yet taken when it takes the exit, or an `openjd_fail`, is dropped, so under load such an
-   instance may be re-entered where item 4 relaunches it in place. A daemon that runs as another user records no process
-   id, so there the prototype takes its exit when the end of its output reaches the runtime, and two close events may be
-   taken in either order.
+   while the runtime cancels the instance. A probe's success counts too, including one whose result is waiting when the
+   runtime takes the exit or an `openjd_fail`. Two cases do not count:
+
+   1. At the exit, a probe still in progress is discarded, as §4.6 item 8 says of an `onDaemonHealthCheck` in progress
+      when `onDaemonRun` exits, including one whose check process has exited before its result reached the runtime.
+   2. When it decides a failure (an `openjd_fail`, a timeout, UNHEALTHY), the prototype stops probing at once, so a
+      probe in progress then does not count even if it would succeed while the runtime cancels the instance. This
+      differs from item 4.
+
+   A daemon that runs as another user records no process id, so there the prototype takes its exit when the end of its
+   output reaches the runtime, and two close events may be taken in either order.
 3. **The cancel of every action.** Making a daemon's cancel follow its cancelation method changed how `openjd-sessions`
    cancels any action: after a `NOTIFY_THEN_TERMINATE` cancel the action's output is read until the end of its notify
    period rather than for a few seconds, a later and shorter cancel still applies, the process is waited for after a
