@@ -701,8 +701,8 @@ items 12 to 14 add three fields to `<Environment>`, each permitted only with `on
   [Ports are allocated, on loopback, and read only by their
   Environment](#ports-are-allocated-on-loopback-and-read-only-by-their-environment)). The list is fixed in the
   template, with 1 to 10 entries (§4.6 constraint 3), so a daemon whose number of ports follows the host, such as one
-  that runs a server for each CPU, today chooses its own numbers or serves everything on one port (see [Ports that
-  scale with the host](#ports-that-scale-with-the-host)).
+  that runs a server for each CPU, today declares the most ports it may need, up to 10, chooses its own numbers, or
+  serves everything on one port (see [Ports that scale with the host](#ports-that-scale-with-the-host)).
 * *healthCheck*, RFC 0009's [§9.4](../wiki/2023-09-Template-Schemas.md#94-servicehealthcheck)
   `<ServiceHealthCheck>`, with its three probe types, defaults, and constraints, read for a daemon (see [The health
   check is RFC 0009's](#the-health-check-is-rfc-0009s)). §9.4 gains a note that a later change to it applies to
@@ -2062,8 +2062,8 @@ many servers as the host has CPUs, up to that ceiling, on the first ports, and l
 * **Clashes:** none. The runtime allocates every number.
 * **Health checks:** the default `TCP_CONNECT` check probes every TCP port, and the ports a smaller host leaves unbound
   never accept, so the daemon never becomes READY there. To become READY on every host, a check must give *ports* and
-  name only ports that every host binds, at most 10 (§4.6 constraint 4), or be a `COMMAND` check that knows how many
-  servers the host runs.
+  name only ports that every host binds, at most 10 (§4.6 constraint 4), or be a `COMMAND` or `STDOUT` check that
+  knows how many servers the host runs.
 
 #### Option (b): a port group
 
@@ -2096,15 +2096,15 @@ script:
 It would need these rules:
 
 1. **When `count` is resolved.** A literal `count` is checked at template validation. A format string that reads only
-   values fixed when the Job is created is resolved and checked at Job creation, as §4.6 constraint 5 says for
+   the values a daemon's `maxRestarts` may read (see [A daemon's policy is fixed for the
+   Job](#a-daemons-policy-is-fixed-for-the-job)) is resolved and checked at Job creation, as §4.6 constraint 5 says for
    `maxRestarts`. One that reads a value fixed for the Session but known only once the Session is placed, such as the
    vCPUs allocated to it ([§3.3.1](../wiki/2023-09-Template-Schemas.md#331-amountrequirement)), sketched above as
-   `Session.Vcpus`, is resolved when the Session enters the Environment, before the runtime allocates its numbers
-   (§4.6 item 1), and a value that fails to resolve or is out of range is then a failure to enter the Environment. A
-   `count` never reads `Env.Port.*`, since it decides what is allocated. Whether it may read the Environment's
-   parameters, which [A daemon's policy is fixed for the Job](#a-daemons-policy-is-fixed-for-the-job) keeps out of a
-   daemon's other numbers, is left to the RFC that adopts the group; they would let each Step set `count` to match
-   the vCPUs that Step asks for.
+   `Session.Vcpus`, is resolved when the Session enters the Environment, before the runtime allocates its numbers (§4.6
+   item 1), and a value that fails to resolve or is out of range is then a failure to enter the Environment. A `count`
+   never reads `Env.Port.*`, since it decides what is allocated. Whether it may read the Environment's parameters, which
+   that list leaves out, is left to the RFC that adopts the group; they would let each Step set `count` to match the
+   vCPUs that Step asks for.
 2. **Range and cap.** A `count` is an integer from 1 to a cap for each group, and the members of every group and the
    single ports of one Environment count against one total cap, so that what the runtime allocates at each entry, and
    connects to at each probe, stays bounded. The caps are for implementers to set by measuring allocation and probe
@@ -2115,9 +2115,9 @@ It would need these rules:
 4. **Names and indices.** A group's name is one of the distinct names of *ports*. Its members have indices, from 0, and
    no names of their own. Whether a port gives `count` decides whether `Env.Port.<name>` is an `int` or a `list[int]`,
    so a template's types are known when it is validated. The group's size is known when the Session enters the
-   Environment, so the runtime resolves then every format string of the Environment that indexes a group, its actions'
-   *command* and *args* included, and an index past the group's size is a failure to enter the Environment, not a
-   failure of the daemon.
+   Environment, so the runtime resolves then every format string of the Environment that reads a group, directly or
+   through a `let` binding, its actions' *command* and *args* included, and an index past the group's size is a failure
+   to enter the Environment, not a failure of the daemon.
 5. **Health checks.** A `TCP_CONNECT` check's *ports* may name a group, which stands for every member, and the default
    check probes every member of every TCP group. The limit of 1 to 10 entries counts names; the caps of rule 2 bound
    the connections of one probe. A `COMMAND` check reads the list itself.
@@ -2148,9 +2148,11 @@ The daemon declares the ports it needs whatever the host, or none, and either:
    path or header in HTTP, or a front-end process that routes each connection.
 
 A number that the daemon chooses for itself can clash with one that the runtime allocated to another daemon on the
-host, or the scheduler to a Service Session (§4.6.1). Neither the runtime nor a bind to port 0 takes a number that is
-bound at that moment, but either can take one that is allocated or chosen and not yet bound, or unbound while its
-daemon is relaunched. The daemon that then fails to bind its number fails as any daemon does, and §4.6 item 4 decides
+host, or the scheduler to a Service Session (§4.6.1). A bind to port 0 never takes a number that is bound at that
+moment, but can take one that the runtime allocated, or another daemon chose, and that is not yet bound, or that is
+unbound while its daemon is relaunched. The runtime never takes a number it has allocated, but can take one that a
+daemon chose for itself and has not yet bound. A daemon that then fails to bind its number fails as any daemon does
+if it exits or its health check fails, and §4.6 item 4 decides
 what follows: a re-entry, which allocates new numbers and runs *onEnter* again, or a relaunch in place, which keeps
 every number, one that *onEnter* picked included, and fails again for as long as the other process holds it, until
 the daemon is FAILED and its Session fails (§4.6 item 5). Either side can be the one that fails: the daemon that chose
@@ -2179,7 +2181,7 @@ on. Against the constraints:
 
 * Option (a) follows the host only up to a ceiling written in the template, which a later, larger host exceeds, and
   allocates every number on every host. Its default health check never passes on a host smaller than the ceiling, and
-  a check that works everywhere probes at most the 10 ports every host binds or is a `COMMAND` check.
+  a check that works everywhere probes at most the 10 ports every host binds or is a `COMMAND` or `STDOUT` check.
 * Option (c) follows the host today, but the daemon that chooses its own numbers can clash with another Session's
   daemon, and either of them can fail for good; it gives up `TCP_CONNECT` probes of its servers, checking them with a
   check of its own; and it moves the hand-off out of the template's *variables*.
@@ -2189,8 +2191,10 @@ on. Against the constraints:
 
 It is not in this RFC because it adds schema and a second type for `Env.Port.<name>`, and because it follows the host
 only with that value, which is an addition of its own with other uses, such as a thread count for a Task. Until
-then a daemon that scales with the host gives up the runtime's allocation for its servers' ports, `TCP_CONNECT` probes
-of them, and the hand-off through *variables*, and keeps everything else of form A. A soft PLC with four runtimes fits
+then a daemon that scales with the host and chooses its own numbers gives up the runtime's allocation for its
+servers' ports, `TCP_CONNECT` probes of them, and the hand-off through *variables*, and keeps everything else of form
+A; one that serves through one port keeps the allocation and *variables*, and its `TCP_CONNECT` check probes only the
+front end. A soft PLC with four runtimes fits
 in eight declared ports; to follow the host it needs Option (c). This should be revisited when templates that need more
 ports than the host-independent list allows appear, or when OpenJD gains a value such as a Session's allocated vCPUs,
 which lets Option (b) follow the host with no further addition.
