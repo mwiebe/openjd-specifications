@@ -4696,8 +4696,7 @@ this Service lists, are bounded by that Service's restarts, as §9.5 says, per h
 `WITH_CONSUMERS`. Repeated host losses can therefore return a Task without limit, as repeated losses of the hosts that
 run Tasks already can. Amounts are not checked against any host when the Job is created: a Job whose Step's amounts and
 a `WITH_CONSUMERS` Service's together exceed every host is accepted and not scheduled, unless a scheduler that knows its
-hosts rejects it. [How Jobs Are Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 1 says how a
-scheduler's placement timeout applies to a `WITH_CONSUMERS` Service.
+hosts rejects it.
 
 Constraints:
 
