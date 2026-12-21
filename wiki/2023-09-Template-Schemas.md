@@ -3028,10 +3028,12 @@ daemon's lifecycle for template authors. The rules are:
    that is still waiting to be read when the runtime sees the exit is the instance's own output: an `openjd_fail` in it
    is honored when the exit is the instance's failure, and is otherwise not a failure (items 3 and 6), and an
    `openjd_service_ready` in it does not make the daemon READY, since it has already failed, but counts for the re-entry
-   test above, as one read while the runtime canceled the instance does. How much of that waiting output the runtime
-   still reads is up to the runtime. Output read after that is not honored: the runtime may log it as the daemon's (item
-   8), and an `openjd_redacted_env` value in it is still redacted, but it acts on no `openjd_*` message in it, and
-   nothing in it makes the daemon READY or keeps it READY (item 2).
+   test above, as one read while the runtime canceled the instance does. The runtime does not wait for that output to
+   close: it may read the waiting output for a bounded time, as [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle)
+   lifecycle constraint 10 says of a Service's *onRun*, and how much of it it reads in that time is up to the runtime.
+   Output read after that is not honored: the runtime may log it as the daemon's (item 8), and an `openjd_redacted_env`
+   value in it is still redacted, but it acts on no `openjd_*` message in it, and nothing in it makes the daemon READY
+   or keeps it READY (item 2).
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
    Session's running Task (or, with `TASK_CHUNKING`, Chunk) or *onEnter*, which fails, and a Task, Chunk or *onEnter*
    whose end the runtime takes after it has learned that the daemon is FAILED fails too, though it ended before the
