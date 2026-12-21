@@ -879,9 +879,9 @@ host, as for any **Service**: a host instance whose host will get no more Tasks 
       as step 8 reads it for a dependent, so only `completedTasks: KEEP` keeps the Tasks that completed on a lost host.
    3. No loss uses any of the host instance's restarts or makes the **Service** **FAILED**. A host's count of restarts
       is kept for the life of the Job.
-   4. If the host reappears, the scheduler terminates what survives there of the lost **Service Session**, its daemons
-      included, as step 6 says, and the next Task of the scope there starts the host instance in a new **Service
-      Session**, which uses no restart.
+   4. If the host reappears, the scheduler should terminate what survives there of the lost **Service Session**, as step
+      6 says, and the next Task of the scope there starts the host instance in a new **Service Session**, which uses no
+      restart.
 
    Under `RERUN`, repeated host losses can return a Task without limit, so authors of `RERUN` **Services**, and of those
    that give no `completedTasks`, on preemptible capacity should require `attr.worker.preemptible` to be `false` for the

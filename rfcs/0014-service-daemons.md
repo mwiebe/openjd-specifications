@@ -1970,11 +1970,9 @@ These were hard to implement or are left open:
 - **Schedulers**: Form B changes placement. A scheduler must start a host instance on a host before the scope's first
   Task there, place the scope's Tasks only on hosts that can also hold the Service Session, keep a state and a count of
   restarts per host, and apply `RERUN` per host. For `ENV_DAEMON` with `SERVICE`, a daemon that fails for good in a
-  Service Session is a start or instance failure of the Service, unless the scope has completed, an end of the Service
-  Session was decided, or, since a start failure of the Service Session or a failure of its current instance, no
-  relaunch has launched `onRun` in it (§4.6 item 11), and any relaunch after it begins a new Service Session (How Jobs
-  Are Run, Service failure and restart, steps 2, 3, and 8), and Service ports are allocated apart from daemon ports on a
-  host (§4.6.1).
+  Service Session is a start or instance failure of the Service, except in the cases §4.6 item 11 names, and any
+  relaunch after it begins a new Service Session (How Jobs Are Run, Service failure and restart, steps 2, 3, and 8), and
+  Service ports are allocated apart from daemon ports on a host (§4.6.1).
 
 Neither extension is harder in one language than another. There are no evaluation performance implications:
 `Env.Port.*` is a handful of values resolved when a Session enters an Environment.
