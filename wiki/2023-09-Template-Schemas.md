@@ -3027,7 +3027,7 @@ daemon's lifecycle for template authors. The rules are:
    [&lt;CancelationMethodTerminate&gt;](#531-cancelationmethodterminate) uses, before it relaunches *onDaemonRun*,
    re-enters the Environment, or runs the Environment's *onExit*. Output that the instance wrote before it exited and
    that is still waiting to be read when the runtime sees the exit is the instance's own output: an `openjd_fail` in it
-   is honored when the exit is the instance's failure, and is otherwise no further failure (item 3), and an
+   is honored when the exit is the instance's failure, and is otherwise not a failure (items 3 and 6), and an
    `openjd_service_ready` in it does not make the daemon READY, since it has already failed, but counts for the re-entry
    test above, as one read while the runtime canceled the instance does. How much of that waiting output the runtime
    still reads is up to the runtime. Output read after that is not honored: the runtime may log it as the daemon's (item
@@ -4416,10 +4416,11 @@ Where:
    cases: when a Service this one depends on begins a new Service Session, and when a `RERUN` returns a Step that this
    Service, or a Service it depends on, lists, where in both an omitted value is read as `RERUN` (see [How Jobs Are
    Run](How-Jobs-Are-Run#service-failure-and-restart) steps 7 and 8); and for suspension, since a Service may be
-   suspended only if its *completedTasks* is `KEEP` (see [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle)).
-   With `COLOCATED_SERVICE`, the loss of a host that runs a host instance of a `WITH_CONSUMERS` Service is a fourth
-   case, since it uses no restart and does not make the Service FAILED, and there too an omitted value is read as
-   `RERUN` ([§9.10](#910-serviceplacement-extension-colocated_service)).
+   suspended only if its *completedTasks* is `KEEP` (see [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle)). With
+   `COLOCATED_SERVICE`, the loss of a host that runs a host instance of a `WITH_CONSUMERS` Service is a fourth case,
+   since it uses no restart and does not make the Service FAILED, and there too an omitted value is read as `RERUN`
+   ([§9.10](#910-serviceplacement-extension-colocated_service)), except for a loss that [How Jobs Are
+   Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 7 says returns none.
 
 #### 9.5.1. Numeric `@fmtstring` fields
 
