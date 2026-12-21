@@ -2955,9 +2955,9 @@ daemon's lifecycle for template authors. The rules are:
    the Environment (item 6). A daemon has no `bindAddress`: a `TCP_CONNECT` probe connects to `127.0.0.1` and the port's
    number from the Worker Host. The first successful probe makes the daemon READY. No probe result or ready line that
    the runtime acts on after it has learned that *onDaemonRun* has exited makes the daemon READY or keeps it READY (item
-   4 says how output written before the exit is read); compare [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle)
-   lifecycle constraint 10, which says that no probe result observed after a Service's *onRun* has exited makes it
-   READY. A runtime learns of the exit, and of each other event of this section, some time after it happens, a time that
+   4 says how output written before the exit is read); [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle
+   constraint 10 gives the same rule for a Service's *onRun*, with its own rule for when the scheduler asks the operating
+   system about the exit. A runtime learns of the exit, and of each other event of this section, some time after it happens, a time that
    grows when the Worker Host is loaded, and it acts on the events in the order in which it learns of them. Where the
    runtime can ask the operating system whether *onDaemonRun*'s process has exited, it asks each time it acts on an
    event of the daemon, the start of the exit (item 6) included, each time it decides whether the daemon holds back an
