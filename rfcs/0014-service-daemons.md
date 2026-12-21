@@ -735,11 +735,11 @@ wrapper's document declares, and the rule that a wrapped daemon has no `TCP_CONN
 actions also run beside others. For a daemon in a Service Session, How Jobs Are Run's [Service
 lifecycle](../wiki/How-Jobs-Are-Run.md#service-lifecycle) constraint 7 and [Service failure and
 restart](../wiki/How-Jobs-Are-Run.md#service-failure-and-restart)'s failure definitions and steps 2, 3, and 8, the READY
-definition, and the Services paragraph name a daemon that fails for good, and §4.6 items 2, 6, and 11 read RFC 0009's
-end of probing, once a Service's scope has completed or the end of its Service Session has been decided, as the Service
-Session's exit of the daemon's Environment. The new [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section of How Jobs
-Are Run explains the same for template authors, with the order of actions in a Session, and the
-[Sessions](../wiki/How-Jobs-Are-Run.md#sessions) section points to it.
+definition, and the Services paragraph name a daemon that fails for good, step 6 names a daemon that survives on a host
+that reappears, and §4.6 items 2, 6, and 11 read RFC 0009's end of probing, once a Service's scope has completed or the
+end of its Service Session has been decided, as the Service Session's exit of the daemon's Environment. The new
+[Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section of How Jobs Are Run explains the same for template authors, with
+the order of actions in a Session, and the [Sessions](../wiki/How-Jobs-Are-Run.md#sessions) section points to it.
 
 [§5.3.2](../wiki/2023-09-Template-Schemas.md#532-cancelationmethodnotifythenterminate) writes no `cancel_info.json`
 when the runtime cancels a daemon's action with `NOTIFY_THEN_TERMINATE`, since the Session's Tasks share the working
