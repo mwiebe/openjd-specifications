@@ -2987,13 +2987,13 @@ daemon's lifecycle for template authors. The rules are:
    before a daemon with no restarts left exits may fail (item 5). Where it cannot ask, two of these events closer
    together than the time the runtime takes to learn of an event may be taken in either order. An exit that follows the
    runtime's own cancel of *onDaemonRun* is never a failure. An instance of the daemon fails at most once, as an
-   instance of a Service does ([How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart)). A failure of the
-   daemon that is relaunched in place (item 4) does not end the Session, as the relaunch of a Service's *onRun* within
-   its Service Session does not ([How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart) step 3). *onDaemonRun*
-   has exited when the process that the runtime launched for it, or for the wrap hook that runs in its place (item 10),
-   exits, whether or not processes it started still run or hold its output open. So a command that puts the daemon in
-   the background and lets its own process exit has exited, which is a failure: *onDaemonRun* runs the daemon in the
-   foreground.
+   instance of a Service does ([How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart)), reading "the
+   scheduler" there as the runtime and "the Service" as the daemon. A failure of the daemon that is relaunched in place
+   (item 4) does not end the Session, as the relaunch of a Service's *onRun* within its Service Session does not ([How
+   Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart) step 3). *onDaemonRun* has exited when the process that
+   the runtime launched for it, or for the wrap hook that runs in its place (item 10), exits, whether or not processes
+   it started still run or hold its output open. So a command that puts the daemon in the background and lets its own
+   process exit has exited, which is a failure: *onDaemonRun* runs the daemon in the foreground.
 4. **Restart.** On a failure, the runtime cancels *onDaemonRun* if it is still running and waits for it to exit. If the
    Environment's *restartPolicy* has restarts remaining, the runtime relaunches *onDaemonRun* in the same Session, with
    the same `Env.Port.*` values and process environment, without running *onEnter* again, and probes the new instance as
@@ -4407,7 +4407,8 @@ Where:
    forces one on this Service; or a `RERUN` Service whose returned Steps reach this Service through the handling of [How
    Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart) step 7, directly or through the Services that handling
    stops in turn. With `COLOCATED_SERVICE`, [§9.10](#910-serviceplacement-extension-colocated_service) gives the
-   per-host form of this bound for a `WITH_CONSUMERS` Service, whose host losses return Tasks without using a restart.
+   per-host form of this bound for a `WITH_CONSUMERS` Service, whose host losses can return Tasks without using a
+   restart.
 
    If *maxRestarts* is greater than 0, *completedTasks* must be provided (for a *maxRestarts* given as a format string,
    checked when it is resolved at job creation). When *maxRestarts* is 0 it may be omitted, and then matters in three
@@ -4681,7 +4682,8 @@ and are not combined.
 *maxRestarts*. Of the returns that a `WITH_CONSUMERS` Service's own host instances cause, a Task is returned directly
 only by a restart of the host instance on a host where it completed or was running, so it is returned directly up to
 *maxRestarts* times for each host it ran on, plus once for each loss of such a host, which uses no restart ([How Jobs
-Are Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 7). The loss of a host returns the Tasks that
+Are Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 7). The loss of a host, other than one that [How
+Jobs Are Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 7 says returns none, returns the Tasks that
 completed there when the Service's *completedTasks* is `RERUN` or omitted: an omitted value, permitted when
 *maxRestarts* is 0, is read as `RERUN` for a host loss, as §9.5 reads it when another Service's new Service Session or a
 returned Step replaces the instance that Tasks ran against, and only `KEEP` keeps them. A Task that [How Jobs Are
@@ -4692,8 +4694,11 @@ this Service lists, are bounded by that Service's restarts, as §9.5 says, per h
 `WITH_CONSUMERS`. Repeated host losses can therefore return a Task without limit, as repeated losses of the hosts that
 run Tasks already can. Amounts are not checked against any host when the Job is created: a Job whose Step's amounts and
 a `WITH_CONSUMERS` Service's together exceed every host is accepted and not scheduled, unless a scheduler that knows its
-hosts rejects it, and the placement timeout that [How Jobs Are Run](How-Jobs-Are-Run#service-failure-and-restart)
-advises for a Service that cannot be placed applies to it.
+hosts rejects it. A scheduler that applies the placement timeout that [How Jobs Are
+Run](How-Jobs-Are-Run#service-failure-and-restart) advises for a Service it cannot place applies it also to a
+`WITH_CONSUMERS` Service whose host instance it cannot place with a Task of the scope; when it gives up, the Service
+becomes FAILED and its scope fails on every host, as when a host instance fails with no restarts left ([How Jobs Are
+Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 6).
 
 Constraints:
 

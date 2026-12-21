@@ -1233,12 +1233,13 @@ up. The scheduler allocates every number instead.
 
 #### Host loss uses no restart
 
-RFC 0009 counts the loss of a Service host as an instance failure, which uses a restart, because the Service is then
-relaunched on another host. A host instance is not relaunched anywhere when its host is lost: the host, its Tasks, and
-its instance are gone together, and the scope's Tasks go to other hosts, each with its own host instance. Counting the
-loss against a restart budget would let a run of lost hosts, a common event on preemptible capacity, fail a Service
-whose instances never failed. Under `RERUN`, the Tasks that completed on the lost host are returned, as for any lost
-instance.
+RFC 0009 counts the loss of a Service host, apart from the exceptions of its step 6, as an instance failure, which uses
+a restart, because the Service is then relaunched on another host. A host instance is not relaunched anywhere when its
+host is lost: the host, its Tasks, and its instance are gone together, and the scope's Tasks go to other hosts, each
+with its own host instance. Counting the loss against a restart budget would let a run of lost hosts, a common event on
+preemptible capacity, fail a Service whose instances never failed. Under `RERUN`, the Tasks that completed on the lost
+host are returned, as for any lost instance, apart from the cases [How Jobs Are
+Run](../wiki/How-Jobs-Are-Run.md#services-placed-with-their-consumers) item 7 names.
 
 The cost is that RFC 0009's bound on how often `RERUN` returns a Task, by `maxRestarts`, no longer holds across host
 losses: §9.10 states the per-host bound, and a run of host losses can return Tasks without limit. Counting a loss
@@ -1969,10 +1970,10 @@ These were hard to implement or are left open:
 - **Schedulers**: Form B changes placement. A scheduler must start a host instance on a host before the scope's first
   Task there, place the scope's Tasks only on hosts that can also hold the Service Session, keep a state and a count of
   restarts per host, and apply `RERUN` per host. For `ENV_DAEMON` with `SERVICE`, a daemon that fails for good in a
-  Service Session is a start or instance failure of the Service, unless the scope has completed or an end of the
-  Service Session was decided, and any relaunch after it begins a new Service Session (How Jobs Are Run, Service
-  failure and restart, steps 2, 3, and 8), and Service ports are allocated apart from daemon ports on a host
-  (§4.6.1).
+  Service Session is a start or instance failure of the Service, unless the scope has completed, an end of the Service
+  Session was decided, or the Service Session has already failed (§4.6 item 11), and any relaunch after it begins a new
+  Service Session (How Jobs Are Run, Service failure and restart, steps 2, 3, and 8), and Service ports are allocated
+  apart from daemon ports on a host (§4.6.1).
 
 Neither extension is harder in one language than another. There are no evaluation performance implications:
 `Env.Port.*` is a handful of values resolved when a Session enters an Environment.
