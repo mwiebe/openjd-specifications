@@ -1251,16 +1251,16 @@ any work that cannot survive it: require `attr.worker.preemptible` to be `false`
 
 RFC 0009 lets a template omit `completedTasks` when `maxRestarts` is 0, and says how the omission is read in each case
 where it matters. The loss of a host instance's host is the one case of form B that it does not cover. Under RFC 0009
-the omission cannot matter on host loss, which is an instance failure, and with no restarts the Service is FAILED. Here
-the host instance is lost without the Service failing, so the omitted value needs a reading. This RFC reads it as
-`RERUN`, as RFC 0009 reads an omitted value in the other places where a new instance replaces the one the scope's Tasks
-ran against (when a Service it depends on begins a new Service Session, and when a `RERUN` returns a Step it lists), and
-as the "Ending early" difference of [Form B](#form-b-a-service-placed-with-its-consumers) already treats it as not
-`KEEP`. The alternative, reading it as `KEEP`, would keep results that may depend on the lost instance's state, which
-RFC 0009 asks an author to declare with `completedTasks: KEEP` rather than assume. The cost is borne by the shortest
-`WITH_CONSUMERS` template, which gives no `restartPolicy`: it returns the Tasks that completed on a lost host, and its
-host instances are already never ended early. An author whose results do not depend on the instance gives
-`completedTasks: KEEP`.
+the omission cannot matter on host loss, which is an instance failure apart from step 6's exceptions, in none of which
+the omission matters, and with no restarts the Service is FAILED. Here the host instance is lost without the Service
+failing, so the omitted value needs a reading. This RFC reads it as `RERUN`, as RFC 0009 reads an omitted value in the
+other places where a new instance replaces the one the scope's Tasks ran against (when a Service it depends on begins a
+new Service Session, and when a `RERUN` returns a Step it lists), and as the "Ending early" difference of [Form
+B](#form-b-a-service-placed-with-its-consumers) already treats it as not `KEEP`. The alternative, reading it as `KEEP`,
+would keep results that may depend on the lost instance's state, which RFC 0009 asks an author to declare with
+`completedTasks: KEEP` rather than assume. The cost is borne by the shortest `WITH_CONSUMERS` template, which gives no
+`restartPolicy`: it returns the Tasks that completed on a lost host, and its host instances are already never ended
+early. An author whose results do not depend on the instance gives `completedTasks: KEEP`.
 
 #### Ending a host instance early only under `KEEP`
 
@@ -1971,9 +1971,10 @@ These were hard to implement or are left open:
   Task there, place the scope's Tasks only on hosts that can also hold the Service Session, keep a state and a count of
   restarts per host, and apply `RERUN` per host. For `ENV_DAEMON` with `SERVICE`, a daemon that fails for good in a
   Service Session is a start or instance failure of the Service, unless the scope has completed, an end of the Service
-  Session was decided, or the Service Session has already failed (§4.6 item 11), and any relaunch after it begins a new
-  Service Session (How Jobs Are Run, Service failure and restart, steps 2, 3, and 8), and Service ports are allocated
-  apart from daemon ports on a host (§4.6.1).
+  Session was decided, or, since a start failure of the Service Session or a failure of its current instance, no
+  relaunch has launched `onRun` in it (§4.6 item 11), and any relaunch after it begins a new Service Session (How Jobs
+  Are Run, Service failure and restart, steps 2, 3, and 8), and Service ports are allocated apart from daemon ports on a
+  host (§4.6.1).
 
 Neither extension is harder in one language than another. There are no evaluation performance implications:
 `Env.Port.*` is a handful of values resolved when a Session enters an Environment.

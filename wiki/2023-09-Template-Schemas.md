@@ -3027,11 +3027,12 @@ daemon's lifecycle for template authors. The rules are:
    [&lt;CancelationMethodTerminate&gt;](#531-cancelationmethodterminate) uses, before it relaunches *onDaemonRun*,
    re-enters the Environment, or runs the Environment's *onExit*. Output that the instance wrote before it exited and
    that is still waiting to be read when the runtime sees the exit is the instance's own output: an `openjd_fail` in it
-   is honored, and an `openjd_service_ready` in it does not make the daemon READY, since it has already failed, but
-   counts for the re-entry test above, as one read while the runtime canceled the instance does. How much of that
-   waiting output the runtime still reads is up to the runtime. Output read after that is not honored: the runtime may
-   log it as the daemon's (item 8), and an `openjd_redacted_env` value in it is still redacted, but it acts on no
-   `openjd_*` message in it, and nothing in it makes the daemon READY or keeps it READY (item 2).
+   is honored when the exit is the instance's failure, and is otherwise no further failure (item 3), and an
+   `openjd_service_ready` in it does not make the daemon READY, since it has already failed, but counts for the re-entry
+   test above, as one read while the runtime canceled the instance does. How much of that waiting output the runtime
+   still reads is up to the runtime. Output read after that is not honored: the runtime may log it as the daemon's (item
+   8), and an `openjd_redacted_env` value in it is still redacted, but it acts on no `openjd_*` message in it, and
+   nothing in it makes the daemon READY or keeps it READY (item 2).
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
    Session's running Task (or, with `TASK_CHUNKING`, Chunk) or *onEnter*, which fails, and a Task, Chunk or *onEnter*
    whose end the runtime takes after it has learned that the daemon is FAILED fails too, though it ended before the
@@ -4696,9 +4697,9 @@ run Tasks already can. Amounts are not checked against any host when the Job is 
 a `WITH_CONSUMERS` Service's together exceed every host is accepted and not scheduled, unless a scheduler that knows its
 hosts rejects it. A scheduler that applies the placement timeout that [How Jobs Are
 Run](How-Jobs-Are-Run#service-failure-and-restart) advises for a Service it cannot place applies it also to a
-`WITH_CONSUMERS` Service whose host instance it cannot place with a Task of the scope; when it gives up, the Service
-becomes FAILED and its scope fails on every host, as when a host instance fails with no restarts left ([How Jobs Are
-Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 6).
+`WITH_CONSUMERS` Service while no Task of its scope is running and none can be placed, with a host instance, on any
+host; when it gives up, the Service becomes FAILED and its scope fails on every host, as when a host instance fails with
+no restarts left ([How Jobs Are Run](How-Jobs-Are-Run#services-placed-with-their-consumers) item 6).
 
 Constraints:
 
