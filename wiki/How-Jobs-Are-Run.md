@@ -873,12 +873,12 @@ host, as for any **Service**: a host instance whose host will get no more Tasks 
    others, apart from the Steps that depend on them, which step 7 returns on every host as item 5 says. A **Service**
    that gives no `completedTasks` (permitted when `maxRestarts` is 0), with or without a `restartPolicy`, is read here
    as `RERUN`, as step 8 reads it for a dependent, so only `completedTasks: KEEP` keeps the Tasks that completed on a
-   lost host. Host loss uses none of the host instance's restarts and does not make the **Service** **FAILED**. A loss
-   that step 6 of [Service failure and restart](#service-failure-and-restart) makes no instance failure returns no Tasks
-   under this item, and a relaunch planned on the lost host is dropped; if the host reappears, the next Task of the
-   scope there starts the host instance in a new **Service Session**, which uses no restart. A host's count of restarts
-   is kept for the life of the Job. Under `RERUN`, repeated host losses can return a Task without limit, so authors of
-   `RERUN` **Services**, and of those that give no `completedTasks`, on preemptible capacity should require
+   lost host. Host loss uses none of the host instance's restarts and does not make the **Service** **FAILED**; if the
+   host reappears, the next Task of the scope there starts the host instance in a new **Service Session**. A loss that
+   step 6 of [Service failure and restart](#service-failure-and-restart) makes no instance failure returns none of the
+   Tasks that completed on that host, and a relaunch planned there is dropped. A host's count of restarts is kept for
+   the life of the Job. Under `RERUN`, repeated host losses can return a Task without limit, so authors of `RERUN`
+   **Services**, and of those that give no `completedTasks`, on preemptible capacity should require
    `attr.worker.preemptible` to be `false` for the scope's Steps, or give `completedTasks: KEEP` where their results
    allow it.
 8. **Dependents.** A **Service** with `placement: WITH_CONSUMERS` may depend on a **Service** of either placement, and
