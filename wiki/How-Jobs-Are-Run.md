@@ -308,8 +308,8 @@ default, and the **Session** then sees them exit at once: run such a daemon with
 `nginx -g 'daemon off;'`, and in a shell command `exec` the foreground command, so that no shell stands between it and
 the **Session**. When `onDaemonRun` exits, on its own or after the **Session** cancels it, the **Session** terminates
 the processes still in the daemon's process group before it relaunches the daemon or runs `onExit`, and may log, for a
-bounded time, what a process that escaped still prints after the lines already waiting at the exit. A process that the
-daemon starts with `setsid` leaves the group and may survive the daemon's exit, and so may what a wrapper started in a
+bounded time, what is printed after the lines already waiting when it learns of the exit. A process that the daemon
+starts with `setsid` leaves the group and may survive the daemon's exit, and so may what a wrapper started in a
 container of its own unless the wrapper ends it. On a `NOTIFY_THEN_TERMINATE` cancelation, the process the **Session**
 launched for `onDaemonRun` should wait for its children to stop before it exits, since any still in its group are killed
 when it exits.
@@ -667,9 +667,8 @@ scheduler takes steps 1–4; steps 5–8 govern the outcomes those steps can pro
    existing **Service Session** (same working directory, same ports, `onEnter` not re-run), preserving the state
    `onEnter` established; it should begin a new **Service Session**, which allocates new ports, when the failure may be
    a port conflict (`onRun` exited and no instance of the **Service Session** has been **READY**); or it may relocate
-   (step 5).
-   Before it relaunches `onRun` within the existing **Service Session**, it should terminate every descendant of an
-   earlier `onRun` of the **Service Session** (constraint 10) that it can find and that is still running, since a
+   (step 5). Before it relaunches `onRun` within the existing **Service Session**, it should terminate every descendant
+   of an earlier `onRun` of the **Service Session** (constraint 10) that it can find and that is still running, since a
    descendant may still hold its ports or use its working directory; where it has no means to find them (for example, it
    does not track `onRun`'s process tree), it should begin a new **Service Session** instead.
 4. If no restarts remain, the **Service** becomes **FAILED** and its scope fails. Every Task in the scope that has not
