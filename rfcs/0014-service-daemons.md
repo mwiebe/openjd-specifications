@@ -1074,9 +1074,9 @@ and an author avoids it by letting the daemon run until it is canceled. A runtim
 the daemon through a helper process that records no process id, may take two such events in either order.
 
 A weaker rule, that any two events closer together than the runtime's latency may be taken in either order, was
-rejected: it would keep neither guarantee in writing. Item 2 cites How Jobs Are Run's lifecycle constraint 10 for what it
-says of a Service's exit; that constraint still speaks of what is observed after the exit, and this RFC does not change
-it.
+rejected: it would keep neither guarantee in writing. How Jobs Are Run's lifecycle constraint 10 gives a Service the same
+rule in the same words. It asks the operating system at fewer moments, and does not take the exit first at a Task's end,
+because a Service's Tasks usually run on other hosts.
 
 #### A count of restarts per entry, with no rate window
 
