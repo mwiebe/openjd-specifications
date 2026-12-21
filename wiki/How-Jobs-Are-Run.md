@@ -544,17 +544,16 @@ A scheduler must satisfy the following constraints; how it satisfies them is its
    since a failed `onExit` fails its **Session**.
 7. Before a **Service Session** ends: any running **Action** other than a daemon's, such as an **Environment**'s
    `onEnter`, the **Service**'s `onEnter` or `onRun`, or a probe of the **Service**, is canceled with its own
-   cancelation method; `onExit` runs if it is defined and any **Action** of the **Service** has run; then any descendant of an `onRun` of the **Service Session** (constraint 10)
-   that may still be running should be terminated; then every
+   cancelation method; `onExit` runs if it is defined and any **Action** of the **Service** has run; then any descendant
+   of an `onRun` of the **Service Session** (constraint 10) that may still be running should be terminated; then every
    **Environment** entered is exited in reverse order, as at the end of any **Session**, which stops a **READY** daemon
    of one of them with its **Environment** ([Daemons](#daemons)); a daemon there has not been probed or relaunched since
    the scope completed or the end of the **Service Session** was decided, or at the latest since these steps began, and
-   was canceled then if it was not **READY**.
-   Then the working directory is deleted and the host's allocated amounts and ports are released. A scheduler should not
-   give a released port to a different **Service** of the same Job on the same host while a Task may still hold the old
-   endpoint, since that Task would then reach the wrong **Service**. Nothing orders a **Step** outside the scope after
-   this; whether a **Step** that depends on a **Step** in the scope, but not on the **Service**, can see files the
-   **Service** wrote is implementation-defined.
+   was canceled then if it was not **READY**. Then the working directory is deleted and the host's allocated amounts and
+   ports are released. A scheduler should not give a released port to a different **Service** of the same Job on the
+   same host while a Task may still hold the old endpoint, since that Task would then reach the wrong **Service**.
+   Nothing orders a **Step** outside the scope after this; whether a **Step** that depends on a **Step** in the scope,
+   but not on the **Service**, can see files the **Service** wrote is implementation-defined.
 8. A **Service** that is started again after its **Session** has ended begins a new **Service Session**: new host
    selection, new ports, new working directory, **Environments** re-entered, `onEnter` re-run.
 9. A scheduler may start a **Service** at any time consistent with these constraints, including lazily, when it is first
@@ -655,9 +654,9 @@ scheduler takes steps 1–4; steps 5–8 govern the outcomes those steps can pro
    `Service.*` when it runs again, and in a new **Session** where step 8 ends its old one; a Task that no longer needs
    the **Service** completes normally.
 2. If `onRun` is still running (the readiness-timeout, **UNHEALTHY**, and `openjd_fail` cases, and with ENV_DAEMON a
-   daemon that failed for good) the scheduler cancels
-   it and waits for it to exit, which it does when its process exits (lifecycle constraint 10), without waiting for its
-   descendants; constraint 5 above forbids a second `onRun` in the **Session** before then.
+   daemon that failed for good) the scheduler cancels it and waits for it to exit, which it does when its process exits
+   (lifecycle constraint 10), without waiting for its descendants; constraint 5 above forbids a second `onRun` in the
+   **Session** before then.
 3. If the **Service**'s restart policy has restarts remaining, the scheduler relaunches the **Service**. If the policy's
    `completedTasks` is `RERUN`, every Task in the scope that had completed successfully is first returned to the queue,
    except the Tasks of a Step that has failed or that is in the scope of a **FAILED** **Service** (step 7); with `KEEP`,
@@ -691,8 +690,8 @@ scheduler takes steps 1–4; steps 5–8 govern the outcomes those steps can pro
    instance failure, unless it comes after the scope has completed or once an end of that **Service Session** has been
    decided. In every case the scheduler must not wait for `onExit`, **Environment** exits, or working-directory cleanup
    there; it releases the host's allocations, and after an instance failure proceeds to steps 1–4. If the host later
-   reappears the scheduler should terminate any surviving `onRun` process or descendant of one (constraint 10), and with ENV_DAEMON what survives of each
-   daemon of an **Environment** the **Service Session** entered, as [Template Schemas
+   reappears the scheduler should terminate any surviving `onRun` process or descendant of one (constraint 10), and with
+   ENV_DAEMON what survives of each daemon of an **Environment** the **Service Session** entered, as [Template Schemas
    §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) items 4 and 10 say for what a daemon
    leaves behind, and remove the working directory, but the **Service**'s state is unaffected.
 7. **`RERUN` and Step dependencies.** `RERUN` returns the completed Tasks of every Step in the **Service**'s scope to
