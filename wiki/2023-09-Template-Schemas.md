@@ -2713,34 +2713,33 @@ require of it, also satisfies this requirement. With the `ENV_DAEMON` extension,
 >    `onWrapEnvEnter`, `onWrapEnvExit`, and the four `onWrapService*` hooks if any Service Session enters it. The check
 >    is over the actions a kind of session may run, not the actions a particular template defines, except for the two
 >    `ENV_DAEMON` hooks: a wrapping environment must define `onWrapDaemonRun` and `onWrapDaemonHealthCheck` when a
->    session that enters it enters, after it, an environment that defines `onDaemonRun`, whichever kind of session
->    that is (a Step's, or a Service's with a non-empty scope), and whatever its own document declares. [Wrapped
+>    session that enters it enters, after it, an environment that defines `onDaemonRun`, whichever kind of session that
+>    is (a Step's, or a Service's with a non-empty scope), and whatever its own document declares. [Wrapped
 >    daemons](#463-wrapped-daemons) gives the stage at which this is checked, by what is known of the environments a
 >    session enters. A wrapping environment need not define them otherwise, so a wrapper written before `ENV_DAEMON`
 >    keeps working for every Job whose inner environments run no daemon. A hook for a kind of action that never runs
 >    inside the wrapper is permitted and wraps nothing, so a wrapper that defines all nine hooks may be attached to any
->    queue. A future extension that adds a kind of action adds its hook to the table. A wrapping
->    environment in a Step's `stepEnvironments` is entered only by task sessions, and so needs the three hooks of rule
->    1, and the two `ENV_DAEMON` hooks when a Step Environment after it defines `onDaemonRun`. Which Service Sessions
->    enter a Job Environment is stated in [&lt;Environment&gt;](#4-environment) item 8. The check uses what is known at
->    each stage: it is reported at template validation when the wrapper is in a Job Template and an entity of the
->    offending kind is known then to enter it, and is otherwise made when the Job is created, naming the environment and
->    the kind of session. For the two `ENV_DAEMON` hooks it is made at the stage [Wrapped
->    daemons](#463-wrapped-daemons) gives. A wrapped Service `onEnter`'s `openjd_env` messages and a wrapped `onRun`'s
->    `openjd_service_ready` line are recognized on the wrap script's stdout, as for every `openjd_*` message under
->    `WRAP_ACTIONS`, and so are a wrapped `onDaemonRun`'s `openjd_fail` and `openjd_service_ready` lines.
->    A wrapped `onRun`'s process is the `onWrapServiceRun` script's process,
->    so `onRun` exits when the wrap script exits ([How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle), constraint
->    10). A wrap script should therefore exit when the wrapped process exits, not when its output closes, and one that
->    runs the service in a container or on another host should exit when the service exits and stop the service when
->    it is itself canceled, as [&lt;ServiceActions&gt;](#97-serviceactions) says of *onRun*; that needs the hook's own
->    cancelation to be `NOTIFY_THEN_TERMINATE`, whatever the wrapped *onRun* declares.
->    A failed
->    `onWrapService*` hook has the effect the wrapped action's failure would have, an `onWrapServiceHealthCheck`
->    invocation's exit status being one probe result (see [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck)). For a
->    wrapping environment attached from an Environment Template, this check is made when the Job is created, from the
->    combined Job, and [Services from Environment Templates](#122-services-from-environment-templates) item 4 adds the
->    check of the `onWrapService*` hooks, including for a wrapper from a document that does not declare `SERVICE`.
+>    queue. A future extension that adds a kind of action adds its hook to the table. A wrapping environment in a Step's
+>    `stepEnvironments` is entered only by task sessions, and so needs the three hooks of rule 1, and the two
+>    `ENV_DAEMON` hooks when a Step Environment after it defines `onDaemonRun`. Which Service Sessions enter a Job
+>    Environment is stated in [&lt;Environment&gt;](#4-environment) item 8. The check uses what is known at each stage:
+>    it is reported at template validation when the wrapper is in a Job Template and an entity of the offending kind is
+>    known then to enter it, and is otherwise made when the Job is created, naming the environment and the kind of
+>    session. For the two `ENV_DAEMON` hooks it is made at the stage [Wrapped daemons](#463-wrapped-daemons) gives. A
+>    wrapped Service `onEnter`'s `openjd_env` messages and a wrapped `onRun`'s `openjd_service_ready` line are
+>    recognized on the wrap script's stdout, as for every `openjd_*` message under `WRAP_ACTIONS`, and so are a wrapped
+>    `onDaemonRun`'s `openjd_fail` and `openjd_service_ready` lines. A wrapped `onRun`'s process is the
+>    `onWrapServiceRun` script's process, so `onRun` exits when the wrap script exits ([How Jobs Are
+>    Run](How-Jobs-Are-Run#service-lifecycle), constraint 10). A wrap script should therefore exit when the wrapped
+>    process exits, not when its output closes, and one that runs the service in a container or on another host should
+>    exit when the service exits and stop the service when it is itself canceled, as
+>    [&lt;ServiceActions&gt;](#97-serviceactions) says of *onRun*; that needs the hook's own cancelation to be
+>    `NOTIFY_THEN_TERMINATE`, whatever the wrapped *onRun* declares. A failed `onWrapService*` hook has the effect the
+>    wrapped action's failure would have, an `onWrapServiceHealthCheck` invocation's exit status being one probe result
+>    (see [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck)). For a wrapping environment attached from an Environment
+>    Template, this check is made when the Job is created, from the combined Job, and [Services from Environment
+>    Templates](#122-services-from-environment-templates) item 4 adds the check of the `onWrapService*` hooks, including
+>    for a wrapper from a document that does not declare `SERVICE`.
 
 #### 4.3.1. Wrap hook template variables
 
