@@ -3,12 +3,12 @@
 # instance prints openjd_fail and exits at once, before it is READY, is
 # relaunched in place, with the same port number and without running onEnter
 # again. The instance prints 50,000 short lines first, so the openjd_fail line
-# is most likely still waiting to be read when the runtime learns of the exit; item 4
+# is most likely still waiting to be read when the runtime sees the exit; item 4
 # makes it the instance's own output, and the openjd_fail is honored. onEnter and each
 # launch record themselves, and each launch its port, in the Session working
 # directory.
-# Item 4 leaves to the runtime how much output still waiting when it learns of
-# the exit it reads; this fixture assumes a runtime that reads the waiting line.
+# Item 4 leaves to the runtime how much output still waiting at the exit it
+# reads; this fixture assumes a runtime that reads the waiting line.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions: [ENV_DAEMON, EXPR]

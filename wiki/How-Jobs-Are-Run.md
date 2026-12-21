@@ -307,12 +307,12 @@ on running, so `onDaemonRun` must keep the daemon in the foreground. Many daemon
 default, and the **Session** then sees them exit at once: run such a daemon with its foreground option, for example
 `nginx -g 'daemon off;'`, and in a shell command `exec` the foreground command, so that no shell stands between it and
 the **Session**. When `onDaemonRun` exits, on its own or after the **Session** cancels it, the **Session** terminates
-the processes still in the daemon's process group before it relaunches the daemon or runs `onExit`, and may log, for a
-bounded time, what is printed after the lines already waiting when it learns of the exit. A process that the daemon
-starts with `setsid` leaves the group and may survive the daemon's exit, and so may what a wrapper started in a
-container of its own unless the wrapper ends it. On a `NOTIFY_THEN_TERMINATE` cancelation, the process the **Session**
-launched for `onDaemonRun` should wait for its children to stop before it exits, since any still in its group are killed
-when it exits.
+the processes still in the daemon's process group before it relaunches the daemon or runs `onExit`, and may log what a
+process that escaped still prints after the lines already waiting at the exit. A process that the daemon starts with
+`setsid` leaves the group and may survive the daemon's exit, and so may what a wrapper started in a container of its own
+unless the wrapper ends it. On a `NOTIFY_THEN_TERMINATE` cancelation, the process the **Session** launched for
+`onDaemonRun` should wait for its children to stop before it exits, since any still in its group are killed when it
+exits.
 
 A template that starts a server in an **Environment**'s `onEnter` with `nohup`, `&`, or `setsid`, and stops it in
 `onExit`, moves it to a daemon with three changes (see [RFC 0014's form
@@ -1018,12 +1018,9 @@ paragraph.
 From an **Environment**'s `onDaemonRun`, only `openjd_fail` and, for a `STDOUT` health check, `openjd_service_ready` are
 honored. `openjd_progress` and `openjd_status` are ignored there, since they would describe the Task that is running,
 and so are `openjd_env` and `openjd_unset_env`, which only `onEnter` may emit. An `openjd_redacted_env` line there sets
-nothing, but its value is still redacted from the log. No message is honored from `onDaemonHealthCheck`. Lines that
-`onDaemonRun` wrote before it exited, and that are still waiting to be read when the **Session** sees it exit, are the
-daemon's own, so an `openjd_fail` or `openjd_service_ready` printed just before the exit still counts. Output read after
-those, from a process that `onDaemonRun` started, may be logged for a few seconds, but none of its messages is honored,
-though an `openjd_redacted_env` value there is still redacted ([Template Schemas
-§4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item 4).
+nothing, but its value is still redacted from the log. No message is honored from `onDaemonHealthCheck`. [Template
+Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item 4 says which output read at the
+daemon's exit counts as its own, and what is done with output read after that.
 
 When the WRAP_ACTIONS extension is in use, schedulers must scan the stdout of the wrap script (`onWrapEnvEnter`,
 `onWrapTaskRun`, `onWrapEnvExit`, with the `SERVICE` extension the `onWrapService*` hooks, and with the `ENV_DAEMON`
