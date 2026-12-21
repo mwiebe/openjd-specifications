@@ -691,8 +691,10 @@ scheduler takes steps 1–4; steps 5–8 govern the outcomes those steps can pro
    instance failure, unless it comes after the scope has completed or once an end of that **Service Session** has been
    decided. In every case the scheduler must not wait for `onExit`, **Environment** exits, or working-directory cleanup
    there; it releases the host's allocations, and after an instance failure proceeds to steps 1–4. If the host later
-   reappears the scheduler should terminate any surviving `onRun` process or descendant of one (constraint 10) and
-   remove the working directory, but the **Service**'s state is unaffected.
+   reappears the scheduler should terminate any surviving `onRun` process or descendant of one (constraint 10), and with ENV_DAEMON what survives of each
+   daemon of an **Environment** the **Service Session** entered, as [Template Schemas
+   §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item 4 says for a daemon's process group,
+   and remove the working directory, but the **Service**'s state is unaffected.
 7. **`RERUN` and Step dependencies.** `RERUN` returns the completed Tasks of every Step in the **Service**'s scope to
    the queue (step 3), so each of those Steps returns to a pending state; a Step that depends on a returned Step,
    directly or transitively through *dependsOn* or *step* entries, returns to pending as well, with its completed Tasks
@@ -830,9 +832,15 @@ host, as for any **Service**: a host instance whose host will get no more Tasks 
    the **Service Session**'s amounts on that host apart from those of the **Sessions** that run Tasks, including the
    amounts that the **Environments** of each side add. A **Service** and a Step that are to share one GPU declare its
    amount on one side only. A Docker **Environment** that derives the amount from its `Gpus` parameter adds it on each
-   side that sets `Gpus`, so the template sets it on one side only, and the other side reaches the GPU some other way.
-   A `WITH_CONSUMERS` **Service**'s ports have no fixed number ([Template
-   Schemas §9.10](2023-09-Template-Schemas#910-serviceplacement-extension-colocated_service) constraint 3).
+   side that sets `Gpus`, so the template sets it on one side only, and the other side reaches the GPU some other way. A
+   `WITH_CONSUMERS` **Service**'s ports have no fixed number ([Template Schemas
+   §9.10](2023-09-Template-Schemas#910-serviceplacement-extension-colocated_service) constraint 3). The placement
+   timeout at the end of [Service failure and restart](#service-failure-and-restart) applies to the **Service**, not to
+   each host instance: a scheduler that applies it counts only the time during which no Task of the scope is running and
+   a Task of the scope that could otherwise run waits because no host it can use holds both that Task's **Session** and
+   a host instance, or none comes free. A Task that waits for a Step it depends on, or for an `ANY_HOST` **Service**
+   that is not **READY**, is not held by placement. When the scheduler gives up, the **Service** becomes **FAILED** and
+   its scope fails on every host (item 6).
 2. **Readiness.** A Task of a Step in the scope runs on a host only once the host instance there is **READY**, and an
    **Environment** that lists the **Service**, or a Step **Environment** of a Step that lists it, is entered on a host
    only then. A **Session** on another host does not wait for it.
