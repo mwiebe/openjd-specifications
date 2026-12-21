@@ -2955,7 +2955,7 @@ daemon's lifecycle for template authors. The rules are:
    the Environment (item 6). A daemon has no `bindAddress`: a `TCP_CONNECT` probe connects to `127.0.0.1` and the port's
    number from the Worker Host. The first successful probe makes the daemon READY. No probe result or ready line that
    the runtime acts on after it has learned that *onDaemonRun* has exited makes the daemon READY or keeps it READY (item
-   4 says how output read after the exit is treated); [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle
+   4 says how output written before the exit is read); [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle
    constraint 10 gives the same rule for a Service's *onRun*, with its own rule for when the scheduler asks the
    operating system about the exit. A runtime learns of the exit, and of each other event of this section, some time
    after it happens, a time that grows when the Worker Host is loaded, and it acts on the events in the order in which
@@ -3005,14 +3005,14 @@ daemon's lifecycle for template authors. The rules are:
    The runtime instead re-enters the Environment, in place of that relaunch, when restarts remain, the Environment
    declares *ports*, no instance of the daemon has been READY since the Session entered the Environment, and the failure
    is item 3's first: *onDaemonRun* exited, other than because the runtime canceled it, without having emitted
-   `openjd_fail` (the two cases at the end of this item say which output counts as emitted), since such an exit may be a
-   port conflict. For this test an instance has been READY when it was READY, when a probe of it succeeded, or, with a
+   `openjd_fail` (the last paragraph of this item says which output counts as emitted), since such an exit may be a port
+   conflict. For this test an instance has been READY when it was READY, when a probe of it succeeded, or, with a
    `STDOUT` *healthCheck*, when the runtime read an `openjd_service_ready` from it, whatever the instance's state when
-   the runtime read it: while it ran, while the runtime canceled it, or with its exit (the two cases at the end of this
-   item say which output read after the exit counts as its own). It exits the Environment and enters it again, running
-   its *onExit* and then its *onEnter* and allocating new numbers for its *ports*. After a failure for `openjd_fail`,
-   for *readinessTimeoutSeconds*, or at the expiry of *onDaemonRun*'s *timeout* ([&lt;Action&gt;](#5-action)), each of
-   which the runtime cancels if it is still running, and in every other case, the relaunch is in place, as above. If
+   the runtime read it: while it ran, while the runtime canceled it, or with its exit (the last paragraph of this item
+   says which output read at the exit counts as its own). It exits the Environment and enters it again, running its
+   *onExit* and then its *onEnter* and allocating new numbers for its *ports*. After a failure for `openjd_fail`, for
+   *readinessTimeoutSeconds*, or at the expiry of *onDaemonRun*'s *timeout* ([&lt;Action&gt;](#5-action)), each of which
+   the runtime cancels if it is still running, and in every other case, the relaunch is in place, as above. If
    *onDaemonRun* has already exited when the runtime would cancel it for a timeout, the failure is the exit. The
    re-entry is an exit and a new entry of the Environment for every purpose except two: it counts as one restart, rather
    than starting a new count (item 5), and it is not an exit in the sense of item 6. So the Environment's *variables*
@@ -3025,21 +3025,16 @@ daemon's lifecycle for template authors. The rules are:
    runtime must end what is left of its process group, the operating-system grouping it launched the instance in (such
    as a POSIX process group or a Windows Job Object), by the means
    [&lt;CancelationMethodTerminate&gt;](#531-cancelationmethodterminate) uses, before it relaunches *onDaemonRun*,
-   re-enters the Environment, or runs the Environment's *onExit*. The runtime does not wait for the daemon's stdout or
-   stderr to close, as [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint 10 says of a
-   Service's *onRun*. What it reads of them after it has learned of the exit is one of two kinds:
-
-   1. Output that is waiting to be read when the runtime learns of the exit, whatever process wrote it, is the
-      instance's own output, and how much of it the runtime reads is up to the runtime, which may treat the rest as in
-      case 2. An `openjd_fail` in it counts as emitted by the instance when the exit is the instance's failure, so the
-      Environment is not re-entered for it (the re-entry test above) and the line gives its reason; otherwise it is not
-      a failure (items 3 and 6). An `openjd_service_ready` in it does not make the daemon READY, since it has already
-      failed, but counts for the re-entry test above, as one read while the runtime canceled the instance does.
-   2. Output written after that, by a process that still holds the stream, the runtime may read for a bounded time, and
-      it may discard what follows that time. That output is not the instance's own: it counts neither for the re-entry
-      test nor as an emitted `openjd_fail`, and is not honored: the runtime may log it as the daemon's (item 8), and an
-      `openjd_redacted_env` value in it is still redacted, but it acts on no `openjd_*` message in it, and nothing in it
-      makes the daemon READY or keeps it READY (item 2).
+   re-enters the Environment, or runs the Environment's *onExit*. Output that the instance wrote before it exited and
+   that is still waiting to be read when the runtime sees the exit is the instance's own output: an `openjd_fail` in it
+   is honored when the exit is the instance's failure, and is otherwise not a failure (items 3 and 6), and an
+   `openjd_service_ready` in it does not make the daemon READY, since it has already failed, but counts for the re-entry
+   test above, as one read while the runtime canceled the instance does. The runtime does not wait for the daemon's
+   stdout or stderr to close, as [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint 10 says of
+   a Service's *onRun*. How much of that waiting output the runtime still reads is up to the runtime. Output read after
+   that is not honored: the runtime may log it as the daemon's (item 8), and an `openjd_redacted_env` value in it is
+   still redacted, but it acts on no `openjd_*` message in it, and nothing in it makes the daemon READY or keeps it
+   READY (item 2).
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
    Session's running Task (or, with `TASK_CHUNKING`, Chunk) or *onEnter*, which fails, and a Task, Chunk or *onEnter*
    whose end the runtime takes after it has learned that the daemon is FAILED fails too, though it ended before the
