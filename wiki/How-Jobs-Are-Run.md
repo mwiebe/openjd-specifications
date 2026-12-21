@@ -872,20 +872,23 @@ host, as for any **Service**: a host instance whose host will get no more Tasks 
 7. **Host loss.** When the scheduler loses a host, the host instance there ends with it, and the Tasks that were running
    on that host are handled as for any lost host. Then:
 
-   1. A loss that step 6 of [Service failure and restart](#service-failure-and-restart) makes no instance failure
-      returns none of the Tasks that completed on that host under this item, and a relaunch planned there is dropped;
-      Tasks that step 3 returns for the instance's failure, or that step 7 or 8 returns for a decided end, are returned
-      as those steps say.
-   2. After any other loss, under `RERUN`, the Tasks that completed on that host are also returned to the queue, with
-      the exceptions of step 3 of [Service failure and restart](#service-failure-and-restart), and no others, apart from
-      the Steps that depend on them, which step 7 returns on every host as item 5 says. A **Service** that gives no
-      `completedTasks` (permitted when `maxRestarts` is 0), with or without a `restartPolicy`, is read here as `RERUN`,
-      as step 8 reads it for a dependent, so only `completedTasks: KEEP` keeps the Tasks that completed on a lost host.
+   1. A loss returns Tasks under this item only when step 6 of [Service failure and
+      restart](#service-failure-and-restart) makes it an instance failure of a **Service Session** of the host instance
+      that is open on that host. Any other loss, including one while no such **Service Session** is open there, returns
+      none of the Tasks that completed on that host under this item, and a relaunch or restart planned there (steps 3, 7
+      or 8) is dropped; Tasks that step 3 returns for the instance's failure, or that step 7 or 8 returns for a decided
+      end, are returned as those steps say.
+   2. After a loss that is such an instance failure, under `RERUN`, the Tasks that completed on that host are also
+      returned to the queue, with the exceptions of step 3 of [Service failure and
+      restart](#service-failure-and-restart), and no others, apart from the Steps that depend on them, which step 7
+      returns on every host as item 5 says. A **Service** that gives no `completedTasks` (permitted when `maxRestarts`
+      is 0), with or without a `restartPolicy`, is read here as `RERUN`, as step 8 reads it for a dependent, so only
+      `completedTasks: KEEP` keeps the Tasks that completed on a lost host.
    3. No loss uses any of the host instance's restarts or makes the **Service** **FAILED**. A host's count of restarts
       is kept for the life of the Job.
    4. If the host reappears, the scheduler should terminate what survives there of the lost **Service Session**, as step
-      6 says, and the next Task of the scope there starts the host instance in a new **Service Session**, which uses no
-      restart.
+      6 says, before it starts the host instance there again, and the next Task of the scope there starts the host
+      instance in a new **Service Session**, which uses no restart.
 
    Under `RERUN`, repeated host losses can return a Task without limit, so authors of `RERUN` **Services**, and of those
    that give no `completedTasks`, on preemptible capacity should require `attr.worker.preemptible` to be `false` for the

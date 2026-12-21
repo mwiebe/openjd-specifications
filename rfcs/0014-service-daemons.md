@@ -853,7 +853,8 @@ and [Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-an
    that host, with the same exceptions and the same return of dependent Steps (see [Host loss uses no
    restart](#host-loss-uses-no-restart)). An omitted `completedTasks`, permitted with `maxRestarts: 0`, is read as
    `RERUN` there, and §9.5 adds host loss to the cases where the omission matters. [Item
-   7](../wiki/How-Jobs-Are-Run.md#services-placed-with-their-consumers) also says when a loss returns no Tasks.
+   7](../wiki/How-Jobs-Are-Run.md#services-placed-with-their-consumers) also says when a loss returns none of the Tasks
+   that completed there.
 8. **Dependents.** A `WITH_CONSUMERS` Service uses the host instance on its own host of a `WITH_CONSUMERS` Service it
    depends on, and RFC 0009's handling of the dependents of a new Service Session applies per host.
 
