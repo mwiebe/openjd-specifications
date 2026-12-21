@@ -1076,9 +1076,9 @@ and an author avoids it by letting the daemon run until it is canceled. A runtim
 the daemon through a helper process that records no process id, may take two such events in either order.
 
 A weaker rule, that any two events closer together than the runtime's latency may be taken in either order, was
-rejected: it would keep neither guarantee in writing. How Jobs Are Run's lifecycle constraint 10 gives a Service the same
-rule in the same words. It asks the operating system at fewer moments, and does not take the exit first at a Task's end,
-because a Service's Tasks usually run on other hosts.
+rejected: it would keep neither guarantee in writing. How Jobs Are Run's lifecycle constraint 10 gives a Service a
+matching rule, which a scheduler may apply. It asks the operating system at fewer moments, and does not take the exit
+first at a Task's end, because a Service's Tasks usually run on other hosts.
 
 #### A count of restarts per entry, with no rate window
 
@@ -1112,10 +1112,14 @@ place, so that the decision rests on what the instance did and not on when the r
 the same reason any ready line the runtime reads from an instance, or any probe of it that succeeds, counts as the
 daemon's having been READY for this test, whether the runtime reads it while the instance runs, while it cancels the
 instance, or with its exit: an instance that printed its ready line could use its port, whatever happened to it after.
-Both tests look at one entry: RFC 0009 asks whether any instance of the current Service Session has been READY, and §4.6
-whether the daemon has been READY since the Session entered the Environment, which a re-entry starts again. Re-entering
-runs `onEnter` again, and resolves the Environment's `variables` and embedded files again, since `onEnter` may have
-written the old number into a file, and counts as a restart.
+RFC 0009 differs here: what its scheduler reads after `onRun` has exited makes no instance READY, and an `openjd_fail`
+read then only gives the failure's reason ([lifecycle constraint 10](../wiki/How-Jobs-Are-Run.md#service-lifecycle)), so
+in the same case a Service may get new ports where a daemon keeps its own. Its port-conflict rule is a recommendation,
+while a daemon's re-entry is required (below), so the daemon's test must not turn on when a line is read. Both tests
+look at one entry: RFC 0009 asks whether any instance of the current Service Session has been READY, and §4.6 whether
+the daemon has been READY since the Session entered the Environment, which a re-entry starts again. Re-entering runs
+`onEnter` again, and resolves the Environment's `variables` and embedded files again, since `onEnter` may have written
+the old number into a file, and counts as a restart.
 
 The re-entry is required rather than permitted. Whether `onExit` and `onEnter` run a second time is visible to a
 template, for example as an `onEnter` that warms a cache for ten minutes, so two runtimes that chose differently would

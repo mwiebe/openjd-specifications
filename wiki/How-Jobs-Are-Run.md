@@ -307,12 +307,12 @@ on running, so `onDaemonRun` must keep the daemon in the foreground. Many daemon
 default, and the **Session** then sees them exit at once: run such a daemon with its foreground option, for example
 `nginx -g 'daemon off;'`, and in a shell command `exec` the foreground command, so that no shell stands between it and
 the **Session**. When `onDaemonRun` exits, on its own or after the **Session** cancels it, the **Session** terminates
-the processes still in the daemon's process group before it relaunches the daemon or runs `onExit`, and may log what a
-process that escaped still prints after the lines already waiting at the exit. A process that the daemon starts with
-`setsid` leaves the group and may survive the daemon's exit, and so may what a wrapper started in a container of its own
-unless the wrapper ends it. On a `NOTIFY_THEN_TERMINATE` cancelation, the process the **Session** launched for
-`onDaemonRun` should wait for its children to stop before it exits, since any still in its group are killed when it
-exits.
+the processes still in the daemon's process group before it relaunches the daemon or runs `onExit`, and may log, for a
+bounded time, what a process that escaped still prints after the lines already waiting at the exit. A process that the
+daemon starts with `setsid` leaves the group and may survive the daemon's exit, and so may what a wrapper started in a
+container of its own unless the wrapper ends it. On a `NOTIFY_THEN_TERMINATE` cancelation, the process the **Session**
+launched for `onDaemonRun` should wait for its children to stop before it exits, since any still in its group are killed
+when it exits.
 
 A template that starts a server in an **Environment**'s `onEnter` with `nohup`, `&`, or `setsid`, and stops it in
 `onExit`, moves it to a daemon with three changes (see [RFC 0014's form
@@ -663,11 +663,11 @@ scheduler takes steps 1–4; steps 5–8 govern the outcomes those steps can pro
    completed Tasks keep their results. After a start failure, host loss, or, with ENV_DAEMON, a daemon of an
    **Environment** the **Service Session** entered that failed for good, the relaunch must begin a new **Service
    Session**, as must any relaunch decided for a failed instance when such a daemon fails before the relaunch launches
-   `onRun`. After any
-   other instance failure on a host that is still available, it may relaunch `onRun` within the existing **Service
-   Session** (same working directory, same ports, `onEnter` not re-run), preserving the state `onEnter` established; it
-   should begin a new **Service Session**, which allocates new ports, when the failure may be a port conflict (`onRun`
-   exited and no instance of the **Service Session** has been **READY**); or it may relocate (step 5).
+   `onRun`. After any other instance failure on a host that is still available, it may relaunch `onRun` within the
+   existing **Service Session** (same working directory, same ports, `onEnter` not re-run), preserving the state
+   `onEnter` established; it should begin a new **Service Session**, which allocates new ports, when the failure may be
+   a port conflict (`onRun` exited and no instance of the **Service Session** has been **READY**); or it may relocate
+   (step 5).
    Before it relaunches `onRun` within the existing **Service Session**, it should terminate every descendant of an
    earlier `onRun` of the **Service Session** (constraint 10) that it can find and that is still running, since a
    descendant may still hold its ports or use its working directory; where it has no means to find them (for example, it
@@ -691,9 +691,10 @@ scheduler takes steps 1–4; steps 5–8 govern the outcomes those steps can pro
    decided. In every case the scheduler must not wait for `onExit`, **Environment** exits, or working-directory cleanup
    there; it releases the host's allocations, and after an instance failure proceeds to steps 1–4. If the host later
    reappears the scheduler should terminate any surviving `onRun` process or descendant of one (constraint 10), and with
-   ENV_DAEMON what survives of each daemon of an **Environment** the **Service Session** entered, as [Template Schemas
-   §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) items 4 and 10 say for what a daemon
-   leaves behind, and remove the working directory, but the **Service**'s state is unaffected.
+   ENV_DAEMON what survives of each daemon of an **Environment** the **Service Session** entered, its `onDaemonRun`
+   process included, as [Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon)
+   items 4 and 10 say for what a daemon leaves behind, and remove the working directory, but the **Service**'s state is
+   unaffected.
 7. **`RERUN` and Step dependencies.** `RERUN` returns the completed Tasks of every Step in the **Service**'s scope to
    the queue (step 3), so each of those Steps returns to a pending state; a Step that depends on a returned Step,
    directly or transitively through *dependsOn* or *step* entries, returns to pending as well, with its completed Tasks
