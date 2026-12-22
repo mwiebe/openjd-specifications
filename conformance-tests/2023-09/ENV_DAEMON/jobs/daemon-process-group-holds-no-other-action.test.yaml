@@ -1,0 +1,40 @@
+# Template Schemas §4.6 item 4 case 5: the runtime launches each instance of
+# onDaemonRun in a process group of its own that holds no process of any other
+# action, so ending what is left of the group when the daemon exits cannot
+# reach a Task. The Environment's onEnter, the daemon and its COMMAND probe
+# record their process groups in the Session working directory, and the Task,
+# which runs once a probe has passed, compares its own group and theirs with
+# the daemon's, and checks that none of its ancestors, the runtime among them,
+# is in the daemon's group. POSIX only: it reads process groups and runs ps.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [ENV_DAEMON, EXPR]
+  name: DaemonProcessGroupOfItsOwn
+  steps:
+  - name: Use
+    stepEnvironments:
+    - name: Server
+      healthCheck:
+        type: COMMAND
+        readinessTimeoutSeconds: 60
+      script:
+        actions:
+          onEnter:
+            command: python
+            args: ["-c", "import os\nopen('enter_pgid.txt', 'w').write(str(os.getpgid(0)))"]
+          onDaemonRun:
+            command: python
+            args: ["-c", "import os,time\nopen('daemon_pgid.txt.tmp', 'w').write(str(os.getpgid(0)))\nos.rename('daemon_pgid.txt.tmp', 'daemon_pgid.txt')\ntime.sleep(600)"]
+          onDaemonHealthCheck:
+            command: python
+            args: ["-c", "import os,sys\nif not os.path.exists('daemon_pgid.txt'):\n    sys.exit(1)\nopen('probe_pgid.txt', 'w').write(str(os.getpgid(0)))"]
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import os,subprocess\nmine = os.getpgid(0)\ndaemon = int(open('daemon_pgid.txt').read())\nenter = int(open('enter_pgid.txt').read())\nprobe = int(open('probe_pgid.txt').read())\nancestor = False\npid = os.getppid()\nfor _ in range(64):\n    if pid <= 1:\n        break\n    try:\n        ancestor = ancestor or os.getpgid(pid) == daemon\n    except OSError:\n        break\n    out = subprocess.run(['ps', '-o', 'ppid=', '-p', str(pid)], capture_output=True, text=True, timeout=10).stdout.strip()\n    if not out:\n        break\n    pid = int(out)\nprint('TASK_IN_DAEMON_GROUP', mine == daemon, 'ONENTER_IN_DAEMON_GROUP', enter == daemon, 'PROBE_IN_DAEMON_GROUP', probe == daemon, 'ANCESTOR_IN_DAEMON_GROUP', ancestor)"]
+runOn: [posix]
+
+expected:
+  output:
+  - TASK_IN_DAEMON_GROUP False ONENTER_IN_DAEMON_GROUP False PROBE_IN_DAEMON_GROUP False ANCESTOR_IN_DAEMON_GROUP False

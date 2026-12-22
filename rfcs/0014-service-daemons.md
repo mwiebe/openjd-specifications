@@ -716,19 +716,17 @@ items 12 to 14 add three fields to `<Environment>`, each permitted only with `on
 
 The new [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) gives the daemon's rules
 in eleven items: when it is launched and with which environment variables, how §9.4 is read for it and what it holds
-back until READY, what is a failure, the restart in place and the re-entry with new port numbers that replaces it when a
-daemon with ports exits on its own, without `openjd_fail`, before it has been READY since the Session entered the
-Environment (a probe success or a ready line the runtime read counting as READY, whenever it was read), what the runtime
-does with the processes and output that an exit of `onDaemonRun` leaves behind, what FAILED does to the Session, how an
-exit of the daemon's own Environment, and only that, cancels the daemon without waiting for it, which `openjd_*`
-messages count, the actions that now run at the same time, several daemons in one Session, wrapping, and a daemon in a
-Service Session. Items 2, 3, 5, 6, and 11 also say how a runtime orders the daemon's exit against the events near it: it
-acts on events in the order in which it learns of them, and where it can ask the operating system whether
-`onDaemonRun`'s process has exited, it asks each time it acts on an event of the daemon, the start of the exit included,
-at each decision of the gate of item 2, and at the end of each Task, Chunk, or `onEnter`, so it may take an exit as
-earlier than it was but never as later; a Task, Chunk, or `onEnter` whose end it takes after it has learned that the
-daemon is FAILED fails (see [A runtime orders a daemon's exit by when it learns of
-it](#a-runtime-orders-a-daemons-exit-by-when-it-learns-of-it)). It ends with its constraints, and
+back until READY, what is a failure, the restart in place and the re-entry with new port numbers that replaces it for a
+daemon with ports that may have lost its port, what the runtime does with the processes and output that an exit of
+`onDaemonRun` leaves behind, what FAILED does to the Session, how an exit of the daemon's own Environment, and only
+that, cancels the daemon without waiting for it, which `openjd_*` messages count, the actions that now run at the same
+time, several daemons in one Session, wrapping, and a daemon in a Service Session. Items 2, 3, 5, 6, and 11 also say how
+a runtime orders the daemon's exit against the events near it: it acts on events in the order in which it learns of
+them, and where it can ask the operating system whether `onDaemonRun`'s process has exited, it asks each time it acts on
+an event of the daemon, the start of the exit included, at each decision of the gate of item 2, and at the end of each
+Task, Chunk, or `onEnter`, so it may take an exit as earlier than it was but never as later; a Task, Chunk, or `onEnter`
+whose end it takes after it has learned that the daemon is FAILED fails (see [A runtime orders a daemon's exit by when
+it learns of it](#a-runtime-orders-a-daemons-exit-by-when-it-learns-of-it)). It ends with its constraints, and
 [§4.6.3](../wiki/2023-09-Template-Schemas.md#463-wrapped-daemons) gives the wrapper check, which applies whatever the
 wrapper's document declares, and the rule that a wrapped daemon has no `TCP_CONNECT` probe.
 [§9.7.1](../wiki/2023-09-Template-Schemas.md#971-concurrency-of-onhealthcheck-with-onrun) now says that a daemon's
@@ -756,9 +754,9 @@ A template that starts a server in `onEnter` today, with the pattern that [Motiv
 to `onDaemonRun` by running the server in the foreground, without `nohup`, `&`, `setsid`, or the server's own option to
 put itself in the background, and by keeping the processes the server starts in its process group. The runtime takes the
 exit of the process it launched for `onDaemonRun` as the daemon's exit, so a server that detaches looks like a daemon
-that exited at once, and after that exit the runtime terminates what is left in the daemon's process group, which a
-process started with `setsid` has left (§4.6 item 4). How Jobs Are Run's [Daemons](../wiki/How-Jobs-Are-Run.md#daemons)
-section gives the steps for template authors.
+that exited at once, and a process started with `setsid` leaves the process group that §4.6 item 4 has the runtime end
+after that exit. How Jobs Are Run's [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section gives the steps for template
+authors.
 
 #### Reading a daemon's ports
 
@@ -1102,15 +1100,81 @@ what a valid template means.
 
 #### What a daemon leaves behind is its process group
 
-[§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 has the runtime end the
-rest of a daemon's process group when the daemon exits, where RFC 0009 asks a scheduler to terminate the descendants of
-`onRun` that it can find, and to begin a new Service Session when it cannot ([Service failure and
-restart](../wiki/How-Jobs-Are-Run.md#service-failure-and-restart) step 3). The runtime has that group from the launch,
-so it can find what item 4 asks it to end, and the rule can be a requirement. A process that leaves the group is out of
-its reach, and a daemon has no fallback like RFC 0009's new Service Session: in a Task Session that would mean exiting
-and entering the Environment again, with its `onExit` and `onEnter`, at every relaunch of a daemon whose children might
-have left the group. How Jobs Are Run's [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section tells authors to keep the
-server's processes in the group instead.
+[§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 case 5 gives each
+instance of a daemon a process group of its own, which the runtime ends when the instance exits. RFC 0009 instead asks a
+scheduler to terminate the descendants of `onRun` that it can find, and to begin a new Service Session when it cannot
+([Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-and-restart) step 3).
+
+The runtime makes the group at the launch, so it can find what case 5 asks it to end, and the rule can be a requirement.
+The group must be the instance's own because ending it must reach nothing else. Without that, a runtime that launched
+its daemons in its own process group, or in one with the Session's Tasks, would meet "end what is left of the group" by
+killing a running Task or itself. Leaving the grouping to the runtime was the alternative. It would save a runtime
+little: [§5.3.1](../wiki/2023-09-Template-Schemas.md#531-cancelationmethodterminate) already has every runtime end an
+action's whole process tree, and a group of its own for each action is a usual way to find that tree, as the prototype
+does on POSIX for every action it launches, with `setsid` or, for a daemon run as another user, a new process group.
+
+A process that leaves the group is out of the runtime's reach, and a daemon has no fallback like RFC 0009's new Service
+Session: in a Task Session that would mean exiting and entering the Environment again, with its `onExit` and `onEnter`,
+at every relaunch of a daemon whose children might have left the group. How Jobs Are Run's
+[Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section tells authors to keep the server's processes in the group
+instead.
+
+The group is ended before the Environment's `onExit`, where RFC 0009's lifecycle constraint 7 terminates the
+descendants of `onRun` after the Service's `onExit`. A daemon's `onExit` runs after the daemon, to clean up after it or
+collect its logs, and it should find the processes that held the daemon's files and ports gone. This RFC does not
+change RFC 0009's order for a Service.
+
+#### A daemon's output after its exit: a minimum to read
+
+When `onDaemonRun` exits, some of its output may not yet have been acted on: a line the runtime has read but not taken,
+and what is still in the pipe. Item 4's re-entry test depends on that output, since an `openjd_fail` in it makes the
+daemon relaunch in place and an `openjd_service_ready` in it counts as its having been READY. The re-entry is required
+and visible to a template (see the next section), so which of that output counts must not be left to the runtime.
+[§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 cases 1 to 3 say which it
+is, with a minimum the runtime must read; this section argues the minimum.
+
+65,536 bytes is the default capacity of a pipe on Linux with 4,096-byte pages, 16 pages
+([pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html)), and the size at which the prototype caps a line. A
+daemon that writes more than a pipe holds blocks until the runtime reads, so when a daemon that alone writes its output
+exits, everything it wrote that the runtime has not yet read is in its pipe, and on such a pipe that fits in the
+minimum. Its last line, often the one that decides, is then the instance's own output on every conforming runtime. At
+most 65,536 lines fit in 65,536 bytes, so the work the minimum asks of the runtime at an exit is bounded, and what it
+reads beyond the minimum is bounded by a time, as constraint 10 bounds a scheduler's reading. Three other bounds were
+considered:
+
+1. **A count of lines, such as 32, in place of the minimum.** The prototype takes at most 32 lines where it cannot count
+   the bytes in the pipe. A count of lines does not follow the pipe's capacity: a daemon that writes a burst of short
+   lines and then its deciding line, as two conformance fixtures do, leaves thousands of lines behind its last one, so
+   the outcome would still depend on the runtime.
+2. **A time alone, as RFC 0009's lifecycle constraint 10 has for a Service.** How much a runtime reads in a second
+   depends on the load of the host, so the outcome would too. A scheduler's choice for a Service only affects the reason
+   for a failure that constraint 10 gives; a daemon's affects whether `onEnter` runs again.
+3. **Reading until the output closes.** A child that keeps the output open would hold the daemon's exit open for as
+   long as it runs, which item 3 and constraint 10 both rule out.
+
+A larger minimum, such as a megabyte, would also cover a pipe whose capacity the runtime or the daemon (`F_SETPIPE_SZ`)
+has raised, and Linux's default pipe on a host with pages larger than 4 KiB (256 KiB with 16 KiB pages, 1 MiB with 64
+KiB), but ask every runtime to read and filter that much at each exit, under load. That host is the weak point of this
+choice: there a daemon that writes more than 65,536 bytes just before it exits can leave its deciding line beyond the
+minimum, so the two conformance fixtures that test this case write less than that. A runtime can close that gap itself,
+at no cost in reading, by setting the capacity of the pipe it reads a daemon from to 65,536 bytes where the operating
+system lets it (`F_SETPIPE_SZ` on Linux, which rounds up to one page, or the buffer size `CreatePipe` takes on Windows);
+this RFC does not require it, since not every system lets a runtime set it and a daemon can raise its own pipe again.
+Measuring how long a loaded runtime takes to filter 1 MiB at an exit would settle whether to raise it. Some output can
+still fall either side of the point where a runtime stops reading:
+
+1. Output beyond the minimum, on a pipe of more than 65,536 bytes.
+2. Output from a process that has left the daemon's group, which can write at any time.
+3. Output from a process still in the group that writes after the daemon's own process has exited and before the runtime
+   ends the group, which a prompt runtime ends sooner than a slow one. The work at an exit is bounded only if the
+   runtime ends the group promptly.
+4. A last line with no newline. Case 2 never counts it, but a runtime that reads the end of the output before it learns
+   of the exit may act on such a line as the daemon's while the daemon still runs.
+
+A template that wants a certain outcome prints its deciding line on stdout from the daemon's own process, ending with a
+newline, before it exits, and not just after a burst larger than the minimum, as How Jobs Are Run's
+[Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section tells authors. Only a line written that way is required to count
+the same on every runtime.
 
 #### A daemon with ports that exits on its own before READY gets new ports
 
@@ -1120,17 +1184,15 @@ Environment has started, and the most likely cause of a daemon that exits withou
 took its port in the moment between allocation and bind. When the Environment declares ports, the runtime then exits and
 re-enters the Environment, with new numbers, as RFC 0009 asks a scheduler to begin a new Service Session with new ports
 when it suspects a port conflict. An instance that emitted `openjd_fail`, or that the runtime canceled, is relaunched in
-place. Any ready line the runtime reads from an instance, or any probe of it that succeeds, counts as the daemon's
-having been READY for this test, whether the runtime reads it while the instance runs, while it cancels the instance, or
-with its exit: an instance that printed its ready line could use its port, whatever happened to it after. RFC 0009
-differs here: what its scheduler acts on after it has learned that `onRun` has exited makes no instance READY, and an
-`openjd_fail` read then only gives the failure's reason ([lifecycle constraint
-10](../wiki/How-Jobs-Are-Run.md#service-lifecycle)), so in the same case a Service may get new ports where a daemon
-keeps its own. Its port-conflict rule is a recommendation, while a daemon's re-entry is required (below). Both tests
-look at one entry: RFC 0009 asks whether any instance of the current Service Session has been READY, and §4.6 whether
-the daemon has been READY since the Session entered the Environment, which a re-entry starts again. Re-entering runs
-`onEnter` again, and resolves the Environment's `variables` and embedded files again, since `onEnter` may have written
-the old number into a file, and counts as a restart.
+place. Item 4's test counts a ready line or a probe success of an instance in whatever state the runtime saw it: an
+instance that printed its ready line could use its port, whatever happened to it after. RFC 0009 differs here: what its
+scheduler acts on after it has learned that `onRun` has exited makes no instance READY, and an `openjd_fail` read then
+only gives the failure's reason ([lifecycle constraint 10](../wiki/How-Jobs-Are-Run.md#service-lifecycle)), so in the
+same case a Service may get new ports where a daemon keeps its own. Its port-conflict rule is a recommendation, while a
+daemon's re-entry is required (below). Both tests look at one entry: RFC 0009 asks whether any instance of the current
+Service Session has been READY, and §4.6 whether the daemon has been READY since the Session entered the Environment,
+which a re-entry starts again. Re-entering runs `onEnter` again, and resolves the Environment's `variables` and embedded
+files again, since `onEnter` may have written the old number into a file, and counts as a restart.
 
 The re-entry is required rather than permitted. Whether `onExit` and `onEnter` run a second time is visible to a
 template, for example as an `onEnter` that warms a cache for ten minutes, so two runtimes that chose differently would
@@ -1893,8 +1955,8 @@ branch of [mwiebe/openjd-rs](https://github.com/mwiebe/openjd-rs), developed alo
 [`service-extension`](https://github.com/mwiebe/openjd-rs/tree/service-extension) branch, which implements RFC 0009 (see
 [its Prototype section](0009-service.md#prototype)). It implements `ENV_DAEMON` in `openjd-model`, `openjd-sessions`,
 and `openjd-cli`: template validation and Job creation of §4.6 to §4.6.3, and daemons in Task Sessions and Service
-Sessions, which `openjd run` runs. At this RFC's head, on Linux, its `openjd check` and `openjd run` pass all 112 tests
-under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment templates, and 42 jobs), and still pass
+Sessions, which `openjd run` runs. At this RFC's head, on Linux, its `openjd check` and `openjd run` pass all 113 tests
+under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment templates, and 43 jobs), and still pass
 all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under `conformance-tests/2023-09/ENV_PARAMS` that run
 there. For `COLOCATED_SERVICE` it implements template validation and Job creation of
 [§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service) in `openjd-model`,
@@ -1910,10 +1972,9 @@ These parts of the proposal changed while the prototype was developed alongside 
    check probes. RFC 0009 then limited a Service's to 1 to 10 entries with no name repeated, and a daemon's check
    follows the same rule ([§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon)
    constraint 4).
-2. **Job-run fixtures and a sample.** The 42 job fixtures under `conformance-tests/2023-09/ENV_DAEMON/jobs`, most of
-   which the first draft listed as fixtures to add and the rest of which a review of this RFC asked for, and the
-   asset-cache sample
-   `samples/v2023-09/job_templates/daemon-asset-cache.yaml` were written against the prototype.
+2. **Job-run fixtures and a sample.** The 43 job fixtures under `conformance-tests/2023-09/ENV_DAEMON/jobs`, most of
+   which the first draft listed as fixtures to add and the rest of which reviews and audits of this RFC asked for, and
+   the asset-cache sample `samples/v2023-09/job_templates/daemon-asset-cache.yaml` were written against the prototype.
 
 These were hard to implement or are left open:
 
@@ -1935,15 +1996,23 @@ These were hard to implement or are left open:
    experience is the reason for [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon)
    items 2, 3, 5, 6, and 11's rule on how a runtime orders an exit (see [A runtime orders a daemon's exit by when it
    learns of it](#a-runtime-orders-a-daemons-exit-by-when-it-learns-of-it)), and for item 4's rule on what an exit
-   leaves behind. When a daemon exits, the rest of its process group is killed first, on POSIX. Output a child still
+   leaves behind. On POSIX the prototype launches every action, a daemon's included, in a process group of its own, with
+   `setsid`, or with a new process group for a daemon run as another user, as item 4 case 5 requires. For a daemon run
+   as the runtime's own user, when the daemon exits, the rest of its process group is killed first. Output a child still
    holds is then read for one more second and logged; no message is honored in it, though an `openjd_redacted_env` value
    is still redacted, and a relaunch waits for it. The prototype ends the process group on POSIX only, and a child that
-   leaves the group survives (item 4 below). Of the output already waiting at the exit, which item 4 leaves to the
-   runtime, it reads at most 65,536 lines on POSIX and 32 elsewhere as the instance's own: an `openjd_fail` among them
-   counts as emitted, so the daemon is relaunched in place, and gives the reason, and an `openjd_service_ready` counts
-   as its having been READY for the re-entry test, as does one read while the runtime cancels the instance. A probe's
-   success counts too, including one whose result is waiting when the runtime takes the exit or an `openjd_fail`. Two
-   cases do not count:
+   leaves the group survives (item 4 below). For such a daemon on POSIX it takes as the instance's own output what its
+   reader holds and every byte the pipe holds once it has killed the rest of the group, counted with `FIONREAD`, in the
+   order case 2 gives, up to 65,536 lines. That covers case 2's minimum of 65,536 bytes unless the lines are shorter
+   than two bytes, since the line cap also counts the lines of up to 8 KiB that its reader holds. Where it cannot count
+   the pipe's bytes, as on Windows, it takes only the lines that complete at once, at most 32, which can fall short of
+   that minimum. A daemon run as another user goes through a helper process that learns of the exit only when the output
+   ends or after a kill, ends the group only then, and takes no count of the pipe's bytes (see below). Fixes are pending
+   for the Windows read, for lines shorter than two bytes, and for the other-user path. An `openjd_fail` in the output
+   it takes as the instance's own counts as emitted, so the daemon is relaunched in place, and gives the reason, and an
+   `openjd_service_ready` counts as its having been READY for the re-entry test, as does one read while the runtime
+   cancels the instance. A probe's success counts too, including one whose result is waiting when the runtime takes the
+   exit or an `openjd_fail`. Two cases do not count:
 
    1. At the exit, a probe still in progress is discarded, as §4.6 item 8 says of an `onDaemonHealthCheck` in progress
       when `onDaemonRun` exits, including one whose check process has exited before its result reached the runtime.

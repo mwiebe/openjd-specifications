@@ -2735,7 +2735,8 @@ require of it, also satisfies this requirement. With the `ENV_DAEMON` extension,
 >    exit when the service exits and stop the service when it is itself canceled, as
 >    [&lt;ServiceActions&gt;](#97-serviceactions) says of *onRun*; that needs the hook's own cancelation to be
 >    `NOTIFY_THEN_TERMINATE`, whatever the wrapped *onRun* declares. [Environment
->    daemons](#46-environment-daemons-extension-env_daemon) item 10 says the same of *onWrapDaemonRun*. A failed
+>    daemons](#46-environment-daemons-extension-env_daemon) item 10 says the same of *onWrapDaemonRun*, with a
+>    container as its example of a context of its own. A failed
 >    `onWrapService*` hook has the effect the wrapped action's failure would have, an `onWrapServiceHealthCheck`
 >    invocation's exit status being one probe result (see [&lt;ServiceHealthCheck&gt;](#94-servicehealthcheck)). For a
 >    wrapping environment attached from an Environment Template, this check is made when the Job is created, from the
@@ -2955,26 +2956,27 @@ daemon's lifecycle for template authors. The rules are:
    the Environment (item 6). A daemon has no `bindAddress`: a `TCP_CONNECT` probe connects to `127.0.0.1` and the port's
    number from the Worker Host. The first successful probe makes the daemon READY. No probe result or ready line that
    the runtime acts on after it has learned that *onDaemonRun* has exited makes the daemon READY or keeps it READY (item
-   4 says how output written before the exit is read); [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle
-   constraint 10 gives the same rule for a Service's *onRun*, with its own rule for when the scheduler asks the
-   operating system about the exit. A runtime learns of the exit, and of each other event of this section, some time
-   after it happens, a time that grows when the Worker Host is loaded, and it acts on the events in the order in which
-   it learns of them. Where the runtime can ask the operating system whether *onDaemonRun*'s process has exited, it asks
-   each time it acts on an event of the daemon, the start of the exit (item 6) included, each time it decides whether
-   the daemon holds back an action, and each time it takes the end of a Task, Chunk or *onEnter*, so it learns of an
-   exit no later than the first such moment after the process has exited; when it learns of the exit and one of those
-   events at once, it takes the exit first. A Task that the runtime started before it learned of an exit may start after
-   the exit happened, and runs on as a Task that is running when the daemon fails does (items 4 and 5). While the daemon
-   is not READY, the runtime starts none of these: entering an Environment after this one, from allocating its *ports*
-   and setting its *variables* on, including the *onEnter* of another daemon's re-entry (item 4); a launch or relaunch
-   of the *onDaemonRun* of an Environment entered after this one, which stays pending until this daemon is READY, the
-   wait using no restart and the relaunch one, as any relaunch does; a Task, or with `TASK_CHUNKING` a Chunk; and, in a
-   Service Session (item 11), the Service's *onEnter* or a launch or relaunch of its *onRun*, the wait using no restart
-   of the Service. Every other action continues to run and start as it otherwise would, including this daemon's relaunch
-   and re-entry (item 4), the relaunches of the daemons of Environments entered before this one, the probes of every
-   daemon of the Session, the probes of a Service, and the *onExit* of the Environments the Session exits. An action
-   already running when the daemon stops being READY continues (item 4): a later Environment's *onEnter* that is running
-   completes, but its daemon is not launched until this one is READY again.
+   4 says which output not yet acted on when the runtime learns of the exit is the instance's own); [How Jobs Are
+   Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint 10 gives the same rule for a Service's *onRun*, with
+   its own rule for when the scheduler asks the operating system about the exit. A runtime learns of the exit, and of
+   each other event of this section, some time after it happens, a time that grows when the Worker Host is loaded, and
+   it acts on the events in the order in which it learns of them. Where the runtime can ask the operating system whether
+   *onDaemonRun*'s process has exited, it asks each time it acts on an event of the daemon, the start of the exit (item
+   6) included, each time it decides whether the daemon holds back an action, and each time it takes the end of a Task,
+   Chunk or *onEnter*, so it learns of an exit no later than the first such moment after the process has exited; when it
+   learns of the exit and one of those events at once, it takes the exit first. A Task that the runtime started before
+   it learned of an exit may start after the exit happened, and runs on as a Task that is running when the daemon fails
+   does (items 4 and 5). While the daemon is not READY, the runtime starts none of these: entering an Environment after
+   this one, from allocating its *ports* and setting its *variables* on, including the *onEnter* of another daemon's
+   re-entry (item 4); a launch or relaunch of the *onDaemonRun* of an Environment entered after this one, which stays
+   pending until this daemon is READY, the wait using no restart and the relaunch one, as any relaunch does; a Task, or
+   with `TASK_CHUNKING` a Chunk; and, in a Service Session (item 11), the Service's *onEnter* or a launch or relaunch of
+   its *onRun*, the wait using no restart of the Service. Every other action continues to run and start as it otherwise
+   would, including this daemon's relaunch and re-entry (item 4), the relaunches of the daemons of Environments entered
+   before this one, the probes of every daemon of the Session, the probes of a Service, and the *onExit* of the
+   Environments the Session exits. An action already running when the daemon stops being READY continues (item 4): a
+   later Environment's *onEnter* that is running completes, but its daemon is not launched until this one is READY
+   again.
 3. **Failure.** A failure of the daemon is any of: *onDaemonRun* exits, with any exit status, other than because the
    runtime canceled it; it emits `openjd_fail`, which makes the runtime cancel it at once with its cancelation method;
    *readinessTimeoutSeconds* elapses before the instance is READY; the *timeout* of *onDaemonRun*, if it has one,
@@ -3003,38 +3005,61 @@ daemon's lifecycle for template authors. The rules are:
    numbers, and a daemon that cannot bind one has failed again.
 
    The runtime instead re-enters the Environment, in place of that relaunch, when restarts remain, the Environment
-   declares *ports*, no instance of the daemon has been READY since the Session entered the Environment, and the failure
-   is item 3's first: *onDaemonRun* exited, other than because the runtime canceled it, without having emitted
-   `openjd_fail` (the last paragraph of this item says which output counts as emitted), since such an exit may be a port
-   conflict. For this test an instance has been READY when it was READY, when a probe of it succeeded, or, with a
-   `STDOUT` *healthCheck*, when the runtime read an `openjd_service_ready` from it, whatever the instance's state when
-   the runtime read it: while it ran, while the runtime canceled it, or with its exit (the last paragraph of this item
-   says which output read at the exit counts as its own). It exits the Environment and enters it again, running its
-   *onExit* and then its *onEnter* and allocating new numbers for its *ports*. After a failure for `openjd_fail`, for
-   *readinessTimeoutSeconds*, or at the expiry of *onDaemonRun*'s *timeout* ([&lt;Action&gt;](#5-action)), each of which
-   the runtime cancels if it is still running, and in every other case, the relaunch is in place, as above. If
-   *onDaemonRun* has already exited when the runtime would cancel it for a timeout, the failure is the exit. The
-   re-entry is an exit and a new entry of the Environment for every purpose except two: it counts as one restart, rather
-   than starting a new count (item 5), and it is not an exit in the sense of item 6. So the Environment's *variables*
-   and its script's `let` are resolved again with the new numbers, its embedded files are materialized again, and the
-   lifetime of the files of item 8 ends at the re-entry's *onExit*. A failure of the *onExit* or the *onEnter* it runs
-   is a failure of the Environment, as when entering it. Nothing has read the old numbers but the Environment itself,
-   since nothing after it has started.
+   declares *ports*, no instance of the daemon has been READY since the Session entered the Environment, and the
+   failure is item 3's first: *onDaemonRun* exited, other than because the runtime canceled it, without having emitted
+   `openjd_fail` (case 3 below says which lines count as emitted), since such an exit may be a port conflict. For this
+   test an instance has been READY when it was READY, when a probe of it succeeded, or, with a `STDOUT` *healthCheck*,
+   when the runtime read an `openjd_service_ready` from it, whatever the instance's state when the runtime read it:
+   while it ran, while the runtime canceled it, or in its own output after its exit (cases 1 to 3 below). It exits the
+   Environment and enters it again, running its *onExit* and then its *onEnter* and allocating new numbers for its
+   *ports*. After a failure for `openjd_fail`, for *readinessTimeoutSeconds*, or at the expiry of *onDaemonRun*'s
+   *timeout* ([&lt;Action&gt;](#5-action)), each of which the runtime cancels if it is still running, and in every
+   other case, the relaunch is in place, as above. If *onDaemonRun* has already exited when the runtime would cancel it
+   for a timeout, the failure is the exit. The re-entry is an exit and a new entry of the Environment for every purpose
+   except two: it counts as one restart, rather than starting a new count (item 5), and it is not an exit in the sense
+   of item 6. So the Environment's *variables* and its script's `let` are resolved again with the new numbers, its
+   embedded files are materialized again, and the lifetime of the files of item 8 ends at the re-entry's *onExit*. A
+   failure of the *onExit* or the *onEnter* it runs is a failure of the Environment, as when entering it. Nothing has
+   read the old numbers but the Environment itself, since nothing after it has started.
 
    When *onDaemonRun* exits, on its own or after the runtime canceled it, and whether or not the exit is a failure, the
-   runtime must end what is left of its process group, the operating-system grouping it launched the instance in (such
-   as a POSIX process group or a Windows Job Object), by the means
-   [&lt;CancelationMethodTerminate&gt;](#531-cancelationmethodterminate) uses, before it relaunches *onDaemonRun*,
-   re-enters the Environment, or runs the Environment's *onExit*. Output that the instance wrote before it exited and
-   that is still waiting to be read when the runtime sees the exit is the instance's own output: an `openjd_fail` in it
-   is honored when the exit is the instance's failure, and is otherwise not a failure (items 3 and 6), and an
-   `openjd_service_ready` in it does not make the daemon READY, since it has already failed, but counts for the re-entry
-   test above, as one read while the runtime canceled the instance does. The runtime does not wait for the daemon's
-   stdout or stderr to close, as [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint 10 says of
-   a Service's *onRun*. How much of that waiting output the runtime still reads is up to the runtime. Output read after
-   that is not honored: the runtime may log it as the daemon's (item 8), and an `openjd_redacted_env` value in it is
-   still redacted, but it acts on no `openjd_*` message in it, and nothing in it makes the daemon READY or keeps it
-   READY (item 2).
+   runtime handles the instance's output and processes as the cases below say. In cases 1 to 3 the instance's output is
+   what the runtime reads from the pipe of the instance's stdout, where item 7 watches for messages; that pipe carries
+   its stderr too where the runtime gives the two one pipe, and a stderr pipe of its own carries no message (item 7).
+   The cases follow [How Jobs Are Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint 10 for a Service's
+   *onRun*, except where they say otherwise.
+
+   1. **What is in hand.** Output of the instance that the runtime has read but not yet acted on when it learns of the
+      exit, or that it reads after that and before it begins to read under case 2, is the instance's own output, whether
+      or not the runtime has split it into lines yet. Constraint 10 says the same of an `openjd_fail` line read earlier
+      and not yet acted on. A line that this output ends partway through counts by case 2.
+   2. **Output left to read.** Once it has ended what is left of the instance's process group (case 5), the runtime
+      reads what is left of the instance's output without waiting, neither for the output to close (item 3) nor for more
+      to be written: what it can read at once. It reads at least the first 65,536 bytes of what it can read at once from
+      that pipe, or all of it when there is less; constraint 10 has no such minimum. Beyond this minimum, the runtime
+      may read more, but for a bounded time only, as constraint 10 says. Each line that ends within what it reads this
+      way is the instance's own output too. A line of the instance's own output ends at a newline: what follows the last
+      newline that the runtime reads under cases 1 and 2 is never the instance's own output.
+   3. **The messages in the instance's own output.** An `openjd_fail` in the instance's own output (cases 1 and 2) has
+      been emitted. So when the exit is the instance's failure (item 3), the relaunch, if restarts remain, is in place
+      and not a re-entry, and the line may give the failure's reason; when the exit is not a failure (items 3 and 6),
+      neither is the line. Constraint 10 lets such a line only give a Service's failure its reason. With a `STDOUT`
+      *healthCheck*, an `openjd_service_ready` in the instance's own output does not make the daemon READY (item 2), but
+      counts for the re-entry test above. So a line in the instance's own output decides the re-entry as it would if the
+      runtime had read it before it learned of the exit. The runtime chooses between a relaunch in place and a re-entry
+      only once it has read the output of case 2.
+   4. **Output read after that.** What the runtime reads from the instance's stdout or stderr after it stops reading
+      under case 2 is not the instance's own output. The runtime may log it as the daemon's (item 8) or discard it, and
+      an `openjd_redacted_env` value in it is still redacted, but the runtime acts on no `openjd_*` message in it, and
+      nothing in it makes the daemon READY, keeps it READY (item 2), or counts for the re-entry test.
+   5. **The instance's process group.** The runtime launches each instance of *onDaemonRun*, or the wrap hook that runs
+      in its place (item 10), in an operating-system grouping of its own, such as a new POSIX process group or a Windows
+      Job Object, that holds only the process it launched for the instance and the processes that one starts: no process
+      of any other action, of this Session or of another, and none of the runtime's own. When the instance exits, the
+      runtime must end what is left of that grouping, by the means
+      [&lt;CancelationMethodTerminate&gt;](#531-cancelationmethodterminate) uses, before it reads under case 2, and in
+      any case before it relaunches *onDaemonRun*, re-enters the Environment, or runs the Environment's *onExit*. A
+      process that the instance started and that has left the grouping is not reached by this.
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
    Session's running Task (or, with `TASK_CHUNKING`, Chunk) or *onEnter*, which fails, and a Task, Chunk or *onEnter*
    whose end the runtime takes after it has learned that the daemon is FAILED fails too, though it ended before the
