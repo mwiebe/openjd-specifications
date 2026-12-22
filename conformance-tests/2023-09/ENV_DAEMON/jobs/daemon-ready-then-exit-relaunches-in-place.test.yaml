@@ -1,16 +1,16 @@
-# Template Schemas §4.6 items 2 and 4: output already waiting to be read
-# when the runtime sees onDaemonRun exit was written before the exit and counts
-# for every message. A daemon with ports and a STDOUT check whose first instance
-# prints openjd_service_ready and exits at once is not made READY by the line,
-# but it counts as the daemon's having been READY for item 4's re-entry test,
-# so the daemon is relaunched in place, with the same port and without running onEnter again,
-# rather than re-entered. The instance prints 50,000 short lines first, so the
-# ready line is most likely still waiting to be read when the runtime sees the
-# exit. onEnter and each launch record themselves, and each
-# launch its port, in the Session working directory; the Task waits for the
-# second launch.
-# Item 4 leaves to the runtime how much output still waiting at the exit it
-# reads; this fixture assumes a runtime that reads the waiting line.
+# Template Schemas §4.6 items 2 and 4: a ready line in the instance's own
+# output after its exit counts for item 4's re-entry test. A daemon with ports
+# and a STDOUT check whose first instance prints openjd_service_ready and exits
+# at once is not made READY by the line if the runtime learns of the exit
+# first, but the line counts as the daemon's having been READY, so the daemon
+# is relaunched in place, with the same port and without running onEnter
+# again, rather than re-entered. The instance prints 30,000 short lines first,
+# 60,000 bytes, so the ready line is most likely not yet acted on when the
+# runtime learns of the exit. Item 4 cases 1 to 3 make it the instance's own
+# output: all the instance wrote is under the 65,536 bytes that case 2 has the
+# runtime read at least, on a pipe of any size. onEnter and each launch record
+# themselves, and each launch its port, in the Session working directory; the
+# Task waits for the second launch.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions: [ENV_DAEMON, EXPR]
@@ -35,7 +35,7 @@ template:
             args: ["-c", "open('enters.txt', 'a').write('x\\n')"]
           onDaemonRun:
             command: python
-            args: ["-c", "import os,sys,time\nport = os.environ['SERVER_PORT']\nwith open('launches.txt', 'a') as f:\n    f.write(port + '\\n')\nfirst = len(open('launches.txt').read().split()) == 1\nif first:\n    sys.stdout.write('.\\n' * 50000)\nprint('openjd_service_ready: up', flush=True)\nif first:\n    os._exit(1)\ntime.sleep(600)"]
+            args: ["-c", "import os,sys,time\nport = os.environ['SERVER_PORT']\nwith open('launches.txt', 'a') as f:\n    f.write(port + '\\n')\nfirst = len(open('launches.txt').read().split()) == 1\nif first:\n    sys.stdout.write('.\\n' * 30000)\nprint('openjd_service_ready: up', flush=True)\nif first:\n    os._exit(1)\ntime.sleep(600)"]
     script:
       actions:
         onRun:
