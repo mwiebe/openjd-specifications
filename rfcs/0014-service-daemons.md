@@ -1792,10 +1792,13 @@ once every server it runs answers, within its *readinessTimeoutSeconds*. That ca
 retry inside *onDaemonRun* binds the same numbers, and only the runtime allocates new ones
 ([§4.6.1](../wiki/2023-09-Template-Schemas.md#461-environmentdaemonport)), when
 [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 re-enters the
-Environment. The runtime watches one process for each daemon, so each process that must be supervised gets its own
-Environment, and a daemon that runs several instances of a server supervises them itself, and exits when one dies after
-it has reported ready, so that the runtime sees the failure. [A start retry count](#a-start-retry-count) in Future Work
-sketches a field that would let the runtime retry a start instead.
+Environment, which needs a restart. With `maxRestarts: 0` a conflict at start still fails the Session, and a daemon
+whose bind fails exits at once, as [How Jobs Are Run](../wiki/How-Jobs-Are-Run.md#daemons) says, rather than retrying
+the bind. The runtime watches one process for each daemon, so each process that must be supervised gets its own
+Environment, at the cost of starting them one at a time ([Start order](#start-order)), and a daemon that runs several
+server processes supervises them itself, and exits when one dies after it has reported ready, so that the runtime sees
+the failure. [A start retry count](#a-start-retry-count) in Future Work sketches a field that would let the runtime
+retry a start instead.
 
 A form B part costs more. With no restarts, one host instance's failure makes the Service FAILED and fails its scope on
 every host (form B item 6), so one model's crash fails every scenario of the Job that has not completed. Restarts do not
@@ -2155,9 +2158,9 @@ Environment's *ports* is a list of 1 to 10 names written in the template
 ([§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) constraint 3), so it cannot
 follow the host. Take a daemon, such as a soft PLC that runs one PLC runtime for each CPU, that starts four servers,
 each with a data port and a control port: it declares eight ports. On a 16-vCPU host the same daemon would start 16
-servers and need 32 ports, which no template can declare. A co-simulation run in lockstep met the same limit in each of
-three Environments: two soft PLC daemons of four runtimes each and a controller declared 8, 8 and 4 ports, 20 in all,
-each count fixed in the template whatever the host's size. The options below are compared against three constraints:
+servers and need 32 ports, which no template can declare. In a co-simulation run in lockstep, two such soft PLC daemons
+of four runtimes each declared 8 ports apiece beside a controller's 4, 20 ports across three Environments, each count
+fixed in the template whatever the host's size. The options below are compared against three constraints:
 
 1. **The fixed list.** A template is written once and runs on hosts of different sizes.
 2. **Clashes between Sessions.** Several Sessions, of one Job or of several, share a host's loopback interface, and only
@@ -2335,44 +2338,52 @@ It would need these rules, where "item" is an item of
 
 1. **What uses a start retry.** A failure of the daemon when no instance has been READY since the Session entered the
    Environment, by item 4's test of that, uses a start retry while one remains, and a restart only after that.
-2. **Relaunch or re-entry.** Whether a start retry is a relaunch in place or a re-entry is item 4's choice, reading its
-   "restarts remain" as "a start retry or a restart remains".
+2. **Relaunch or re-entry.** Whether a start retry is a relaunch in place or a re-entry is item 4's choice, reading
+   "restarts remain" in items 4 and 5 as "a start retry or a restart remains".
 3. **When the retries lapse.** Once an instance has been READY since the entry, by the same test, the unused start
    retries lapse, and later failures use *maxRestarts* only.
 4. **Counting.** Both counts are kept for each entry of the Environment, as *maxRestarts* is (item 5), and a re-entry
    made by a start retry starts neither count again.
-5. **Range and default.** *startRetries* is an integer from 0 to 5, which may be a format string resolved as
-   *maxRestarts* is, and defaults to 0, so a template that does not give it means what it means today. Each retry can
-   cost a whole *readinessTimeoutSeconds*, and a re-entry runs *onExit* and *onEnter* again too; a later RFC can raise
-   the maximum without making a valid template invalid, which lowering it would.
+5. **Range and default.** *startRetries* is an integer from 0 to 5, which may be a format string resolved and checked as
+   *maxRestarts* is, at Job creation, and defaults to 0, so a template that does not give it means what it means today.
+   Each retry can cost a whole *readinessTimeoutSeconds*, and a re-entry runs *onExit* and *onEnter* again too; a later
+   RFC can raise the maximum without making a valid template invalid, which lowering it would.
 
 Rules 1 and 3 use item 4's own test, so a ready line counts the same for both decisions whenever the runtime reads it.
 No Task has run against the daemon before it is READY, since item 2 starts none while it is not, so no Task sees a
-retried instance. The worst time from entering the Environment to a failed Session grows from about (*maxRestarts* + 1)
-× *readinessTimeoutSeconds* to (*startRetries* + *maxRestarts* + 1) × *readinessTimeoutSeconds*, plus the *onExit* and
-*onEnter* of each re-entry and any wait before a relaunch: with `maxRestarts: 0`, `startRetries: 3` and a
-*readinessTimeoutSeconds* of 1800, about 2 hours. A daemon's *maxRestarts* would then no longer count its start
-failures, which a Service's *maxRestarts* counts ([§9.5](../wiki/2023-09-Template-Schemas.md#95-servicerestartpolicy)).
+retried instance. For a daemon that never becomes READY, the worst time from entering the Environment to a failed
+Session grows from about (*maxRestarts* + 1) × *readinessTimeoutSeconds* to (*startRetries* + *maxRestarts* + 1) ×
+*readinessTimeoutSeconds*, plus the *onExit* and *onEnter* of each re-entry and any wait before a relaunch: with
+`maxRestarts: 0`, `startRetries: 3` and a *readinessTimeoutSeconds* of 1800, about 2 hours. A daemon's *maxRestarts*
+would then count only the start failures beyond *startRetries*, where a Service's counts every one
+([§9.5](../wiki/2023-09-Template-Schemas.md#95-servicerestartpolicy) item 1).
 
 It is not in this RFC because a daemon that retries its own start, as [A failure ends a lockstep
-run](#a-failure-ends-a-lockstep-run) advises, covers the start fault measured so far, a soft PLC runtime that sometimes
-did not open its port, and does so more finely. The runtime sees one process for each daemon, so its retry ends every
-server the daemon runs, and runs *onExit* and *onEnter* again when it is a re-entry, where the daemon can start again
-only the server that did not answer. What only a start retry count covers is a port conflict at start, since only the
-runtime gives new numbers, and a program that its author cannot wrap in a retry. Port conflicts at start have not been
-measured on farm workers. A measured rate of them on loaded workers that a lockstep run would notice, found for example
-by counting failed binds (`EADDRINUSE`) over many starts, would make the field worth adopting. Adding it later, with a
+run](#a-failure-ends-a-lockstep-run) advises, covered the start fault in the runs where it was used, a soft PLC runtime
+that sometimes did not open its port, and does so more finely. Those runs started the PLC from *onEnter*, not as a
+daemon, and whether the daemon starts that failed had such a retry is not known; if they had it, the case for the field
+is stronger. The runtime sees one process for each daemon, so its retry ends every server the daemon runs, and runs
+*onExit* and *onEnter* again when it is a re-entry, where the daemon can start again only the server that did not
+answer. With `maxRestarts: 0`, what only a start retry count covers is a port conflict at start, since only the runtime
+gives new numbers, and a program that its author cannot wrap in a retry; `maxRestarts: 1` covers both today, but leaves
+a restart for after READY, which a lockstep run must not use. [A daemon with ports that exits on its own before READY
+gets new ports](#a-daemon-with-ports-that-exits-on-its-own-before-ready-gets-new-ports) calls a port taken by another
+process the most likely cause of such an exit, a judgment that no measurement has tested: the one start fault measured
+so far was, in every case inspected, not a port conflict, and port conflicts at start have not been measured on a farm's
+Worker Hosts. Under `maxRestarts: 0` the re-entry that section describes never happens, which is the gap the field would
+fill. A measured rate of port conflicts on loaded Worker Hosts that a lockstep run would notice, found for example by
+counting failed binds (`EADDRINUSE`) over many starts, would make the field worth adopting. Adding it later, with a
 default of 0, changes no valid template.
 
 ### Daemons that start independently
 
 While a daemon is not READY, [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon)
-item 2 holds back three things: entering an Environment after it, a launch or relaunch of a later Environment's daemon,
-and the *onEnter* of another daemon's re-entry. So the daemons of one Session start one at a time, in the order of their
-Environments, even when none of them uses another ([Start order](#start-order)). The order keeps a rule that any change
-to it must keep too: an Environment's *onEnter* can read an earlier daemon's ports, through that daemon's Environment's
-*variables*, and the numbers it reads are the ones the daemon uses. A field could name the earlier daemons that an
-Environment waits for:
+item 2 holds back, among other things, three that order the daemons: entering an Environment after it, a launch or
+relaunch of a later Environment's daemon, and the *onEnter* of another daemon's re-entry. So the daemons of one Session
+start one at a time, in the order of their Environments, even when none of them uses another ([Start
+order](#start-order)). The order keeps a rule that any change to it must keep too: an Environment's *onEnter* can read
+an earlier daemon's ports, through that daemon's Environment's *variables*, and the numbers it reads are the ones the
+daemon uses. A field could name the earlier daemons that an Environment waits for:
 
 ```yaml
 # Not part of this RFC: a sketch of daemonWaitsFor. Each Environment runs a daemon; scripts are omitted.
@@ -2387,9 +2398,10 @@ stepEnvironments:
 It would need these rules, where "item" is an item of §4.6:
 
 1. **Where.** The field is permitted only on an entry of *jobEnvironments* or of a Step's *stepEnvironments*, where
-   names are unique ([§4](../wiki/2023-09-Template-Schemas.md#4-environment) item 1), and names only earlier entries of
-   the same list, which template validation checks. An attached Environment is in neither list, may share a name with
-   another Environment, and cannot give the field.
+   names are unique ([§4](../wiki/2023-09-Template-Schemas.md#4-environment) item 1), on an Environment with or without
+   a daemon of its own, and names only earlier entries of the same list that define *onDaemonRun*, which template
+   validation checks. An attached Environment is in neither list, may share a name with another Environment, and cannot
+   give the field.
 2. **Absent.** Without the field, everything item 2 holds back for the Environment waits for every earlier daemon, as
    today.
 3. **Given.** With it, the three things item 2 holds back for this Environment, its entry, its daemon's launches and
@@ -2413,11 +2425,12 @@ count](#a-start-retry-count) is adopted too, rule 5 keeps a start retry of such 
 
 It is not in this RFC because the order's measured cost is small. In one run of three daemons that used none of each
 other, the order took 3.5 s from the first launch to the last READY, where the slowest of the three took about 1.3 s
-alone, so it cost about 2.3 s per Session, 2.9% of that Session. A daemon that boots for a minute, and holds every later
-one for that minute, is assumed, not measured; with *n* such daemons the order would cost *n* minutes per Session
-against one. A `STDOUT` check shortens the order's wait today ([Start order](#start-order)). A boot of tens of seconds
-or more measured on a farm worker, with two or more such daemons in one Session, would make the field worth adopting.
-Adding it later, with its absence meaning today's order, changes no valid template.
+alone, so it cost about 2.3 s per Session, 2.9% of that Session, if the three start as fast together as alone. A daemon
+that boots for a minute, and holds every later one for that minute, is assumed, not measured; with *n* such daemons the
+order would take *n* minutes per Session where a start together takes one. A `STDOUT` check shortens the order's wait
+today ([Start order](#start-order)). A boot of tens of seconds or more measured on a farm's Worker Host, with two or
+more such daemons in one Session, would make the field worth adopting. Adding it later, with its absence meaning today's
+order, changes no valid template.
 
 ## Copyright
 
