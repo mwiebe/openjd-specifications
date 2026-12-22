@@ -1797,14 +1797,16 @@ within its *readinessTimeoutSeconds*. That cannot fix a conflict with a process 
 *onDaemonRun* binds the same numbers, and only the runtime allocates new ones
 ([§4.6.1](../wiki/2023-09-Template-Schemas.md#461-environmentdaemonport)), when
 [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 re-enters the
-Environment, which needs a restart. With `maxRestarts: 0` a conflict at start still fails the Session. Where restarts
-remain, a daemon whose bind fails should exit with a non-zero status without printing `openjd_fail`, as [How Jobs Are
+Environment, which needs a restart. With `maxRestarts: 0` a conflict at start still fails the Session. For a part that
+keeps restarts, and so accepts a relaunch after READY, a daemon whose bind fails, or whose supervisor sees a server's
+bind fail, should exit at once with a non-zero status without printing `openjd_fail`, as [How Jobs Are
 Run](../wiki/How-Jobs-Are-Run.md#daemons) says, so that item 4 can re-enter the Environment with new numbers rather than
-relaunch the daemon in place. The runtime watches one process for each daemon, so each process that must be supervised
-either gets its own Environment, at the cost of starting them one at a time ([Start order](#start-order)), or runs in a
-daemon that supervises its server processes itself and exits when one dies after it has reported ready, so that the
-runtime sees the failure. [A start retry count](#a-start-retry-count) in Future Work sketches a field that would let the
-runtime retry a start instead.
+relaunch the daemon in place; a daemon that keeps retrying until its *readinessTimeoutSeconds* elapses is never
+re-entered. The runtime watches one process for each daemon, so each process that must be supervised either gets its own
+Environment, at the cost of starting them one at a time ([Start order](#start-order)), or runs in a daemon that
+supervises its server processes itself and exits when one dies after it has reported ready, so that the runtime sees the
+failure. [A start retry count](#a-start-retry-count) in Future Work sketches a field that would let the runtime retry a
+start instead.
 
 A form B part costs more. With no restarts, one host instance's failure makes the Service FAILED and fails its scope on
 every host (form B item 6), so one model's crash fails every scenario of the Job that has not completed. Restarts do not
@@ -2345,7 +2347,7 @@ It would need these rules, where "item" is an item of
 1. **What uses a start retry.** A failure of the daemon when no instance has been READY since the Session entered the
    Environment, by item 4's test of that, uses a start retry while one remains, and a restart only after that.
 2. **Relaunch or re-entry.** Whether a start retry is a relaunch in place or a re-entry is item 4's choice, reading
-   "restarts remain" in items 4 and 5 as "a start retry or a restart remains".
+   every condition on remaining restarts in items 2, 4 and 5 as "a start retry or a restart remains".
 3. **When the retries lapse.** Once an instance has been READY since the entry, by the same test, the unused start
    retries lapse, and later failures use *maxRestarts* only.
 4. **Counting.** Both counts are kept for each entry of the Environment, as *maxRestarts* is (item 5), and no re-entry
@@ -2366,10 +2368,10 @@ one ([§9.5](../wiki/2023-09-Template-Schemas.md#95-servicerestartpolicy) item 1
 count of restarts per entry, with no rate window](#a-count-of-restarts-per-entry-with-no-rate-window), which keeps the
 count reading as a Service's: a lockstep part needs no restart after READY but may need one before it, which one count
 cannot say. Adopting it would change §4 item 14, §4.6 constraint 5 and items 2, 4 and 5, §4.6.1, §4.6.2 item 1, How Jobs
-Are Run's [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section, the `ENV_DAEMON` conformance README, and the
-rationales [A daemon with ports that exits on its own before READY gets new
-ports](#a-daemon-with-ports-that-exits-on-its-own-before-ready-gets-new-ports) and [A count of restarts per entry, with
-no rate window](#a-count-of-restarts-per-entry-with-no-rate-window).
+Are Run's [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section, the `ENV_DAEMON` conformance README, this RFC's [A
+failure ends a lockstep run](#a-failure-ends-a-lockstep-run), and the rationales [A daemon with ports that exits on its
+own before READY gets new ports](#a-daemon-with-ports-that-exits-on-its-own-before-ready-gets-new-ports) and [A count of
+restarts per entry, with no rate window](#a-count-of-restarts-per-entry-with-no-rate-window).
 
 It is not in this RFC because a daemon can retry its own start today ([A failure ends a lockstep
 run](#a-failure-ends-a-lockstep-run)), and nobody has measured how often a farm's Worker Hosts see the two cases that,
@@ -2427,8 +2429,9 @@ The rule the order keeps holds: a named daemon is READY before *onEnter* runs, a
 by rule 5, though the daemon may not be READY yet, which the template declared it does not need. Rule 5 gives up item
 4's remedy for a port conflict for those daemons, item 2 gains a case for each pair of daemons, and item 9 and How Jobs
 Are Run's [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section, which restate the order, need rewording, as do §4
-*Environment*, which gains the field, §4.6 item 4, whose re-entry rule 5 overrides, §4.6.1, which says that such a
-daemon is re-entered by item 4, and the rationale [A daemon with ports that exits on its own before READY gets new
+*Environment*, which gains the field, §4.6's constraints and this RFC's [Validation](#validation), §4.6 item 4, whose
+re-entry rule 5 overrides, §4.6.1, which says that such a daemon is re-entered by item 4, and the rationale [A daemon
+with ports that exits on its own before READY gets new
 ports](#a-daemon-with-ports-that-exits-on-its-own-before-ready-gets-new-ports), which relies on nothing after the
 Environment having started, the rationale [The Session's exit does not wait for its
 daemon](#the-sessions-exit-does-not-wait-for-its-daemon), which says a later daemon's relaunch waits because it may
