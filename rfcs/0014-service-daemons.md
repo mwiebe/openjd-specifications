@@ -1271,15 +1271,8 @@ wrapper either supports daemons or does not.
 
 #### Form B: one instance per host
 
-A `WITH_CONSUMERS` Service runs one instance per host, which every Session of the Job on that host shares. This is the
-natural reading of "on the same host", and it is what lets several Sessions share a loaded model or a cache. One
-instance per Task Session was rejected for this RFC. It would cost a Service Session for each Task Session, and it
-would need rules that none of this RFC's examples needs: a Service Session started and ended with each Task Session,
-and a failure of either tied to the other. The examples that need software of their own, the detector and AlpaSim's
-traffic server, are served by one instance per host. What is lost is a daemon with software of its own whose state
-must belong to one Session, which has no form in this RFC: form A runs in the Tasks' software, in their container when
-a Docker Environment wraps the Session, and form B is shared by the host's Sessions. One instance per Session can be
-added later as another `placement` value. A field choosing between the two was rejected for the same reason.
+5. 
+   WITH_CONSUMERS` Service runs one instance per host, which every Session of the Job on that host shares. This is the natural reading of "on the same host", and it is what lets several Sessions share a loaded model or a cache. One instance per Task Session was rejected for this RFC. It would cost a Service Session for each Task Session, and it would need rules that none of this RFC's examples needs: a Service Session started and ended with each Task Session, and a failure of either tied to the other. The examples that need software of their own, the detector and AlpaSim's traffic server, are served by one instance per host. What is lost is a daemon with software of its own whose state must belong to one Session, which has no form in this RFC: form A runs in the Tasks' software, in their container when a Docker Environment wraps the Session, and form B is shared by the host's Sessions. One instance per Session can be added later as another `placement` value. A field choosing between the two was rejected for the same reason.
 
 #### Each host has its own restarts, and one host's failure fails the Service
 
@@ -1985,15 +1978,17 @@ Environment, and amortize their start over the Tasks of a Session.
 The prototype is the [`service-daemons-prototype`](https://github.com/mwiebe/openjd-rs/tree/service-daemons-prototype)
 branch of [mwiebe/openjd-rs](https://github.com/mwiebe/openjd-rs), developed alongside this RFC. It is built on the
 [`service-extension`](https://github.com/mwiebe/openjd-rs/tree/service-extension) branch, which implements RFC 0009 (see
-[its Prototype section](0009-service.md#prototype)). It implements `ENV_DAEMON` in `openjd-model`, `openjd-sessions`,
-and `openjd-cli`: template validation and Job creation of §4.6 to §4.6.3, and daemons in Task Sessions and Service
-Sessions, which `openjd run` runs. At this RFC's head, on Linux, its `openjd check` and `openjd run` pass all 113 tests
-under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3 environment templates, and 43 jobs), and still pass
-all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under `conformance-tests/2023-09/ENV_PARAMS` that run
-there. For `COLOCATED_SERVICE` it implements template validation and Job creation of
-[§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service) in `openjd-model`,
-including the dependency check over the combined Job and the combined attribute check, and keeps each Service's
-placement in the Job; its `openjd check` and `openjd run` pass all 23 tests under
+[its Prototype section](0009-service.md#prototype)). At this RFC's head, the prototype is at
+[`511dfa9f`](https://github.com/mwiebe/openjd-rs/commit/511dfa9fa204c60a02211eab70ed0b86f2996d28), on
+`service-extension` [`c21579d2`](https://github.com/mwiebe/openjd-rs/commit/c21579d2cf75c9e59b03bc04ba6ac28824a457fa).
+It implements `ENV_DAEMON` in `openjd-model`, `openjd-sessions`, and `openjd-cli`: template validation and Job creation
+of §4.6 to §4.6.3, and daemons in Task Sessions and Service Sessions, which `openjd run` runs. On Linux, its
+`openjd check` and `openjd run` pass all 113 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3
+environment templates, and 43 jobs), and still pass all 416 under `conformance-tests/2023-09/SERVICE` and all 481 under
+`conformance-tests/2023-09/ENV_PARAMS` that run there. For `COLOCATED_SERVICE` it implements template validation and Job
+creation of [§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service) in
+`openjd-model`, including the dependency check over the combined Job and the combined attribute check, and keeps each
+Service's placement in the Job; its `openjd check` and `openjd run` pass all 23 tests under
 `conformance-tests/2023-09/COLOCATED_SERVICE` (16 job templates, 2 environment templates, and 5 jobs), and each invalid
 one is rejected for the rule it tests. It does not run a `WITH_CONSUMERS` Service: `openjd run` refuses a run that would
 start one, before any Session starts.
@@ -2029,22 +2024,22 @@ These were hard to implement or are left open:
    items 2, 3, 5, 6, and 11's rule on how a runtime orders an exit (see [A runtime orders a daemon's exit by when it
    learns of it](#a-runtime-orders-a-daemons-exit-by-when-it-learns-of-it)), and for item 4's rule on what an exit
    leaves behind. On POSIX the prototype launches every action, a daemon's included, in a process group of its own, with
-   `setsid`, or with a new process group for a daemon run as another user, as item 4 case 5 requires. For a daemon run
-   as the runtime's own user, when the daemon exits, the rest of its process group is killed first. Output a child still
-   holds is then read for one more second and logged; no message is honored in it, though an `openjd_redacted_env` value
-   is still redacted, and a relaunch waits for it. The prototype ends the process group on POSIX only, and a child that
-   leaves the group survives (item 4 below). For such a daemon on POSIX it takes as the instance's own output what its
-   reader holds and every byte the pipe holds once it has killed the rest of the group, counted with `FIONREAD`, in the
-   order case 2 gives, up to 65,536 lines. That covers case 2's minimum of 65,536 bytes unless the lines are shorter
-   than two bytes, since the line cap also counts the lines of up to 8 KiB that its reader holds. Where it cannot count
-   the pipe's bytes, as on Windows, it takes only the lines that complete at once, at most 32, which can fall short of
-   that minimum. A daemon run as another user goes through a helper process that learns of the exit only when the output
-   ends or after a kill, ends the group only then, and takes no count of the pipe's bytes (see below). Fixes are pending
-   for the Windows read, for lines shorter than two bytes, and for the other-user path. An `openjd_fail` in the output
-   it takes as the instance's own counts as emitted, so the daemon is relaunched in place, and gives the reason, and an
-   `openjd_service_ready` counts as its having been READY for the re-entry test, as does one read while the runtime
-   cancels the instance. A probe's success counts too, including one whose result is waiting when the runtime takes the
-   exit or an `openjd_fail`. Two cases do not count:
+   `setsid`, or with a new process group for a daemon run as another user, as item 4 case 5 requires. When a daemon
+   exits, the prototype ends the rest of its process group (on Windows, its process tree) and then reads the output as
+   [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 cases 1 to 4 say, with
+   three differences:
+
+   1. On Windows, for a daemon run as the runtime's own user, it does not count the bytes the pipe holds. It takes the
+      lines that come within 50 ms of each other, for 5 s in all, so it meets case 2's 65,536-byte minimum only for
+      output that comes without a pause.
+   2. On Windows, a daemon run as another user still has its exit taken when its output ends (see below), without
+      ending its process tree, and all its output until then counts as the instance's own.
+   3. On POSIX, the read stops at the bytes it counted with `FIONREAD`, so output written after the count never counts
+      as the instance's own.
+
+   A child that leaves the group survives (item 4 below). The messages in the output the prototype takes as the
+   instance's own count as item 4 case 3 says. For the re-entry test, a probe's success counts too, including one whose
+   result is waiting when the runtime takes the exit or an `openjd_fail`. Two cases do not count:
 
    1. At the exit, a probe still in progress is discarded, as §4.6 item 8 says of an `onDaemonHealthCheck` in progress
       when `onDaemonRun` exits, including one whose check process has exited before its result reached the runtime.
@@ -2052,11 +2047,12 @@ These were hard to implement or are left open:
       probe in progress then does not count even if it would succeed while the runtime cancels the instance. This
       differs from item 4.
 
-   A daemon that runs as another user records no process id, so there the prototype takes its exit when the end of its
-   output reaches the runtime, and two close events may be taken in either order. This differs from §4.6 items 3 and 4,
-   which take the exit when the process exits and do not wait for the output to close: on this path a child that holds
-   the output open keeps the daemon running in the prototype's view, as RFC 0009's Prototype item 6 says of `openjd run`
-   and `onRun`. A fix is pending.
+   A daemon that runs as another user goes through a helper process. On POSIX the helper watches the daemon's process,
+   takes its exit when the process exits, and then ends the group and reads as above. On Windows the helper still takes
+   the exit when the end of the daemon's output reaches the runtime, and two close events may be taken in either order.
+   This differs from §4.6 items 3 and 4, which take the exit when the process exits and do not wait for the output to
+   close: on that path a child that holds the output open keeps the daemon running in the prototype's view, as RFC
+   0009's Prototype item 6 says of `openjd run` and `onRun`.
 3. **The cancel of every action.** Making a daemon's cancel follow its cancelation method changed how `openjd-sessions`
    cancels any action: after a `NOTIFY_THEN_TERMINATE` cancel the action's output is read until the end of its notify
    period rather than for a few seconds, a later and shorter cancel still applies, the process is waited for after a
@@ -2065,11 +2061,12 @@ These were hard to implement or are left open:
 4. **Processes left behind.** Cleaning up a Session kills each daemon's process group, including when the Session is
    dropped without cleanup, but a child that leaves the group, such as one started with `setsid`, is not killed. A
    daemon that runs as another user, and the same paths on Windows and macOS, are not yet tested.
-5. **Choices the specification leaves to implementations.** The prototype waits 250 ms before a relaunch, which item 4
-   allows. One record of the port numbers in use on the host is shared by `openjd run`'s Service ports and the daemons'
-   ports, so a daemon is never given a number a Service holds or has released (§4.6.1). The prototype still redacts an
-   `openjd_redacted_env` value that `onDaemonHealthCheck` prints, though item 7 honors no message from it; which of the
-   two the specification means is open.
+5. **Choices the specification leaves to implementations.** The prototype waits 250 ms before each relaunch of a
+   daemon, which item 4 allows; `openjd run` backs off a Service's relaunches (none before the first, then 250 ms,
+   doubling to at most 30 s), but not a daemon's. One record of the port numbers in use on the host is shared by
+   `openjd run`'s Service ports and the daemons' ports, so a daemon is never given a number a Service holds or has
+   released (§4.6.1). The prototype still redacts an `openjd_redacted_env` value that `onDaemonHealthCheck` prints,
+   though item 7 honors no message from it; which of the two the specification means is open.
 
 ## Implementation Impact
 
