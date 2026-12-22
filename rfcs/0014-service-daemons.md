@@ -1776,9 +1776,10 @@ Daemons of one Session start in the order of their Environments, each READY befo
 uses another. A daemon that knows when it is ready can print its ready line then and use a `STDOUT` check, which makes
 it READY at that line, rather than at the first successful probe of a `COMMAND` or `TCP_CONNECT` check, which
 [§9.4](../wiki/2023-09-Template-Schemas.md#94-servicehealthcheck) runs at launch and then *readinessIntervalSeconds*
-after each probe ends. After READY a `STDOUT` check sees only heartbeat lines, if any (§9.4), so a daemon that hangs
-while still running is caught only if it stops printing them. No field says that two daemons are independent; [Daemons
-that start independently](#daemons-that-start-independently) in Future Work sketches one.
+after each probe ends. After READY a `STDOUT` check sees only heartbeat lines, and only when *healthIntervalSeconds* is
+given (§9.4), so a daemon that hangs while still running is caught only by a heartbeat it stops printing. No field says
+that two daemons are independent; [Daemons that start independently](#daemons-that-start-independently) in Future Work
+sketches one.
 
 ### A failure ends a lockstep run
 
@@ -1789,20 +1790,21 @@ in a new Session, with every form A part started again.
 
 A failure before the daemon is first READY uses a restart too, so with `maxRestarts: 0` a part whose start fails now and
 then fails its Session, though no Task has run against it. A part whose start is flaky therefore retries it inside
-*onDaemonRun*, for example by starting a server again that does not answer within a few seconds, and makes its health
-check succeed only once every server it runs answers, for example by printing its ready line then under a `STDOUT`
-check, all within its *readinessTimeoutSeconds*. That cannot fix a conflict with a process that keeps the port: a retry
-inside *onDaemonRun* binds the same numbers, and only the runtime allocates new ones
+*onDaemonRun*, in a supervisor that stays in the foreground as [How Jobs Are Run](../wiki/How-Jobs-Are-Run.md#daemons)
+asks, for example by starting a server again that does not answer within a few seconds, and makes its health check
+succeed only once every server it runs answers, for example by printing its ready line then under a `STDOUT` check, all
+within its *readinessTimeoutSeconds*. That cannot fix a conflict with a process that keeps the port: a retry inside
+*onDaemonRun* binds the same numbers, and only the runtime allocates new ones
 ([§4.6.1](../wiki/2023-09-Template-Schemas.md#461-environmentdaemonport)), when
 [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 re-enters the
 Environment, which needs a restart. With `maxRestarts: 0` a conflict at start still fails the Session. A daemon whose
 bind fails should exit with a non-zero status without printing `openjd_fail`, as [How Jobs Are
-Run](../wiki/How-Jobs-Are-Run.md#daemons) says, so that, when restarts remain, item 4 re-enters the Environment with new
-numbers. The runtime watches one process for each daemon, so each process that must be supervised either gets its own
-Environment, at the cost of starting them one at a time ([Start order](#start-order)), or runs in a daemon that
-supervises its server processes itself and exits when one dies after it has reported ready, so that the runtime sees the
-failure. [A start retry count](#a-start-retry-count) in Future Work sketches a field that would let the runtime retry a
-start instead.
+Run](../wiki/How-Jobs-Are-Run.md#daemons) says, so that item 4 can re-enter the Environment with new numbers rather than
+relaunch it in place. The runtime watches one process for each daemon, so each process that must be supervised either
+gets its own Environment, at the cost of starting them one at a time ([Start order](#start-order)), or runs in a daemon
+that supervises its server processes itself and exits when one dies after it has reported ready, so that the runtime
+sees the failure. [A start retry count](#a-start-retry-count) in Future Work sketches a field that would let the runtime
+retry a start instead.
 
 A form B part costs more. With no restarts, one host instance's failure makes the Service FAILED and fails its scope on
 every host (form B item 6), so one model's crash fails every scenario of the Job that has not completed. Restarts do not
@@ -2162,8 +2164,8 @@ Environment's *ports* is a list of 1 to 10 names written in the template
 ([§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) constraint 3), so it cannot
 follow the host. Take a daemon, such as a soft PLC that runs one PLC runtime for each CPU, that starts four servers,
 each with a data port and a control port: it declares eight ports. On a 16-vCPU host the same daemon would start 16
-servers and need 32 ports, which no template can declare. In a co-simulation run in lockstep, two such soft PLC daemons
-of four runtimes, 8 ports each, beside a controller's 4, 20 ports across three Environments, each count fixed in the
+servers and need 32 ports, which no template can declare. A co-simulation run in lockstep declared 20 ports across three
+Environments: 8 for each of two such soft PLC daemons of four runtimes and 4 for a controller, each count fixed in the
 template whatever the host's size. The options below are compared against three constraints:
 
 1. **The fixed list.** A template is written once and runs on hosts of different sizes.
@@ -2368,12 +2370,12 @@ cannot say. Adopting it would change §4.6 constraint 5 and items 2, 4 and 5, §
 compare the count with a Service's.
 
 It is not in this RFC because a daemon can retry its own start today ([A failure ends a lockstep
-run](#a-failure-ends-a-lockstep-run)), and how often the two cases that, for a lockstep part, only the field covers
-occur on a farm's Worker Hosts, a port conflict that makes the daemon exit before READY and a start fault that the
-daemon cannot retry itself, has not been measured. Until then, each author of a lockstep part whose start is flaky
-writes the retry, and the runtime's log shows only what the daemon prints about it. A measured rate of either case on
-loaded Worker Hosts that a lockstep run would notice, found for example by counting failed binds (`EADDRINUSE`) over
-many starts, would make the field worth adopting. Adding it later, with a default of 0, changes no valid template.
+run](#a-failure-ends-a-lockstep-run)), and nobody has measured how often a farm's Worker Hosts see the two cases that,
+for a lockstep part, only the field covers: a port conflict that makes the daemon exit before READY, and a start fault
+that the daemon cannot retry itself. Until then, each author of a lockstep part whose start is flaky writes the retry,
+and the runtime's log shows only what the daemon prints about it. A measured rate of either case on loaded Worker Hosts
+that a lockstep run would notice, found for example by counting failed binds (`EADDRINUSE`) over many starts, would make
+the field worth adopting. Adding it later, with a default of 0, changes no valid template.
 
 ### Daemons that start independently
 
@@ -2410,10 +2412,12 @@ It would need these rules, where "item" is an item of §4.6:
    the list, such as a Job Environment's for a Step Environment, still hold it back.
 4. **Tasks.** A Task still waits for every daemon of its Session, and in a Service Session the Service's actions wait as
    they do today (item 11).
-5. **Ports.** A daemon that some later entry of the same list, among those the Session enters in the same sequence of
-   entries, does not wait for is relaunched in place on every failure, never re-entered, since that later Environment
-   may have read its numbers before the runtime learns of the failure; which daemons these are follows from the template
-   and the Step, not from when the runtime learns of an exit. The alternative, exiting the later Environments and
+5. **Ports.** A daemon that some later entry of the same list, among those the Session enters for the same Step before
+   it next starts a Task, does not wait for is relaunched in place on every failure, never re-entered, since that later
+   Environment may have read its numbers before the runtime learns of the failure; which daemons these are follows from
+   the template and the Step, not from when the runtime learns of an exit. That holds even when the later entry waits
+   for the daemon indirectly, through a daemon it names that waited for it, and so could not have read the numbers
+   first; the simpler rule gives up item 4's remedy there too. The alternative, exiting the later Environments and
    entering them all again, runs their *onExit* and *onEnter* again and resets their daemons, which costs more and is
    visible to the template.
 6. **Stop.** The stop order is unchanged: the reverse of entry (item 6).
@@ -2425,9 +2429,12 @@ Are Run's [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section, which restate 
 *Environment*, which gains the field, §4.6 item 4, whose re-entry rule 5 overrides, §4.6.1, which says that such a
 daemon is re-entered by item 4, and the rationale [A daemon with ports that exits on its own before READY gets new
 ports](#a-daemon-with-ports-that-exits-on-its-own-before-ready-gets-new-ports), which relies on nothing after the
-Environment having started, and this RFC's [How the forms combine with RFC 0009
-Services](#how-the-forms-combine-with-rfc-0009-services) case 1 and [Start order](#start-order). If [A start retry
-count](#a-start-retry-count) is adopted too, rule 5 keeps a start retry of such a daemon in place as well.
+Environment having started, the rationale [The Session's exit does not wait for its
+daemon](#the-sessions-exit-does-not-wait-for-its-daemon), which says a later daemon's relaunch waits because it may
+depend on the earlier one, this RFC's [How the forms combine with RFC 0009
+Services](#how-the-forms-combine-with-rfc-0009-services) case 1 and [Start order](#start-order), and the `ENV_DAEMON`
+conformance README. If [A start retry count](#a-start-retry-count) is adopted too, rule 5 keeps a start retry of such a
+daemon in place as well.
 
 It is not in this RFC because the order's measured cost is small. In one run of three daemons that used none of each
 other, on one host that is not a farm's Worker Host, the order took 3.5 s from the first launch to the last READY, where
