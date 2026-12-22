@@ -1802,7 +1802,8 @@ keeps restarts, and so accepts a relaunch after READY, a daemon whose bind fails
 bind fail, should exit at once with a non-zero status without printing `openjd_fail`, as [How Jobs Are
 Run](../wiki/How-Jobs-Are-Run.md#daemons) says, so that item 4 can re-enter the Environment with new numbers rather than
 relaunch the daemon in place; a daemon that keeps retrying until its *readinessTimeoutSeconds* elapses is never
-re-entered. The runtime watches one process for each daemon, so each process that must be supervised either gets its own
+re-entered. Such a part does not use a `TCP_CONNECT` check, whose probe can succeed against the process that holds the
+port. The runtime watches one process for each daemon, so each process that must be supervised either gets its own
 Environment, at the cost of starting them one at a time ([Start order](#start-order)), or runs in a daemon that
 supervises its server processes itself and exits when one dies after it has reported ready, so that the runtime sees the
 failure. [A start retry count](#a-start-retry-count) in Future Work sketches a field that would let the runtime retry a
@@ -2347,7 +2348,8 @@ It would need these rules, where "item" is an item of
 1. **What uses a start retry.** A failure of the daemon when no instance has been READY since the Session entered the
    Environment, by item 4's test of that, uses a start retry while one remains, and a restart only after that.
 2. **Relaunch or re-entry.** Whether a start retry is a relaunch in place or a re-entry is item 4's choice, reading
-   every condition on remaining restarts in items 2, 4 and 5 as "a start retry or a restart remains".
+   every condition on remaining restarts in items 3, 4 and 5 as "a start retry or a restart remains", and the restart
+   that items 2 and 4 say a relaunch or re-entry uses as the count that rule 1 gives.
 3. **When the retries lapse.** Once an instance has been READY since the entry, by the same test, the unused start
    retries lapse, and later failures use *maxRestarts* only.
 4. **Counting.** Both counts are kept for each entry of the Environment, as *maxRestarts* is (item 5), and no re-entry
@@ -2367,10 +2369,10 @@ A daemon's *maxRestarts* would then count only the start failures beyond *startR
 one ([§9.5](../wiki/2023-09-Template-Schemas.md#95-servicerestartpolicy) item 1). That departs from the rationale [A
 count of restarts per entry, with no rate window](#a-count-of-restarts-per-entry-with-no-rate-window), which keeps the
 count reading as a Service's: a lockstep part needs no restart after READY but may need one before it, which one count
-cannot say. Adopting it would change §4 item 14, §4.6 constraint 5 and items 2, 4 and 5, §4.6.1, §4.6.2 item 1, How Jobs
-Are Run's [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section, the `ENV_DAEMON` conformance README, this RFC's [A
-failure ends a lockstep run](#a-failure-ends-a-lockstep-run), and the rationales [A daemon with ports that exits on its
-own before READY gets new ports](#a-daemon-with-ports-that-exits-on-its-own-before-ready-gets-new-ports) and [A count of
+cannot say. Adopting it would change §4 item 14, §4.6 constraint 5 and items 2 to 5, §4.6.1, §4.6.2 item 1, How Jobs Are
+Run's [Daemons](../wiki/How-Jobs-Are-Run.md#daemons) section, the `ENV_DAEMON` conformance README, this RFC's [A failure
+ends a lockstep run](#a-failure-ends-a-lockstep-run), and the rationales [A daemon with ports that exits on its own
+before READY gets new ports](#a-daemon-with-ports-that-exits-on-its-own-before-ready-gets-new-ports) and [A count of
 restarts per entry, with no rate window](#a-count-of-restarts-per-entry-with-no-rate-window).
 
 It is not in this RFC because a daemon can retry its own start today ([A failure ends a lockstep
