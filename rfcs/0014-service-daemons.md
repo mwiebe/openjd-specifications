@@ -1271,8 +1271,15 @@ wrapper either supports daemons or does not.
 
 #### Form B: one instance per host
 
-5. 
-   WITH_CONSUMERS` Service runs one instance per host, which every Session of the Job on that host shares. This is the natural reading of "on the same host", and it is what lets several Sessions share a loaded model or a cache. One instance per Task Session was rejected for this RFC. It would cost a Service Session for each Task Session, and it would need rules that none of this RFC's examples needs: a Service Session started and ended with each Task Session, and a failure of either tied to the other. The examples that need software of their own, the detector and AlpaSim's traffic server, are served by one instance per host. What is lost is a daemon with software of its own whose state must belong to one Session, which has no form in this RFC: form A runs in the Tasks' software, in their container when a Docker Environment wraps the Session, and form B is shared by the host's Sessions. One instance per Session can be added later as another `placement` value. A field choosing between the two was rejected for the same reason.
+A `WITH_CONSUMERS` Service runs one instance per host, which every Session of the Job on that host shares. This is the
+natural reading of "on the same host", and it is what lets several Sessions share a loaded model or a cache. One
+instance per Task Session was rejected for this RFC. It would cost a Service Session for each Task Session, and it
+would need rules that none of this RFC's examples needs: a Service Session started and ended with each Task Session,
+and a failure of either tied to the other. The examples that need software of their own, the detector and AlpaSim's
+traffic server, are served by one instance per host. What is lost is a daemon with software of its own whose state
+must belong to one Session, which has no form in this RFC: form A runs in the Tasks' software, in their container when
+a Docker Environment wraps the Session, and form B is shared by the host's Sessions. One instance per Session can be
+added later as another `placement` value. A field choosing between the two was rejected for the same reason.
 
 #### Each host has its own restarts, and one host's failure fails the Service
 
