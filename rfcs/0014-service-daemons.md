@@ -2032,8 +2032,9 @@ These were hard to implement or are left open:
    1. On Windows, for a daemon run as the runtime's own user, it does not count the bytes the pipe holds. It takes the
       lines that come within 50 ms of each other, for 5 s in all, so it meets case 2's 65,536-byte minimum only for
       output that comes without a pause.
-   2. On Windows, a daemon run as another user still has its exit taken when its output ends (see below), without
-      ending its process tree, and all its output until then counts as the instance's own.
+   2. On Windows, a daemon run as another user has its exit taken as any action's is, at its process's exit after
+      reading its output for at most 5 s more (see below), without ending its process tree, and all the output read
+      until then counts as the instance's own.
    3. On POSIX, the read stops at the bytes it counted with `FIONREAD`, so output written after the count never counts
       as the instance's own.
 
@@ -2048,15 +2049,14 @@ These were hard to implement or are left open:
       differs from item 4.
 
    A daemon that runs as another user goes through a helper process. On POSIX the helper watches the daemon's process,
-   takes its exit when the process exits, and then ends the group and reads as above. On Windows the helper still takes
-   the exit when the end of the daemon's output reaches the runtime, and two close events may be taken in either order.
-   This differs from §4.6 items 3 and 4, which take the exit when the process exits and do not wait for the output to
-   close: on that path a child that holds the output open keeps the daemon running in the prototype's view, as RFC
-   0009's Prototype item 6 says of `openjd run` and `onRun`.
+   takes its exit when the process exits, and then ends the group and reads as above. On Windows the helper takes the
+   exit when the process exits but reports it only once the output has closed or 5 s have passed, and two close events
+   may be taken in either order. This differs from §4.6 items 3 and 4, which take the exit when the process exits and
+   do not wait for the output: on that path a child that holds the output open keeps the daemon running in the
+   prototype's view for up to 5 s.
 3. **The cancel of every action.** Making a daemon's cancel follow its cancelation method changed how `openjd-sessions`
    cancels any action: after a `NOTIFY_THEN_TERMINATE` cancel the action's output is read until the end of its notify
-   period rather than for a few seconds, a later and shorter cancel still applies, the process is waited for after a
-   cancel, a line of output is cut to its 64 KB limit while it is read rather than after, and an action whose output
+   period rather than for a few seconds, a later and shorter cancel still applies, a line of output is cut to its 64 KB limit while it is read rather than after, and an action whose output
    floods yields to the rest of the runtime line by line, so a chatty daemon does not hold up a Task's timeout.
 4. **Processes left behind.** Cleaning up a Session kills each daemon's process group, including when the Session is
    dropped without cleanup, but a child that leaves the group, such as one started with `setsid`, is not killed. A
