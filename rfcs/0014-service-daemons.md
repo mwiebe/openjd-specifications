@@ -1986,8 +1986,8 @@ The prototype is the [`service-daemons-prototype`](https://github.com/mwiebe/ope
 branch of [mwiebe/openjd-rs](https://github.com/mwiebe/openjd-rs), developed alongside this RFC. It is built on the
 [`service-extension`](https://github.com/mwiebe/openjd-rs/tree/service-extension) branch, which implements RFC 0009 (see
 [its Prototype section](0009-service.md#prototype)). At this RFC's head, the prototype is at
-[`df56fe65`](https://github.com/mwiebe/openjd-rs/commit/df56fe65046fefd10c8bd4e722991346f65450c5), on
-`service-extension` [`f685b5bd`](https://github.com/mwiebe/openjd-rs/commit/f685b5bdde3908a3d4e1aa582423c6c73243ec81).
+[`ac114aaf`](https://github.com/mwiebe/openjd-rs/commit/ac114aaf7de795cd9e52a376b440fa4ac1c903d8), on
+`service-extension` [`8cff88c3`](https://github.com/mwiebe/openjd-rs/commit/8cff88c39e6820d84af6fb41a91cb25838aefaec).
 It implements `ENV_DAEMON` in `openjd-model`, `openjd-sessions`, and `openjd-cli`: template validation and Job creation
 of §4.6 to §4.6.3, and daemons in Task Sessions and Service Sessions, which `openjd run` runs. On Linux, its
 `openjd check` and `openjd run` pass all 113 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3
@@ -2062,9 +2062,10 @@ These were hard to implement or are left open:
    do not wait for the output: on that path a child that holds the output open keeps the daemon running in the
    prototype's view for up to 5 s.
 3. **The cancel of every action.** Making a daemon's cancel follow its cancelation method changed how `openjd-sessions`
-   cancels any action: after a `NOTIFY_THEN_TERMINATE` cancel the action's output is read until the end of its notify
-   period rather than for a few seconds, a later and shorter cancel still applies, a line of output is cut to its 64 KB limit while it is read rather than after, and an action whose output
-   floods yields to the rest of the runtime line by line, so a chatty daemon does not hold up a Task's timeout.
+   cancels any action, in two ways its base does not have: after a `NOTIFY_THEN_TERMINATE` cancel the action's output is
+   read until the end of its notify period rather than for 1 s after the cancel, and a later and shorter cancel still
+   applies. So when such a cancel comes after the command has exited while a process outside its process group still
+   holds its output, the action ends at most 5 s after the exit, where the base ends it 1 s after the cancel.
 4. **Processes left behind.** Cleaning up a Session kills each daemon's process group, including when the Session is
    dropped without cleanup, but a child that leaves the group, such as one started with `setsid`, is not killed. A
    daemon that runs as another user, and the same paths on Windows and macOS, are not yet tested.
