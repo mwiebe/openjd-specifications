@@ -1979,8 +1979,8 @@ The prototype is the [`service-daemons-prototype`](https://github.com/mwiebe/ope
 branch of [mwiebe/openjd-rs](https://github.com/mwiebe/openjd-rs), developed alongside this RFC. It is built on the
 [`service-extension`](https://github.com/mwiebe/openjd-rs/tree/service-extension) branch, which implements RFC 0009 (see
 [its Prototype section](0009-service.md#prototype)). At this RFC's head, the prototype is at
-[`8734e2b9`](https://github.com/mwiebe/openjd-rs/commit/8734e2b954bb665ccdd9b6e5be6bc7123ff2eed6), on
-`service-extension` [`d8ad97d6`](https://github.com/mwiebe/openjd-rs/commit/d8ad97d692ffb11bcdda5f84ef82eceea9232ee0).
+[`df56fe65`](https://github.com/mwiebe/openjd-rs/commit/df56fe65046fefd10c8bd4e722991346f65450c5), on
+`service-extension` [`f685b5bd`](https://github.com/mwiebe/openjd-rs/commit/f685b5bdde3908a3d4e1aa582423c6c73243ec81).
 It implements `ENV_DAEMON` in `openjd-model`, `openjd-sessions`, and `openjd-cli`: template validation and Job creation
 of §4.6 to §4.6.3, and daemons in Task Sessions and Service Sessions, which `openjd run` runs. On Linux, its
 `openjd check` and `openjd run` pass all 113 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3
