@@ -3014,15 +3014,20 @@ daemon's lifecycle for template authors. The rules are:
    Environment and enters it again, running its *onExit* and then its *onEnter* and allocating new numbers for its
    *ports*. After a failure for `openjd_fail`, for *readinessTimeoutSeconds*, or at the expiry of *onDaemonRun*'s
    *timeout* ([&lt;Action&gt;](#5-action)), each of which the runtime cancels if it is still running, and in every other
-   case, the relaunch is in place, as above. If *onDaemonRun* has already exited when the runtime would cancel it for a
-   timeout, the failure is the exit. For now, for *onDaemonRun*'s *timeout*, this rule takes the place of
-   [&lt;Action&gt;](#5-action)'s rule that an Action's timeout continues to apply while its output drains after its
-   command exits. The re-entry is an exit and a new entry of the Environment for every purpose except two: it counts as
-   one restart, rather than starting a new count (item 5), and it is not an exit in the sense of item 6. So the
-   Environment's *variables* and its script's `let` are resolved again with the new numbers, its embedded files are
-   materialized again, and the lifetime of the files of item 8 ends at the re-entry's *onExit*. A failure of the
-   *onExit* or the *onEnter* it runs is a failure of the Environment, as when entering it. Nothing has read the old
-   numbers but the Environment itself, since nothing after it has started.
+   case, the relaunch is in place, as above. *onDaemonRun*'s *timeout* applies near its exit as [How Jobs Are
+   Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint 10 says *onRun*'s does, with the read of cases 1 and 2
+   below as the drain: it stays in force during that read, and one that comes due then ends the read; a *timeout* that
+   came due before the runtime learned of the exit, and that it had not yet acted on, does not apply, and the exit
+   decides. When the exit is item 3's failure and a *timeout* comes due during that read, the *timeout* is not a second
+   failure, but the failure is then a timeout's and not the exit's, so the relaunch is in place and not a re-entry; when
+   the exit is not a failure (items 3 and 6), neither is the *timeout*. So whether *timeout* comes due before that read
+   is over can decide between a re-entry and a relaunch in place; for every other failure, which lines decide does not
+   depend on when the runtime reads them (case 3). The re-entry is an exit and a new entry of the Environment for every
+   purpose except two: it counts as one restart, rather than starting a new count (item 5), and it is not an exit in the
+   sense of item 6. So the Environment's *variables* and its script's `let` are resolved again with the new numbers, its
+   embedded files are materialized again, and the lifetime of the files of item 8 ends at the re-entry's *onExit*. A
+   failure of the *onExit* or the *onEnter* it runs is a failure of the Environment, as when entering it. Nothing has
+   read the old numbers but the Environment itself, since nothing after it has started.
 
    When *onDaemonRun* exits, on its own or after the runtime canceled it, and whether or not the exit is a failure, the
    runtime handles the instance's output and processes as the cases below say. In cases 1 to 3 the instance's output is
@@ -3040,7 +3045,10 @@ daemon's lifecycle for template authors. The rules are:
       to be written: what it can read at once.
 
       1. It reads at least the first 65,536 bytes of what it can read at once from that pipe, or all of it when there is
-         less; constraint 10 has no such minimum.
+         less, unless *onDaemonRun*'s *timeout* comes due first and ends the read (the second paragraph of this item);
+         constraint 10 has no such minimum. Whether this minimum must also be read within the 10 seconds of
+         [&lt;Action&gt;](#5-action) when the runtime learns of the exit late is not yet settled ([RFC
+         0014](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0014-service-daemons.md#a-daemons-output-after-its-exit-a-minimum-to-read)).
       2. Beyond this minimum, it may read more, but for a bounded time only, as constraint 10 says, and not past 10
          seconds after *onDaemonRun* exits, the longest drain that [&lt;Action&gt;](#5-action) allows after a command
          exits.
@@ -3055,9 +3063,9 @@ daemon's lifecycle for template authors. The rules are:
       *healthCheck*, an `openjd_service_ready` in the instance's own output does not make the daemon READY (item 2), but
       counts for the re-entry test above. So a line in the instance's own output decides the re-entry as it would if the
       runtime had read it before it learned of the exit. The runtime chooses between a relaunch in place and a re-entry
-      only once it has read the output of case 2.
-   4. **Output read after that.** What the runtime reads from the instance's stdout or stderr after it stops reading
-      under case 2 is not the instance's own output. The runtime may log it as the daemon's (item 8) or discard it, and
+      only once the read of cases 1 and 2 is over.
+   4. **Output read after that.** What the runtime reads from the instance's stdout or stderr after the read of cases 1
+      and 2 is over is not the instance's own output. The runtime may log it as the daemon's (item 8) or discard it, and
       an `openjd_redacted_env` value in it is still redacted, but the runtime acts on no `openjd_*` message in it, and
       nothing in it makes the daemon READY, keeps it READY (item 2), or counts for the re-entry test.
    5. **The instance's process group.** The runtime launches each instance of *onDaemonRun*, or the wrap hook that runs
@@ -3342,8 +3350,8 @@ positive integer value in base-10, with optional white space around it
    <sup>4</sup> Available with the `ENV_DAEMON` extension. A `timeout` on an Environment's `onDaemonRun` action is
    measured from launch; its expiry is a failure of the daemon unless the runtime has acted on the start of the
    Environment's exit (see [Environment daemons](#46-environment-daemons-extension-env_daemon) items 3 and 6; item 4
-   says how a timeout counts once *onDaemonRun* has exited). Each `onWrapDaemon*` hook has the default of the daemon
-   action it wraps.
+   says when one that comes due near *onDaemonRun*'s exit does not apply). Each `onWrapDaemon*` hook has the default of
+   the daemon action it wraps.
 
 4. *cancelation* — If defined, provides details regarding how this action should be canceled. If not provided, then it is
    treated as though provided with `<CancelationMethodTerminate>`.
