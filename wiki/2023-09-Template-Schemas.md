@@ -3015,12 +3015,14 @@ daemon's lifecycle for template authors. The rules are:
    *ports*. After a failure for `openjd_fail`, for *readinessTimeoutSeconds*, or at the expiry of *onDaemonRun*'s
    *timeout* ([&lt;Action&gt;](#5-action)), each of which the runtime cancels if it is still running, and in every
    other case, the relaunch is in place, as above. If *onDaemonRun* has already exited when the runtime would cancel it
-   for a timeout, the failure is the exit. The re-entry is an exit and a new entry of the Environment for every purpose
-   except two: it counts as one restart, rather than starting a new count (item 5), and it is not an exit in the sense
-   of item 6. So the Environment's *variables* and its script's `let` are resolved again with the new numbers, its
-   embedded files are materialized again, and the lifetime of the files of item 8 ends at the re-entry's *onExit*. A
-   failure of the *onExit* or the *onEnter* it runs is a failure of the Environment, as when entering it. Nothing has
-   read the old numbers but the Environment itself, since nothing after it has started.
+   for a timeout, the failure is the exit. For now, this rule takes the place of [&lt;Action&gt;](#5-action)'s rule that
+   an Action's timeout continues to apply while its output drains after its command exits. The re-entry is an exit and a
+   new entry of the Environment for every purpose except two: it counts as one restart, rather than starting a new count
+   (item 5), and it is not an exit in the sense of item 6. So the Environment's *variables* and its script's `let` are
+   resolved again with the new numbers, its embedded files are materialized again, and the lifetime of the files of item
+   8 ends at the re-entry's *onExit*. A failure of the *onExit* or the *onEnter* it runs is a failure of the
+   Environment, as when entering it. Nothing has read the old numbers but the Environment itself, since nothing after it
+   has started.
 
    When *onDaemonRun* exits, on its own or after the runtime canceled it, and whether or not the exit is a failure, the
    runtime handles the instance's output and processes as the cases below say. In cases 1 to 3 the instance's output is
@@ -3037,7 +3039,8 @@ daemon's lifecycle for template authors. The rules are:
       reads what is left of the instance's output without waiting, neither for the output to close (item 3) nor for more
       to be written: what it can read at once. It reads at least the first 65,536 bytes of what it can read at once from
       that pipe, or all of it when there is less; constraint 10 has no such minimum. Beyond this minimum, the runtime
-      may read more, but for a bounded time only, as constraint 10 says. Each line that ends within what it reads this
+      may read more, but for a bounded time only, as constraint 10 says, and no longer than [&lt;Action&gt;](#5-action)
+      allows an Action's output to drain after its command exits. Each line that ends within what it reads this
       way is the instance's own output too. A line of the instance's own output ends at a newline: what follows the last
       newline that the runtime reads under cases 1 and 2 is never the instance's own output.
    3. **The messages in the instance's own output.** An `openjd_fail` in the instance's own output (cases 1 and 2) has
@@ -3059,7 +3062,8 @@ daemon's lifecycle for template authors. The rules are:
       runtime must end what is left of that grouping, by the means
       [&lt;CancelationMethodTerminate&gt;](#531-cancelationmethodterminate) uses, before it reads under case 2, and in
       any case before it relaunches *onDaemonRun*, re-enters the Environment, or runs the Environment's *onExit*. A
-      process that the instance started and that has left the grouping is not reached by this.
+      process that the instance started and that has left the grouping is not reached by this. This is stricter than
+      [&lt;Action&gt;](#5-action), which leaves an Action's descendants to the host's process-management policy.
 5. **Failed.** If no restarts remain, the daemon is FAILED and the Environment has failed. The runtime cancels the
    Session's running Task (or, with `TASK_CHUNKING`, Chunk) or *onEnter*, which fails, and a Task, Chunk or *onEnter*
    whose end the runtime takes after it has learned that the daemon is FAILED fails too, though it ended before the
