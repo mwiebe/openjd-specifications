@@ -7,16 +7,19 @@
 # 9.10--with-consumers-depends-on-with-consumers.yaml and
 # 9.10--with-consumers-depends-on-any-host.yaml in one Job.
 #
-# Store and Base bind their ports 1 s after launch and are READY at once
-# after, so an Action of Top that begins before they are READY cannot reach
-# them. Top's onEnter reaches each once, with no retry; its onRun reaches both
-# again for each request and answers the Task with what they said.
+# Each binds its port and is READY at once after, Store 1 s after launch and
+# Base 2.5 s, so an Action of Top that begins before Base is READY cannot reach
+# it: the fixture checks the wait for the WITH_CONSUMERS Service (the SERVICE
+# suite checks it for an ANY_HOST one). Top's onEnter reaches each once, with
+# no retry; its onRun reaches both again for each request and answers the
+# Task with what they said.
 #
 # On one host this cannot check that Top's host instance on each host uses
 # Base's host instance there, that a new Service Session of Base restarts
 # only Top's host instance on that host (item 8), that a Session on another
-# host does not wait (item 2), restarts counted per host (item 6), or several
-# Sessions on one host using the host instance at the same time.
+# host does not wait (item 2), restarts counted per host (the section's
+# opening paragraph, item 7), or several Sessions on one host using the host
+# instance at the same time.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions: [SERVICE, COLOCATED_SERVICE, ENV_PARAMS, EXPR]
@@ -73,7 +76,7 @@ template:
         data: |
           import socket, sys, time
           host, port, name = sys.argv[1], int(sys.argv[2]), sys.argv[3]
-          time.sleep(1)
+          time.sleep(2.5)
           s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind((host, port))

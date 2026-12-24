@@ -2006,17 +2006,20 @@ Run, *Services placed with their consumers*](../wiki/How-Jobs-Are-Run.md#service
 `openjd check` and `openjd run` pass all 30 tests under `conformance-tests/2023-09/COLOCATED_SERVICE` (16 job templates,
 2 environment templates, and 12 jobs, 7 of which run a `WITH_CONSUMERS` Service), and each invalid one is rejected for
 the rule it tests. On one host those 7 pass on a runner that gives a `WITH_CONSUMERS` Service the behavior of an
-`ANY_HOST` one on loopback, so they do not show the six behaviors that set form B apart and that need a scheduler with
-more than one host, or one that runs several Sessions at once. In that section's numbering they are:
+`ANY_HOST` one on loopback. They do not show what sets form B apart, which needs a scheduler with more than one host,
+or one that runs several Sessions at once. In the numbering of that section, this includes:
 
-1. readiness per host: a Session on another host does not wait for this host's instance (item 2);
-2. a count of restarts per host, and one host's failure with no restarts left failing the scope on the others
-   (item 6);
+1. readiness per host (item 2);
+2. a count of restarts per host (the section's opening paragraph, item 7), and one host's failure failing the scope on
+   every host (item 6);
 3. ending a `KEEP` host instance early (item 4);
-4. host loss, an omitted `completedTasks` read as `RERUN` there, and a host that reappears (item 7);
+4. host loss, and a host that reappears (item 7);
 5. placing Tasks only on hosts that meet the Service's host requirements, with its amounts reserved apart (item 1);
-6. several Sessions of the Job on one host using one host instance at the same time, which [Choosing a
-   form](#choosing-a-form) gives as a reason to choose form B.
+6. several Sessions of the Job on one host using one host instance at the same time, a reason [Choosing a
+   form](#choosing-a-form) gives to choose form B;
+
+and every rule's difference between this host and the others, such as a port kept from other hosts (item 3), a failure
+that returns only this host's Tasks (item 5), and a dependent that uses its own host's instance (item 8).
 
 These parts of the proposal changed while the prototype was developed alongside it:
 
@@ -2110,8 +2113,9 @@ These were hard to implement or are left open:
   cancelation and log attribution, a probe loop that outlives readiness, and the restart logic. RFC 0009's prototype
   added a second action slot for a Service's `onHealthCheck`, which this can build on. For `COLOCATED_SERVICE`, a
   single-host runner such as `openjd run` has one host, so a `WITH_CONSUMERS` Service behaves as an `ANY_HOST` one on
-  that host, and gets a loopback address only where neither side runs in a network namespace of its own; the model needs
-  the new field and the checks of §9.10.
+  that host, with the endpoint that [item 3](../wiki/How-Jobs-Are-Run.md#services-placed-with-their-consumers) asks for
+  (the prototype differs under a wrapping Environment; see [Prototype](#prototype) item 6); the model needs the new
+  field and the checks of §9.10.
 - **Python (openjd-model-for-python, openjd-sessions-for-python)**: As for RFC 0009 and RFC 0010, the Python packages
   would get both extensions through their Rust-backed bindings to openjd-rs, extended to the new model fields and the
   daemon's Session behavior. The pure-Python pydantic model would need the same model changes as `openjd-model`.

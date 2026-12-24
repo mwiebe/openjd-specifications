@@ -5,10 +5,12 @@
 # 9.10--step-lists-both-placements-with-daemon.yaml with actions that use each
 # endpoint.
 #
-# Central and Local bind their ports 1 s after launch and are READY at once
-# after. A Step Environment of a Step that lists a Service is entered only once
-# the Service is READY (lifecycle constraint 3, item 2), so Helper's onEnter
-# reaches both, once each with no retry. The Task then reaches all three.
+# Each Service binds its port and is READY at once after, Central 1 s after
+# launch and Local 2.5 s. A Step Environment of a Step that lists a Service is
+# entered only once the Service is READY (lifecycle constraint 3, item 2), so
+# Helper's onEnter reaches both, once each with no retry; the later bind makes
+# it check the wait for the WITH_CONSUMERS Service (the SERVICE suite checks it
+# for an ANY_HOST one). The Task then reaches all three.
 #
 # On one host this cannot check that Tasks are placed only on hosts that meet
 # Local's host requirements, with its Service Session's amounts reserved apart
@@ -70,7 +72,7 @@ template:
         data: |
           import socket, sys, time
           host, port, name = sys.argv[1], int(sys.argv[2]), sys.argv[3]
-          time.sleep(1)
+          time.sleep(2.5)
           s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind((host, port))

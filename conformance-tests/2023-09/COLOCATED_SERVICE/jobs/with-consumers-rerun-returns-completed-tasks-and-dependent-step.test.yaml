@@ -8,18 +8,18 @@
 # returned, and B, which consumed A's results, runs again as well.
 #
 # Instances and B's runs are counted with markers in the host's temp
-# directory keyed by Job.Name: the host instance runs on the host of its
-# consumers, so they share it. C's Task on instance 2, the last Task to run,
+# directory keyed by Job.Name, which every Session of the Job shares on a
+# runner with one host. C's Task on instance 2, the last Task to run,
 # removes them. A stale marker from an aborted run makes the first instance
 # report itself as 2, so it never exits and `B RUN 2` never prints.
 #
 # On one host every completed Task of the scope completed on this host, so
 # this cannot check that a failure returns only this host's Tasks and keeps
 # the results of Tasks that completed on other hosts (item 5). Nor can it
-# check a count of restarts per host, or that one host's failure with no
-# restarts left fails the scope on the others (item 6); host loss, an omitted
-# completedTasks read as RERUN there, or a host that reappears (item 7); or
-# several Sessions on one host using the host instance at the same time.
+# check a count of restarts per host (the section's opening paragraph, item 7),
+# that one host's failure with no restarts left fails the scope on every host
+# (item 6), host loss and a host that reappears (item 7), or several Sessions
+# on one host using the host instance at the same time.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions: [SERVICE, COLOCATED_SERVICE, ENV_PARAMS, EXPR]
