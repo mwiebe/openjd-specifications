@@ -8,9 +8,11 @@
 # Each Service binds its port and is READY at once after, Central 1 s after
 # launch and Local 2.5 s. A Step Environment of a Step that lists a Service is
 # entered only once the Service is READY (lifecycle constraint 3, item 2), so
-# Helper's onEnter reaches both, once each with no retry; the later bind makes
-# it check the wait for the WITH_CONSUMERS Service (the SERVICE suite checks it
-# for an ANY_HOST one). The Task then reaches all three.
+# Helper's onEnter reaches both, once each with no retry. It sends the time
+# its process started, and each Service marks a request sent before it was
+# READY. The fixture checks the wait for Local, the WITH_CONSUMERS Service and
+# the later to be READY, and not the wait for Central, which is READY first.
+# The Task then reaches all three.
 #
 # On one host this cannot check that Tasks are placed only on hosts that meet
 # Local's host requirements, with its Service Session's amounts reserved apart
@@ -46,11 +48,13 @@ template:
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind((host, port))
           s.listen(16)
+          ready_at = time.time()
           print("openjd_service_ready:", name, "up", flush=True)
           while True:
               c, _ = s.accept()
-              c.recv(64)
-              c.sendall(name.encode())
+              msg = c.recv(64).decode().split()
+              early = len(msg) == 2 and float(msg[1]) < ready_at
+              c.sendall((name + (" (SENT BEFORE READY)" if early else "")).encode())
               c.close()
   - name: Local
     placement: WITH_CONSUMERS
@@ -77,11 +81,13 @@ template:
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind((host, port))
           s.listen(16)
+          ready_at = time.time()
           print("openjd_service_ready:", name, "up", flush=True)
           while True:
               c, _ = s.accept()
-              c.recv(64)
-              c.sendall(name.encode())
+              msg = c.recv(64).decode().split()
+              early = len(msg) == 2 and float(msg[1]) < ready_at
+              c.sendall((name + (" (SENT BEFORE READY)" if early else "")).encode())
               c.close()
   steps:
   - name: Drive
@@ -110,11 +116,12 @@ template:
         - name: Reach
           type: TEXT
           data: |
-            import socket, sys
+            import socket, sys, time
+            started = time.time()
             for host, port in ((sys.argv[1], sys.argv[2]), (sys.argv[3], sys.argv[4])):
                 try:
                     c = socket.create_connection((host, int(port)), timeout=10)
-                    c.sendall(b"helper onEnter")
+                    c.sendall(("onEnter " + repr(started)).encode())
                     print("HELPER ONENTER REACHED", c.recv(64).decode(), flush=True)
                     c.close()
                 except OSError as e:
@@ -161,3 +168,4 @@ expected:
   - TASK REACHED central,local,helper
   forbidden:
   - HELPER ONENTER COULD NOT REACH
+  - SENT BEFORE READY

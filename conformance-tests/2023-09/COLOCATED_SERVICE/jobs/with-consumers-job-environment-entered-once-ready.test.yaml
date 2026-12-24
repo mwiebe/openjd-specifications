@@ -13,6 +13,9 @@
 # onEnter that runs before READY cannot reach it. Client's onEnter and onExit
 # and the Task each reach Detector once, with no retry; onExit reports a miss
 # and exits 0, as How Jobs Are Run advises an onExit that reaches a Service.
+# onEnter and onExit send the time their process started, and Detector marks
+# a request sent before it was READY, which catches an onEnter that starts too
+# early but connects late.
 #
 # On one host this cannot check that a Session on another host enters Client
 # without waiting for this host's instance (item 2), or several Sessions on one
@@ -40,11 +43,12 @@ template:
       - name: Reach
         type: TEXT
         data: |
-          import socket, sys
+          import socket, sys, time
+          started = time.time()
           host, port, what, code = sys.argv[1], int(sys.argv[2]), sys.argv[3], int(sys.argv[4])
           try:
               c = socket.create_connection((host, port), timeout=10)
-              c.sendall(what.encode())
+              c.sendall((what + " " + repr(started)).encode())
               print("CLIENT", what, "REACHED", c.recv(64).decode(), flush=True)
               c.close()
           except OSError as e:
@@ -79,11 +83,13 @@ template:
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind((host, port))
           s.listen(16)
+          ready_at = time.time()
           print("openjd_service_ready: detector up", flush=True)
           while True:
               c, _ = s.accept()
-              c.recv(64)
-              c.sendall(b"detector")
+              msg = c.recv(64).decode().split()
+              early = len(msg) == 2 and float(msg[1]) < ready_at
+              c.sendall(("detector" + (" (SENT BEFORE READY)" if early else "")).encode())
               c.close()
   steps:
   - name: Render
@@ -100,3 +106,4 @@ expected:
   - CLIENT ONEXIT REACHED detector
   forbidden:
   - COULD NOT REACH THE DETECTOR
+  - SENT BEFORE READY

@@ -8,11 +8,12 @@
 # 9.10--with-consumers-depends-on-any-host.yaml in one Job.
 #
 # Each binds its port and is READY at once after, Store 1 s after launch and
-# Base 2.5 s, so an Action of Top that begins before Base is READY cannot reach
-# it: the fixture checks the wait for the WITH_CONSUMERS Service (the SERVICE
-# suite checks it for an ANY_HOST one). Top's onEnter reaches each once, with
-# no retry; its onRun reaches both again for each request and answers the
-# Task with what they said.
+# Base 2.5 s. Top's onEnter reaches each once, with no retry, and sends the
+# time its process started, and each marks a request sent before it was
+# READY. So an onEnter that begins before Base is READY fails: the fixture
+# checks the wait for Base, the WITH_CONSUMERS Service and the later to be
+# READY, and not the wait for Store, which is READY first. Top's onRun reaches
+# both again for each request and answers the Task with what they said.
 #
 # On one host this cannot check that Top's host instance on each host uses
 # Base's host instance there, that a new Service Session of Base restarts
@@ -50,11 +51,13 @@ template:
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind((host, port))
           s.listen(16)
+          ready_at = time.time()
           print("openjd_service_ready:", name, "up", flush=True)
           while True:
               c, _ = s.accept()
-              c.recv(64)
-              c.sendall(name.encode())
+              msg = c.recv(64).decode().split()
+              early = len(msg) == 2 and float(msg[1]) < ready_at
+              c.sendall((name + (" (SENT BEFORE READY)" if early else "")).encode())
               c.close()
   - name: Base
     placement: WITH_CONSUMERS
@@ -81,11 +84,13 @@ template:
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind((host, port))
           s.listen(16)
+          ready_at = time.time()
           print("openjd_service_ready:", name, "up", flush=True)
           while True:
               c, _ = s.accept()
-              c.recv(64)
-              c.sendall(name.encode())
+              msg = c.recv(64).decode().split()
+              early = len(msg) == 2 and float(msg[1]) < ready_at
+              c.sendall((name + (" (SENT BEFORE READY)" if early else "")).encode())
               c.close()
   - name: Top
     placement: WITH_CONSUMERS
@@ -111,11 +116,12 @@ template:
       - name: Enter
         type: TEXT
         data: |
-          import socket, sys
+          import socket, sys, time
+          started = time.time()
           for host, port in ((sys.argv[1], sys.argv[2]), (sys.argv[3], sys.argv[4])):
               try:
                   c = socket.create_connection((host, int(port)), timeout=10)
-                  c.sendall(b"top onEnter")
+                  c.sendall(("onEnter " + repr(started)).encode())
                   print("TOP ONENTER REACHED", c.recv(64).decode(), flush=True)
                   c.close()
               except OSError as e:
@@ -139,7 +145,7 @@ template:
               for addr in upstream:
                   try:
                       u = socket.create_connection(addr, timeout=5)
-                      u.sendall(b"top onRun")
+                      u.sendall(b"onRun")
                       said.append(u.recv(64).decode())
                       u.close()
                   except OSError:
@@ -163,5 +169,6 @@ expected:
   - "TASK GOT REPLY [top(store,base)]"
   forbidden:
   - TOP ONENTER COULD NOT REACH
+  - SENT BEFORE READY
   - "TASK GOT REPLY [top(unreachable"
   - ",unreachable)]"

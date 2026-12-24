@@ -6,8 +6,10 @@
 # connectAddress and port it was given, and Detector echoes what it sent.
 #
 # Neither side enters a wrapping Environment, so a loopback connectAddress
-# meets item 3 here. On one host this cannot check that the port is kept from
-# being reachable from other hosts where the scheduler can (item 3), or several
+# meets item 3 here. On one host this cannot check that a Session is given the
+# values of its own host's instance and not another's, that the port is kept
+# from being reachable from other hosts where the scheduler can (item 3), or
+# several
 # Sessions on one host reaching the host instance at the same time. Reaching
 # it from inside a container needs a wrapping Environment, not a second host.
 template:
