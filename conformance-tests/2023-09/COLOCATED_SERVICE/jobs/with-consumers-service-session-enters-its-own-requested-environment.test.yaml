@@ -6,11 +6,14 @@
 # template 9.10--with-consumers-own-environment.yaml with actions that report
 # what each side sees.
 #
-# Container is an ON_REQUEST Job Environment whose onEnter reports its Image
-# and which sets CONTAINER_IMAGE for the actions of the Session that entered
-# it. Detector requests it with detector:2.1, Render with render:5. Detector
-# reports the value its onRun sees and answers Render's Task with it, so the
-# Task reports both sides' values from one run.
+# Container is an ON_REQUEST Job Environment whose onEnter reports its Image,
+# records it in the working directory of the Session that entered it, and
+# which sets CONTAINER_IMAGE for that Session's later actions. Detector
+# requests it with detector:2.1, Render with render:5. Detector's onRun and
+# Render's Task each report the value they see and the list of entries their
+# own Session made, so an extra entry with the other side's values shows even
+# where a later entry's value would win; Detector also answers Render's Task
+# with its value.
 #
 # On one host this shows what an ANY_HOST Service does too. It cannot check
 # that the Service Session's amounts, those its Environments add included, are
@@ -32,7 +35,7 @@ template:
       actions:
         onEnter:
           command: python
-          args: ["-c", "import sys; print('CONTAINER ENTERED WITH IMAGE', sys.argv[1], flush=True)", "{{ Env.Param.Image }}"]
+          args: ["-c", "import os,sys\nprint('CONTAINER ENTERED WITH IMAGE', sys.argv[1], flush=True)\nwith open(os.path.join(sys.argv[2], 'entered.txt'), 'a') as f:\n    f.write(sys.argv[1] + '\\n')", "{{ Env.Param.Image }}", "{{ Session.WorkingDirectory }}"]
   services:
   - name: Detector
     placement: WITH_CONSUMERS
@@ -52,7 +55,7 @@ template:
       actions:
         onRun:
           command: python
-          args: ["{{ Service.File.Serve }}", "{{ Service.Detector.main.bindAddress }}", "{{ Service.Detector.main.port }}"]
+          args: ["{{ Service.File.Serve }}", "{{ Service.Detector.main.bindAddress }}", "{{ Service.Detector.main.port }}", "{{ Session.WorkingDirectory }}"]
           cancelation:
             mode: TERMINATE
       embeddedFiles:
@@ -63,6 +66,9 @@ template:
           host, port = sys.argv[1], int(sys.argv[2])
           image = os.environ.get("CONTAINER_IMAGE", "none")
           print("DETECTOR RUNS WITH IMAGE", image, flush=True)
+          path = os.path.join(sys.argv[3], "entered.txt")
+          entered = sorted(open(path).read().split()) if os.path.exists(path) else []
+          print("DETECTOR SESSION ENTERED CONTAINER WITH", entered, flush=True)
           s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind((host, port))
@@ -84,13 +90,16 @@ template:
       actions:
         onRun:
           command: python
-          args: ["{{ Task.File.Ask }}", "{{ Service.Detector.main.connectAddress }}", "{{ Service.Detector.main.port }}"]
+          args: ["{{ Task.File.Ask }}", "{{ Service.Detector.main.connectAddress }}", "{{ Service.Detector.main.port }}", "{{ Session.WorkingDirectory }}"]
       embeddedFiles:
       - name: Ask
         type: TEXT
         data: |
           import os, socket, sys
           print("RENDER RUNS WITH IMAGE", os.environ.get("CONTAINER_IMAGE", "none"), flush=True)
+          path = os.path.join(sys.argv[3], "entered.txt")
+          entered = sorted(open(path).read().split()) if os.path.exists(path) else []
+          print("RENDER SESSION ENTERED CONTAINER WITH", entered, flush=True)
           c = socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=10)
           c.sendall(b"image?")
           print("RENDER TASK WAS TOLD BY ITS DETECTOR:", c.recv(64).decode(), flush=True)
@@ -101,10 +110,13 @@ expected:
   - CONTAINER ENTERED WITH IMAGE detector:2.1
   - CONTAINER ENTERED WITH IMAGE render:5
   - DETECTOR RUNS WITH IMAGE detector:2.1
+  - "DETECTOR SESSION ENTERED CONTAINER WITH ['detector:2.1']"
   - RENDER RUNS WITH IMAGE render:5
+  - "RENDER SESSION ENTERED CONTAINER WITH ['render:5']"
   - "RENDER TASK WAS TOLD BY ITS DETECTOR: detector:2.1"
   forbidden:
   - DETECTOR RUNS WITH IMAGE render:5
   - DETECTOR RUNS WITH IMAGE none
   - RENDER RUNS WITH IMAGE detector:2.1
   - RENDER RUNS WITH IMAGE none
+  - "['detector:2.1', 'render:5']"

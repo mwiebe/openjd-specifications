@@ -76,11 +76,9 @@ Run with `openjd run`. The `.invalid` fixtures are checked when the Job is creat
 run the Job on the one host `openjd run` has, and check what its Tasks, Environments and Services report. On one host a
 `WITH_CONSUMERS` Service has one host instance, which serves every Task of its scope, so these fixtures pass on a runner
 that gives it the behavior of an `ANY_HOST` Service on loopback. Each one's header names the rules of How Jobs Are
-Run, *Services placed with their consumers*, that it cannot check on one host: readiness per host (item 2), restarts
-per host and one host's failure failing the scope on the others (item 6), ending a `KEEP` host instance early (item 4),
-host loss and a host that reappears (item 7), placing Tasks only on hosts that meet the Service's host requirements with
-its amounts reserved apart (item 1), and several Sessions on one host using the host instance at the same time. Those
-need a scheduler with more than one host, or one that runs several Sessions at once.
+Run, *Services placed with their consumers*, that it cannot check on one host. Those need a scheduler with more than one
+host, or one that runs several Sessions at once; RFC 0014's
+[Prototype](../../../rfcs/0014-service-daemons.md#prototype) section lists them.
 
 | Fixture | Expect | What it checks |
 |---|---|---|
