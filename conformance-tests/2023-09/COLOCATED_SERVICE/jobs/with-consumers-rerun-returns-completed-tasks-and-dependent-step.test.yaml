@@ -18,8 +18,10 @@
 # and B's second run never prints.
 #
 # On one host every completed Task of the scope completed on this host, so
-# this cannot check that a failure returns only this host's Tasks and keeps
-# the results of Tasks that completed on other hosts (item 5). Nor can it
+# this cannot check that a failure cancels and returns only the Tasks running
+# or completed on this host and keeps the results of Tasks that completed on
+# other hosts (item 5), or that a RERUN host instance is not ended early while
+# the scope has work on other hosts (item 4). Nor can it
 # check a count of restarts per host (the section's opening paragraph, item 7),
 # that one host's failure with no restarts left fails the scope on every host
 # (item 6), host loss and a host that reappears (item 7), or several Sessions
