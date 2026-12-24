@@ -3015,7 +3015,7 @@ daemon's lifecycle for template authors. The rules are:
    *ports*. After a failure for `openjd_fail`, for *readinessTimeoutSeconds*, or at the expiry of *onDaemonRun*'s
    *timeout* ([&lt;Action&gt;](#5-action)), each of which the runtime cancels if it is still running, and in every other
    case, the relaunch is in place, as above. If *onDaemonRun* has already exited when the runtime would cancel it for a
-   timeout, the failure is the exit. For now, for *onDaemonRun*'s *timeout*, the previous sentence takes the place of
+   timeout, the failure is the exit. For now, for *onDaemonRun*'s *timeout*, this rule takes the place of
    [&lt;Action&gt;](#5-action)'s rule that an Action's timeout continues to apply while its output drains after its
    command exits. The re-entry is an exit and a new entry of the Environment for every purpose except two: it counts as
    one restart, rather than starting a new count (item 5), and it is not an exit in the sense of item 6. So the
@@ -3037,15 +3037,17 @@ daemon's lifecycle for template authors. The rules are:
       and not yet acted on. A line that this output ends partway through counts by case 2.
    2. **Output left to read.** Once it has ended what is left of the instance's process group (case 5), the runtime
       reads what is left of the instance's output without waiting, neither for the output to close (item 3) nor for more
-      to be written: what it can read at once. It reads at least the first 65,536 bytes of what it can read at once from
-      that pipe, or all of it when there is less; constraint 10 has no such minimum. [&lt;Action&gt;](#5-action) lets an
-      Action's output drain for at most 10 seconds after its command exits. For a daemon: (a) the output of case 1 and
-      the minimum are read, and are the instance's own output, even when the runtime reads them more than 10 seconds
-      after *onDaemonRun* exits, for example because it learned of the exit late; for *onDaemonRun*, this takes the
-      place of that limit; (b) beyond the minimum, the runtime may read more, for a bounded time only, as constraint 10
-      says, and only until 10 seconds after *onDaemonRun* exits. Each line that ends within what it reads this way is
-      the instance's own output too. A line of the instance's own output ends at a newline: what follows the last
-      newline that the runtime reads under cases 1 and 2 is never the instance's own output.
+      to be written: what it can read at once.
+
+      1. It reads at least the first 65,536 bytes of what it can read at once from that pipe, or all of it when there is
+         less; constraint 10 has no such minimum.
+      2. Beyond this minimum, it may read more, but for a bounded time only, as constraint 10 says, and not past 10
+         seconds after *onDaemonRun* exits, the longest drain that [&lt;Action&gt;](#5-action) allows after a command
+         exits.
+
+      Each line that ends within what it reads this way is the instance's own output too. A line of the instance's own
+      output ends at a newline: what follows the last newline that the runtime reads under cases 1 and 2 is never the
+      instance's own output.
    3. **The messages in the instance's own output.** An `openjd_fail` in the instance's own output (cases 1 and 2) has
       been emitted. So when the exit is the instance's failure (item 3), the relaunch, if restarts remain, is in place
       and not a re-entry, and the line may give the failure's reason; when the exit is not a failure (items 3 and 6),
@@ -3340,8 +3342,8 @@ positive integer value in base-10, with optional white space around it
    <sup>4</sup> Available with the `ENV_DAEMON` extension. A `timeout` on an Environment's `onDaemonRun` action is
    measured from launch; its expiry is a failure of the daemon unless the runtime has acted on the start of the
    Environment's exit (see [Environment daemons](#46-environment-daemons-extension-env_daemon) items 3 and 6; item 4
-   says how a timeout due after *onDaemonRun* has exited counts). Each `onWrapDaemon*` hook has the default of the
-   daemon action it wraps.
+   says how a timeout counts once *onDaemonRun* has exited). Each `onWrapDaemon*` hook has the default of the daemon
+   action it wraps.
 
 4. *cancelation* — If defined, provides details regarding how this action should be canceled. If not provided, then it is
    treated as though provided with `<CancelationMethodTerminate>`.
