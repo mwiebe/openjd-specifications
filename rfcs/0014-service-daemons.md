@@ -1103,7 +1103,7 @@ what a valid template means.
 [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 case 5 gives each
 instance of a daemon a process group of its own, which the runtime ends when the instance exits. RFC 0009 instead asks a
 scheduler to terminate the descendants of `onRun` that it can find, and to begin a new Service Session when it cannot
-([Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-and-restart) step 3). It is also stricter
+([Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-and-restart) step 3). Case 5 is also stricter
 than [§5](../wiki/2023-09-Template-Schemas.md#5-action), which leaves an Action's descendants to the host's
 process-management policy, for the reasons below.
 
@@ -1133,10 +1133,12 @@ and what is still in the pipe. Item 4's re-entry test depends on that output, si
 daemon relaunch in place and an `openjd_service_ready` in it counts as its having been READY. The re-entry is required
 and visible to a template (see the next section), so which of that output counts must not be left to the runtime.
 [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 cases 1 to 3 say which it
-is, with a minimum the runtime must read; this section argues the minimum. For now, item 4 also takes a `timeout` of
-`onDaemonRun` that comes due after its exit as the exit rather than as a timeout, an exception to
-[§5](../wiki/2023-09-Template-Schemas.md#5-action)'s drain: it keeps one outcome per exit, so a re-entry does not depend
-on when the timeout fell during the drain.
+is, with a minimum the runtime must read; this section argues the minimum. Two rules of item 4 depart from
+[§5](../wiki/2023-09-Template-Schemas.md#5-action)'s drain after a command exits. The output in hand and the minimum
+count even when they are read more than §5's 10 seconds after the exit, since otherwise a runtime that learns of an exit
+late would decide the re-entry on less of the output. And, for now, a `timeout` of `onDaemonRun` that comes due after
+its exit is taken as the exit, where §5 keeps the timeout in force during the drain, so whether such an exit is
+re-entered depends on the exit and its output alone, not on whether the timeout came due before the drain ended.
 
 65,536 bytes is the default capacity of a pipe on Linux with 4,096-byte pages, 16 pages
 ([pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html)), and the size at which the prototype caps a line. A
