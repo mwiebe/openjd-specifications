@@ -1103,7 +1103,9 @@ what a valid template means.
 [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 case 5 gives each
 instance of a daemon a process group of its own, which the runtime ends when the instance exits. RFC 0009 instead asks a
 scheduler to terminate the descendants of `onRun` that it can find, and to begin a new Service Session when it cannot
-([Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-and-restart) step 3).
+([Service failure and restart](../wiki/How-Jobs-Are-Run.md#service-failure-and-restart) step 3). It is also stricter
+than [§5](../wiki/2023-09-Template-Schemas.md#5-action), which leaves an Action's descendants to the host's
+process-management policy, for the reasons below.
 
 The runtime makes the group at the launch, so it can find what case 5 asks it to end, and the rule can be a requirement.
 The group must be the instance's own because ending it must reach nothing else. Without that, a runtime that launched
@@ -1131,7 +1133,10 @@ and what is still in the pipe. Item 4's re-entry test depends on that output, si
 daemon relaunch in place and an `openjd_service_ready` in it counts as its having been READY. The re-entry is required
 and visible to a template (see the next section), so which of that output counts must not be left to the runtime.
 [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 cases 1 to 3 say which it
-is, with a minimum the runtime must read; this section argues the minimum.
+is, with a minimum the runtime must read; this section argues the minimum. For now, item 4 also takes a `timeout` of
+`onDaemonRun` that comes due after its exit as the exit rather than as a timeout, an exception to
+[§5](../wiki/2023-09-Template-Schemas.md#5-action)'s drain: it keeps one outcome per exit, so a re-entry does not depend
+on when the timeout fell during the drain.
 
 65,536 bytes is the default capacity of a pipe on Linux with 4,096-byte pages, 16 pages
 ([pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html)), and the size at which the prototype caps a line. A
@@ -1139,7 +1144,8 @@ daemon that writes more than a pipe holds blocks until the runtime reads, so whe
 exits, everything it wrote that the runtime has not yet read is in its pipe, and on such a pipe that fits in the
 minimum. Its last line, often the one that decides, is then the instance's own output on every conforming runtime. At
 most 65,536 lines fit in 65,536 bytes, so the work the minimum asks of the runtime at an exit is bounded, and what it
-reads beyond the minimum is bounded by a time, as constraint 10 bounds a scheduler's reading. Three other bounds were
+reads beyond the minimum is bounded by a time, as constraint 10 bounds a scheduler's reading, and ends with the drain
+that [§5](../wiki/2023-09-Template-Schemas.md#5-action) allows after an Action's command exits. Three other bounds were
 considered:
 
 1. **A count of lines, such as 32, in place of the minimum.** The prototype takes at most 32 lines where it cannot count
