@@ -7,14 +7,15 @@
 # Service Session serves both Tasks of Render.
 #
 # Each Task reaches Detector once, with no retry, and sends the time its
-# process started. Detector binds its port 1 s after launch and is READY at
-# once after, so a Task that runs before READY cannot reach it, and Detector
-# marks a request from a Task that started before READY, which catches a Task
-# that starts too early but connects late. Detector records each request in
-# its Service Session's working directory, and its onExit, which runs as that
-# Service Session ends (constraint 7), prints the requests it served. A host
-# instance stopped before the last Task, or started again in a new Service
-# Session, prints a shorter list.
+# script began. Detector binds its port 1 s after launch and is READY at once
+# after, so a Task that runs before READY fails to connect or is marked:
+# Detector marks a request from a Task whose script began before READY.
+# Detector records each launch of onRun and each request in its Service
+# Session's working directory, and its onExit, which runs as that Service
+# Session ends (constraint 7), prints both. A host instance stopped before the
+# last Task prints a shorter list of requests, or, started again in a new
+# Service Session, two lists; one relaunched within its Service Session
+# prints two launches.
 #
 # On one host this shows what an ANY_HOST Service does too. It cannot check
 # that Tasks are placed only on hosts that meet the Service's host
@@ -51,6 +52,8 @@ template:
         data: |
           import os, socket, sys, time
           host, port, wd = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+          with open(os.path.join(wd, "launches.txt"), "a") as f:
+              f.write("launch\n")
           # Bind late, so a Task that runs before READY finds nothing there.
           time.sleep(1)
           s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -71,12 +74,14 @@ template:
         type: TEXT
         data: |
           import os, sys
-          path = os.path.join(sys.argv[1], "served.txt")
-          served = []
-          if os.path.exists(path):
+          def lines(name):
+              path = os.path.join(sys.argv[1], name)
+              if not os.path.exists(path):
+                  return []
               with open(path) as f:
-                  served = sorted(f.read().split("\n")[:-1])
-          print("DETECTOR EXIT AFTER", served, flush=True)
+                  return sorted(f.read().split("\n")[:-1])
+          print("DETECTOR ONRUN LAUNCHED", len(lines("launches.txt")), "TIME(S)", flush=True)
+          print("DETECTOR EXIT AFTER", lines("served.txt"), flush=True)
   steps:
   - name: Render
     dependencies:
@@ -113,6 +118,7 @@ expected:
   - TASK 1 REACHED detector
   - TASK 2 REACHED detector
   - "DETECTOR EXIT AFTER ['task 1', 'task 2']"
+  - DETECTOR ONRUN LAUNCHED 1 TIME(S)
   forbidden:
   - COULD NOT REACH THE DETECTOR
   - SENT BEFORE READY

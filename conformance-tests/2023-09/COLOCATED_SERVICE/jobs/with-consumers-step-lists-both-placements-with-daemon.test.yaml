@@ -9,10 +9,11 @@
 # launch and Local 2.5 s. A Step Environment of a Step that lists a Service is
 # entered only once the Service is READY (lifecycle constraint 3, item 2), so
 # Helper's onEnter reaches both, once each with no retry. It sends the time
-# its process started, and each Service marks a request sent before it was
-# READY. The fixture checks the wait for Local, the WITH_CONSUMERS Service and
-# the later to be READY, and not the wait for Central, which is READY first.
-# The Task then reaches all three.
+# its script began, and each Service marks a request sent before it was
+# READY, so an onEnter that begins too early fails to connect or is marked. On
+# a runner that starts Central and Local at once, the fixture checks the wait
+# for Local, the WITH_CONSUMERS Service, which is READY later, and not the
+# wait for Central. The Task then reaches all three.
 #
 # On one host this cannot check that Tasks are placed only on hosts that meet
 # Local's host requirements, with its Service Session's amounts reserved apart

@@ -1847,8 +1847,8 @@ for Windows, and it reaches the Linux parts across hosts as above. This needs no
 ### What this section has not checked
 
 No co-simulation has run under the prototype. The prototype runs a `WITH_CONSUMERS` Service only as the host instance of
-its one host, with no Docker wrapping Environment (see [Prototype](#prototype) item 6), and `fastdds` is not installed
-where it was checked. The pattern's templates pass `openjd check` with a Docker Environment Template that
+its one host, no Docker wrapping Environment has been run with one (see the endpoint under a wrapping Environment, among
+the items left open in [Prototype](#prototype)), and `fastdds` is not installed where it was checked. The pattern's templates pass `openjd check` with a Docker Environment Template that
 defines the wrap hooks, and an `ANY_HOST` Service that requests `RosGraph` is rejected for §9.10 constraint 1, as the
 pattern says. The form A variant runs under `openjd run` with a Python process that binds the UDP port in place of
 `fastdds`: the daemon becomes READY through the `ss` probe, and the Task reads `ROS_DISCOVERY_SERVER` with the allocated
@@ -2008,7 +2008,7 @@ Run, *Services placed with their consumers*](../wiki/How-Jobs-Are-Run.md#service
 2 environment templates, and 12 jobs, 7 of which run a `WITH_CONSUMERS` Service), and each invalid one is rejected for
 the rule it tests. On one host those 7 pass on a runner that gives a `WITH_CONSUMERS` Service the behavior of an
 `ANY_HOST` one on loopback. They do not show what sets form B apart, which needs a scheduler with more than one host,
-or one that runs several Sessions at once. In the numbering of that section, this includes:
+or one that runs several Sessions at once. In the numbering of that section, what they do not show includes:
 
 1. readiness per host (item 2);
 2. a count of restarts per host (the section's opening paragraph, item 7), and one host's failure with no restarts left
@@ -2018,9 +2018,8 @@ or one that runs several Sessions at once. In the numbering of that section, thi
 5. placing Tasks only on hosts that meet the Service's host requirements, with its amounts reserved apart (item 1);
 6. several Sessions of the Job on one host using one host instance at the same time, a reason [Choosing a
    form](#choosing-a-form) gives to choose form B;
-
-and every rule's difference between this host and the others, such as a port kept from other hosts (item 3), a failure
-that returns only this host's Tasks (item 5), and a dependent that uses its own host's instance (item 8).
+7. every rule's difference between this host and the others, such as a port kept from other hosts (item 3), a failure
+   that returns only this host's Tasks (item 5), and a dependent that uses its own host's instance (item 8).
 
 These parts of the proposal changed while the prototype was developed alongside it:
 
@@ -2115,7 +2114,7 @@ These were hard to implement or are left open:
   added a second action slot for a Service's `onHealthCheck`, which this can build on. For `COLOCATED_SERVICE`, a
   single-host runner such as `openjd run` has one host, so a `WITH_CONSUMERS` Service behaves as an `ANY_HOST` one on
   that host, with the endpoint that [item 3](../wiki/How-Jobs-Are-Run.md#services-placed-with-their-consumers) asks for
-  (the prototype differs under a wrapping Environment; see [Prototype](#prototype) item 6); the model needs the new
+  (the prototype differs under a wrapping Environment, among the items left open in [Prototype](#prototype)); the model needs the new
   field and the checks of §9.10.
 - **Python (openjd-model-for-python, openjd-sessions-for-python)**: As for RFC 0009 and RFC 0010, the Python packages
   would get both extensions through their Rust-backed bindings to openjd-rs, extended to the new model fields and the

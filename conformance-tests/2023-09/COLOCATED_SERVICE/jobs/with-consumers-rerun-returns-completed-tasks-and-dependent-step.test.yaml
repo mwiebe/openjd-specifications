@@ -4,18 +4,18 @@
 # instance returns to the queue the Tasks of its scope that completed on that
 # host, and a Step that depends on a returned Step returns to pending with its
 # completed Tasks. The scope is A and C; B depends on A and does not list the
-# Service. The first instance exits when C's Task reaches it, so A and C are
-# returned, and B, which consumed A's results, runs again as well. D is
-# outside the scope and depends on nothing that is returned, so it keeps its
-# result and does not run again, which tells this apart from a runner that
-# reruns the whole Job.
+# Service. The first instance exits once C's Task has reached it and printed
+# its answer, so A and C are returned, and B, which consumed A's results, runs
+# again after A has. D is outside the scope and depends on nothing that is
+# returned, so it keeps its result and does not run again, which tells this
+# apart from a runner that reruns the whole Job.
 #
-# Instances and the runs of B and D are counted with markers in the host's
+# Instances and the runs of A, B and D are counted with markers in the host's
 # temp directory keyed by Job.Name. The fixture assumes that every Session of
 # the Job sees the same temp directory, as under openjd run. C's Task on
 # instance 2, the last Task to run, removes them. A stale marker from an
 # aborted run makes the first instance report itself as 2, so it never exits
-# and `B RUN 2` never prints.
+# and B's second run never prints.
 #
 # On one host every completed Task of the scope completed on this host, so
 # this cannot check that a failure returns only this host's Tasks and keeps
@@ -65,9 +65,11 @@ template:
               msg = c.recv(64).decode()
               c.sendall(str(instance).encode())
               c.close()
-              if instance == 1 and msg == "C":
-                  time.sleep(0.3)
+              if instance == 1 and msg == "C PRINTED":
+                  # Exit once C's Task has printed what it got, so that the
+                  # line is not lost to the cancel: an instance failure.
                   print("INSTANCE 1 EXITING", flush=True)
+                  time.sleep(0.3)
                   sys.exit(1)
   steps:
   - name: A
@@ -77,15 +79,18 @@ template:
       actions:
         onRun:
           command: python
-          args: ["{{ Task.File.Ask }}", "{{ Service.Coord.main.connectAddress }}", "{{ Service.Coord.main.port }}", "A"]
+          args: ["{{ Task.File.Ask }}", "{{ Service.Coord.main.connectAddress }}", "{{ Service.Coord.main.port }}", "{{ Job.Name }}"]
       embeddedFiles:
       - name: Ask
         type: TEXT
         data: |
-          import socket, sys
+          import os, socket, sys, tempfile
           c = socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=10)
-          c.sendall(sys.argv[3].encode())
-          print(sys.argv[3], "GOT INSTANCE", c.recv(64).decode(), flush=True)
+          c.sendall(b"A")
+          print("A GOT INSTANCE", c.recv(64).decode(), flush=True)
+          marker = os.path.join(tempfile.gettempdir(), "openjd-" + sys.argv[3] + ".a-runs")
+          with open(marker, "a") as f:
+              f.write("x\n")
   - name: B
     dependencies:
     - dependsOn: A
@@ -106,7 +111,10 @@ template:
                   runs = int(f.read()) + 1
           with open(marker, "w") as f:
               f.write(str(runs))
-          print("B RUN", runs, flush=True)
+          # Which of A's runs this run of B follows.
+          a_runs = os.path.join(tempfile.gettempdir(), "openjd-" + sys.argv[1] + ".a-runs")
+          after = len(open(a_runs).read().split()) if os.path.exists(a_runs) else 0
+          print("B RUN", runs, "AFTER A RUN", after, flush=True)
   - name: D
     script:
       actions:
@@ -149,10 +157,15 @@ template:
           c.close()
           print("C GOT INSTANCE", instance, flush=True)
           if instance == "1":
-              # The instance exits now; the scheduler cancels this Task.
+              # Tell the instance this Task has printed; it then exits, and
+              # the scheduler cancels this Task.
+              c = socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=10)
+              c.sendall(b"C PRINTED")
+              c.recv(64)
+              c.close()
               time.sleep(30)
           else:
-              for suffix in (".instance", ".b-runs", ".d-runs"):
+              for suffix in (".instance", ".a-runs", ".b-runs", ".d-runs"):
                   m = os.path.join(tempfile.gettempdir(), "openjd-" + sys.argv[3] + suffix)
                   if os.path.exists(m):
                       os.remove(m)
@@ -161,11 +174,11 @@ template:
 expected:
   output:
   - A GOT INSTANCE 1
-  - B RUN 1
+  - B RUN 1 AFTER A RUN 1
   - C GOT INSTANCE 1
   - INSTANCE 1 EXITING
   - A GOT INSTANCE 2
-  - B RUN 2
+  - B RUN 2 AFTER A RUN 2
   - D RUN 1
   - C INSTANCE 2 DONE
   forbidden:
