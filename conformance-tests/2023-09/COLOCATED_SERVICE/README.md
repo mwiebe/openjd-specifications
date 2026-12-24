@@ -33,6 +33,9 @@ placement: ANY_HOST | WITH_CONSUMERS   # optional, default ANY_HOST, case-sensit
   those of every `WITH_CONSUMERS` Service whose scope includes it are checked together, and a conflict rejects the Job.
 - **Scope** (§9.1): a `WITH_CONSUMERS` Service is scoped as any Service, including through a Job Environment that lists
   it, and an Environment Template may supply one, with an `ON_REQUEST` client Environment.
+- **Running on one host** (How Jobs Are Run, *Services placed with their consumers* items 1, 2, 3, 5 and 8): the job
+  fixtures that run check, on the one host `openjd run` has, the parts of these rules that one host can show (see
+  [`jobs/`](#jobs)).
 
 Every valid fixture also follows RFC 0009's rules, for example that a Service does not enter a client Environment that
 lists it.
@@ -69,7 +72,15 @@ lists it.
 
 ### `jobs/`
 
-Run with `openjd run`. Each is checked when the Job is created.
+Run with `openjd run`. The `.invalid` fixtures are checked when the Job is created, and the Job is rejected. The others
+run the Job on the one host `openjd run` has, and check what its Tasks, Environments and Services report. On one host a
+`WITH_CONSUMERS` Service has one host instance, which serves every Task of its scope, so these fixtures pass on a runner
+that gives it the behavior of an `ANY_HOST` Service on loopback. Each one's header names the rules of How Jobs Are
+Run, *Services placed with their consumers*, that it cannot check on one host: readiness per host (item 2), restarts
+per host and one host's failure failing the scope on the others (item 6), ending a `KEEP` host instance early (item 4),
+host loss and a host that reappears (item 7), placing Tasks only on hosts that meet the Service's host requirements with
+its amounts reserved apart (item 1), and several Sessions on one host using the host instance at the same time. Those
+need a scheduler with more than one host, or one that runs several Sessions at once.
 
 | Fixture | Expect | What it checks |
 |---|---|---|
@@ -78,17 +89,10 @@ Run with `openjd run`. Each is checked when the Job is created.
 | [`any-host-lists-required-with-consumers.invalid.test.yaml`](jobs/any-host-lists-required-with-consumers.invalid.test.yaml) | fails | Section 9.10 constraints 1 and 2 (RFC 0014): a Job Template's `ANY_HOST` Service lists an `externalServices` requirement that an attached `WITH_CONSUMERS` Service satisfies, and the Job is rejected. |
 | [`with-consumers-attributes-conflict-through-job-environment.invalid.test.yaml`](jobs/with-consumers-attributes-conflict-through-job-environment.invalid.test.yaml) | fails | Section 9.10 (RFC 0014), Section 9.1 rule 3: a Step is in a `WITH_CONSUMERS` Service's scope because its Sessions enter a Job Environment that lists it, and the Step's combined host requirements, its Environment's included, conflict with the Service's attribute requirements, so the Job is rejected. |
 | [`with-consumers-attributes-conflict-with-a-step.invalid.test.yaml`](jobs/with-consumers-attributes-conflict-with-a-step.invalid.test.yaml) | fails | Section 9.10 (RFC 0014): a Step's attribute requirements and those of the `WITH_CONSUMERS` Service it lists are checked together, and a conflict rejects the Job. |
-
-## Job-run fixtures to add with the prototype
-
-`openjd run` has one host, so it can show only part of the extension: a `WITH_CONSUMERS` Service there behaves as an
-`ANY_HOST` one on loopback. The fixtures to add are:
-
-- a `WITH_CONSUMERS` Service starts before the scope's first Task and stops after the last, as an `ANY_HOST` one does;
-- its Service Session enters its own requested Environment with its own values while the Step's Sessions enter it with
-  theirs;
-- under `RERUN`, a failure returns the completed Tasks of the scope (on one host, all of them);
-- `connectAddress` reaches the service process from a Task on the same host.
-
-Rules that need several hosts, such as readiness per host, restarts per host, ending a `KEEP` host instance early, and
-host loss, need a multi-host scheduler to test.
+| [`with-consumers-connect-address-reaches-the-task.test.yaml`](jobs/with-consumers-connect-address-reaches-the-task.test.yaml) | runs | How Jobs Are Run, *Services placed with their consumers* item 3: a Task reaches the host instance at the `connectAddress` and `port` it was given, where the Service listens on its `bindAddress`. |
+| [`with-consumers-host-instance-starts-before-first-task-and-stops-after-last.test.yaml`](jobs/with-consumers-host-instance-starts-before-first-task-and-stops-after-last.test.yaml) | runs | How Jobs Are Run, *Services placed with their consumers* item 1, with lifecycle constraints 3 and 6: the host instance is READY before the scope's first Task runs, and one Service Session, whose `onExit` reports what it served, serves every Task of the scope before it ends. |
+| [`with-consumers-job-environment-entered-once-ready.test.yaml`](jobs/with-consumers-job-environment-entered-once-ready.test.yaml) | runs | How Jobs Are Run, *Services placed with their consumers* item 2, with lifecycle constraints 3 and 6 and Section 9.1 rule 3: a Job Environment that lists a `WITH_CONSUMERS` Service is entered only once the host instance is READY, and its `onExit` still reaches it. |
+| [`with-consumers-reads-endpoints-of-services-it-lists.test.yaml`](jobs/with-consumers-reads-endpoints-of-services-it-lists.test.yaml) | runs | How Jobs Are Run, *Services placed with their consumers* items 3 and 8, with lifecycle constraint 2: a `WITH_CONSUMERS` Service reaches, from its own `onEnter`, a `WITH_CONSUMERS` Service and an `ANY_HOST` one that it lists, each at its own endpoint, once they are READY. |
+| [`with-consumers-rerun-returns-completed-tasks-and-dependent-step.test.yaml`](jobs/with-consumers-rerun-returns-completed-tasks-and-dependent-step.test.yaml) | runs | How Jobs Are Run, *Services placed with their consumers* item 5, with *Service failure and restart* steps 3 and 7: under `RERUN`, a failure of the host instance returns the scope's completed Tasks, all of them on one host, and a Step that depends on a returned Step. |
+| [`with-consumers-service-session-enters-its-own-requested-environment.test.yaml`](jobs/with-consumers-service-session-enters-its-own-requested-environment.test.yaml) | runs | Section 9.10: the Service Session enters the Environment its Service requests, with its own parameter values, while the Step's Sessions enter it with theirs. |
+| [`with-consumers-step-lists-both-placements-with-daemon.test.yaml`](jobs/with-consumers-step-lists-both-placements-with-daemon.test.yaml) | runs | Section 9.10, with Section 4.6 and How Jobs Are Run, *Services placed with their consumers* item 2: a Step lists an `ANY_HOST` and a `WITH_CONSUMERS` Service and runs an `ENV_DAEMON` daemon in a Step Environment, which is entered only once both Services are READY; the Task reaches all three. |

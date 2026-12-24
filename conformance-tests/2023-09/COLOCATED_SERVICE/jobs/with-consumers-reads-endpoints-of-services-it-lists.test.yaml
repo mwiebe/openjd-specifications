@@ -1,0 +1,164 @@
+# How Jobs Are Run, "Services placed with their consumers" items 3 and 8, with
+# Service lifecycle constraint 2 (RFC 0014): a WITH_CONSUMERS Service may list
+# a WITH_CONSUMERS Service and an ANY_HOST one (Template Schemas §9.10
+# constraint 1). In its own Service Session it reads each one's endpoint, the
+# host instance's on its host for Base, and no Action of that Service Session,
+# its onEnter included, begins until both are READY. This is the job templates
+# 9.10--with-consumers-depends-on-with-consumers.yaml and
+# 9.10--with-consumers-depends-on-any-host.yaml in one Job.
+#
+# Store and Base bind their ports 1 s after launch and are READY at once
+# after, so an Action of Top that begins before they are READY cannot reach
+# them. Top's onEnter reaches each once, with no retry; its onRun reaches both
+# again for each request and answers the Task with what they said.
+#
+# On one host this cannot check that Top's host instance on each host uses
+# Base's host instance there, that a new Service Session of Base restarts
+# only Top's host instance on that host (item 8), that a Session on another
+# host does not wait (item 2), restarts counted per host (item 6), or several
+# Sessions on one host using the host instance at the same time.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [SERVICE, COLOCATED_SERVICE, ENV_PARAMS, EXPR]
+  name: WithConsumersReadsEndpointsOfServicesItLists
+  services:
+  - name: Store
+    placement: ANY_HOST
+    ports:
+    - name: main
+    healthCheck:
+      type: STDOUT
+      readinessTimeoutSeconds: 60
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["{{ Service.File.Serve }}", "{{ Service.Store.main.bindAddress }}", "{{ Service.Store.main.port }}", "store"]
+          cancelation:
+            mode: TERMINATE
+      embeddedFiles:
+      - name: Serve
+        type: TEXT
+        data: |
+          import socket, sys, time
+          host, port, name = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+          time.sleep(1)
+          s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+          s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          s.bind((host, port))
+          s.listen(16)
+          print("openjd_service_ready:", name, "up", flush=True)
+          while True:
+              c, _ = s.accept()
+              c.recv(64)
+              c.sendall(name.encode())
+              c.close()
+  - name: Base
+    placement: WITH_CONSUMERS
+    ports:
+    - name: main
+    healthCheck:
+      type: STDOUT
+      readinessTimeoutSeconds: 60
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["{{ Service.File.Serve }}", "{{ Service.Base.main.bindAddress }}", "{{ Service.Base.main.port }}", "base"]
+          cancelation:
+            mode: TERMINATE
+      embeddedFiles:
+      - name: Serve
+        type: TEXT
+        data: |
+          import socket, sys, time
+          host, port, name = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+          time.sleep(1)
+          s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+          s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          s.bind((host, port))
+          s.listen(16)
+          print("openjd_service_ready:", name, "up", flush=True)
+          while True:
+              c, _ = s.accept()
+              c.recv(64)
+              c.sendall(name.encode())
+              c.close()
+  - name: Top
+    placement: WITH_CONSUMERS
+    dependencies:
+    - service: Store
+    - service: Base
+    ports:
+    - name: main
+    healthCheck:
+      type: STDOUT
+      readinessTimeoutSeconds: 60
+    script:
+      actions:
+        onEnter:
+          command: python
+          args: ["{{ Service.File.Enter }}", "{{ Service.Store.main.connectAddress }}", "{{ Service.Store.main.port }}", "{{ Service.Base.main.connectAddress }}", "{{ Service.Base.main.port }}"]
+        onRun:
+          command: python
+          args: ["{{ Service.File.Serve }}", "{{ Service.Top.main.bindAddress }}", "{{ Service.Top.main.port }}", "{{ Service.Store.main.connectAddress }}", "{{ Service.Store.main.port }}", "{{ Service.Base.main.connectAddress }}", "{{ Service.Base.main.port }}"]
+          cancelation:
+            mode: TERMINATE
+      embeddedFiles:
+      - name: Enter
+        type: TEXT
+        data: |
+          import socket, sys
+          for host, port in ((sys.argv[1], sys.argv[2]), (sys.argv[3], sys.argv[4])):
+              try:
+                  c = socket.create_connection((host, int(port)), timeout=10)
+                  c.sendall(b"top onEnter")
+                  print("TOP ONENTER REACHED", c.recv(64).decode(), flush=True)
+                  c.close()
+              except OSError as e:
+                  print("TOP ONENTER COULD NOT REACH", port, e, flush=True)
+                  sys.exit(1)
+      - name: Serve
+        type: TEXT
+        data: |
+          import socket, sys
+          host, port = sys.argv[1], int(sys.argv[2])
+          upstream = ((sys.argv[3], int(sys.argv[4])), (sys.argv[5], int(sys.argv[6])))
+          s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+          s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          s.bind((host, port))
+          s.listen(16)
+          print("openjd_service_ready: top up", flush=True)
+          while True:
+              c, _ = s.accept()
+              c.recv(64)
+              said = []
+              for addr in upstream:
+                  try:
+                      u = socket.create_connection(addr, timeout=5)
+                      u.sendall(b"top onRun")
+                      said.append(u.recv(64).decode())
+                      u.close()
+                  except OSError:
+                      said.append("unreachable")
+              c.sendall(("top(" + ",".join(said) + ")").encode())
+              c.close()
+  steps:
+  - name: Render
+    dependencies:
+    - service: Top
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["-c", "import socket,sys\nc = socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=10)\nc.sendall(b'task')\nprint('TASK GOT REPLY [' + c.recv(64).decode() + ']', flush=True)", "{{ Service.Top.main.connectAddress }}", "{{ Service.Top.main.port }}"]
+
+expected:
+  output:
+  - TOP ONENTER REACHED store
+  - TOP ONENTER REACHED base
+  - "TASK GOT REPLY [top(store,base)]"
+  forbidden:
+  - TOP ONENTER COULD NOT REACH
+  - "TASK GOT REPLY [top(unreachable"
+  - ",unreachable)]"
