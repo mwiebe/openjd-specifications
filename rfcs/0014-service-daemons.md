@@ -1067,10 +1067,11 @@ exit included, before it decides whether the daemon holds back an action, and wh
 `onEnter`. That keeps two guarantees the examples rely on: no Task starts beside a daemon the runtime knows has exited,
 and a Task whose end is taken after its daemon is known to be FAILED fails. The cost is in the other direction: an exit
 may be taken as earlier than it was, never as later. A daemon that exits just after the Session begins to exit its
-Environment may then fail a Session that had done its work, and one that exits just after its readiness timeout may be
-re-entered rather than relaunched in place. That is the cautious direction for a daemon, which is not expected to exit,
-and an author avoids it by letting the daemon run until it is canceled. A runtime that cannot ask, such as one that runs
-the daemon through a helper process that records no process id, may take two such events in either order.
+Environment may then fail a Session that had done its work, and one that exits just after its readiness timeout, or just
+after its `timeout`, may be re-entered rather than relaunched in place. That is the cautious direction for a daemon,
+which is not expected to exit, and an author avoids it by letting the daemon run until it is canceled. A runtime that
+cannot ask, such as one that runs the daemon through a helper process that records no process id, may take two such
+events in either order.
 
 A weaker rule, that any two events closer together than the runtime's latency may be taken in either order, was
 rejected: it would keep neither guarantee in writing. How Jobs Are Run's lifecycle constraint 10 gives a Service a
@@ -1134,10 +1135,16 @@ and visible to a template (see the next section), so which of that output counts
 [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 cases 1 to 3 say which it
 is, with a minimum the runtime must read; this section argues the minimum. Item 4 keeps `onDaemonRun`'s `timeout` in
 force while the runtime reads that output, as [§5](../wiki/2023-09-Template-Schemas.md#5-action) and RFC 0009's
-[lifecycle constraint 10](../wiki/How-Jobs-Are-Run.md#service-lifecycle) keep an Action's during its drain, so a timeout
-that comes due during the read makes the relaunch in place; nothing else about when the runtime reads the output decides
-the re-entry. Whether the minimum must also be read within §5's 10 seconds when the runtime learns of the exit late, or
-those 10 seconds count for a daemon from when the runtime learns of the exit, is not yet settled.
+[lifecycle constraint 10](../wiki/How-Jobs-Are-Run.md#service-lifecycle) keep an Action's during its drain, and a
+timeout that comes due then makes the relaunch in place. So whether a daemon whose `timeout` comes due just after it
+exits is re-entered depends on how soon its runtime learns of the exit and how long it reads, as for one that exits just
+after its readiness timeout ([A runtime orders a daemon's exit by when it learns of
+it](#a-runtime-orders-a-daemons-exit-by-when-it-learns-of-it)); when no timeout comes due during the read, nothing about
+when the runtime reads decides the re-entry. Taking such a timeout as the exit would keep the outcome independent of the
+runtime, but would make item 4 an exception to §5 and to constraint 10; a template that relies on the re-entry can give
+`onDaemonRun` no `timeout`. Whether the minimum must also be read, and the timeout stop applying, within §5's 10 seconds
+when the runtime learns of the exit late, or those 10 seconds count for a daemon from when the runtime learns of the
+exit, is not yet settled.
 
 65,536 bytes is the default capacity of a pipe on Linux with 4,096-byte pages, 16 pages
 ([pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html)), and the size at which the prototype caps a line. A
@@ -1190,17 +1197,17 @@ read them. Before the daemon has been READY since the Session entered the Enviro
 Environment has started, and the most likely cause of a daemon that exits without becoming READY is that another process
 took its port in the moment between allocation and bind. When the Environment declares ports and restarts remain, the
 runtime then exits and re-enters the Environment, with new numbers, as RFC 0009 asks a scheduler to begin a new Service
-Session with new ports when it suspects a port conflict. An instance that emitted `openjd_fail`, or that the runtime
-canceled, is relaunched in place. Item 4's test counts a ready line or a probe success of an instance in whatever state
-the runtime saw it: an instance that printed its ready line could use its port, whatever happened to it after. RFC 0009
-differs here: what its scheduler acts on after it has learned that `onRun` has exited makes no instance READY, and an
-`openjd_fail` read then only gives the failure's reason ([lifecycle constraint
-10](../wiki/How-Jobs-Are-Run.md#service-lifecycle)), so in the same case a Service may get new ports where a daemon
-keeps its own. Its port-conflict rule is a recommendation, while a daemon's re-entry is required (below). Both tests
-look at one entry: RFC 0009 asks whether any instance of the current Service Session has been READY, and §4.6 whether
-the daemon has been READY since the Session entered the Environment, which a re-entry starts again. Re-entering runs
-`onEnter` again, and resolves the Environment's `variables` and embedded files again, since `onEnter` may have written
-the old number into a file, and counts as a restart.
+Session with new ports when it suspects a port conflict. An instance that emitted `openjd_fail`, that the runtime
+canceled, or whose `timeout` came due while the runtime read its output after its exit, is relaunched in place. Item 4's
+test counts a ready line or a probe success of an instance in whatever state the runtime saw it: an instance that
+printed its ready line could use its port, whatever happened to it after. RFC 0009 differs here: what its scheduler acts
+on after it has learned that `onRun` has exited makes no instance READY, and an `openjd_fail` read then only gives the
+failure's reason ([lifecycle constraint 10](../wiki/How-Jobs-Are-Run.md#service-lifecycle)), so in the same case a
+Service may get new ports where a daemon keeps its own. Its port-conflict rule is a recommendation, while a daemon's
+re-entry is required (below). Both tests look at one entry: RFC 0009 asks whether any instance of the current Service
+Session has been READY, and §4.6 whether the daemon has been READY since the Session entered the Environment, which a
+re-entry starts again. Re-entering runs `onEnter` again, and resolves the Environment's `variables` and embedded files
+again, since `onEnter` may have written the old number into a file, and counts as a restart.
 
 The re-entry is required rather than permitted. Whether `onExit` and `onEnter` run a second time is visible to a
 template, for example as an `onEnter` that warms a cache for ten minutes, so two runtimes that chose differently would
