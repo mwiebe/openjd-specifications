@@ -546,12 +546,13 @@ A scheduler must satisfy the following constraints; how it satisfies them is its
    since a failed `onExit` fails its **Session**.
 7. Before a **Service Session** ends: any running **Action** other than a daemon's, such as an **Environment**'s
    `onEnter`, the **Service**'s `onEnter` or `onRun`, or a probe of the **Service**, is canceled with its own
-   cancelation method; `onExit` runs if it is defined and any **Action** of the **Service** has run; then any descendant
-   of an `onRun` of the **Service Session** (constraint 10) that may still be running should be terminated; then every
-   **Environment** entered is exited in reverse order, as at the end of any **Session**, which stops a **READY** daemon
-   of one of them with its **Environment** ([Daemons](#daemons)); a daemon there has not been probed or relaunched since
-   the scope completed or the end of the **Service Session** was decided, or at the latest since these steps began, and
-   was canceled then if it was not **READY**. Then the working directory is deleted and the host's allocated amounts and
+   cancelation method, and the output drain of one whose process has already exited is ended (constraint 10); `onExit`
+   runs if it is defined and any **Action** of the **Service** has run; then any descendant of an `onRun` of the
+   **Service Session** (constraint 10) that may still be running should be terminated; then every **Environment**
+   entered is exited in reverse order, as at the end of any **Session**, which stops a **READY** daemon of one of them
+   with its **Environment** ([Daemons](#daemons)); a daemon there has not been probed or relaunched since the scope
+   completed or the end of the **Service Session** was decided, or at the latest since these steps began, and was
+   canceled then if it was not **READY**. Then the working directory is deleted and the host's allocated amounts and
    ports are released. A scheduler should not give a released port to a different **Service** of the same Job on the
    same host while a Task may still hold the old endpoint, since that Task would then reach the wrong **Service**.
    Nothing orders a **Step** outside the scope after this; whether a **Step** that depends on a **Step** in the scope,
@@ -617,22 +618,22 @@ Two kinds of failure lead to the restart decision, and each is a failure only wh
 work (a Task that is running or could still run; see lifecycle constraint 6). An **instance failure** occurs when
 `onRun` exits, with any exit status, other than because the scheduler canceled it; when `onRun` emits an `openjd_fail`
 message (the scheduler cancels it, step 2, and the message is the failure's reason); when `readinessTimeoutSeconds`
-elapses before the instance is **READY**; when the `timeout` of `onRun`, if it has one, expires; when the instance
-becomes **UNHEALTHY**, having failed `failureThreshold` consecutive health-check probes after **READY**; when the
-scheduler loses the **Service host** (step 6 below); or, with ENV_DAEMON, when the daemon of an **Environment** the
-**Service Session** entered fails for good after `onRun` is launched in that **Service Session** ([Daemons](#daemons)),
-unless the current instance has already failed in that **Service Session** and no relaunch has launched `onRun` in it
-since: the daemon's failure is then no further failure of the **Service**, and a relaunch decided for that failed
-instance, if one follows, begins a new **Service Session** ([Template Schemas
-§4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item 11). In a new **Service Session**, a
-daemon that fails for good before `onRun` is launched there is a start failure, as an **Environment**'s failed `onEnter`
-is. A **start failure** occurs when a **Service Session** fails before `onRun` is launched: a requested port cannot be
-allocated on the chosen host, an **Environment**'s `onEnter` fails (with ENV_DAEMON, also the `onExit` or `onEnter` of a
-daemon's re-entry, [Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item
-4), the daemon of an **Environment** the **Service
-Session** entered fails for good (ENV_DAEMON), or the **Service**'s `onEnter` exits non-zero, times out, or emits
-`openjd_fail`. A daemon that fails for good in a **Service Session** that has already had a start failure is no further
-failure: that start failure is the only one. Nothing observed after the scope has completed is a failure of the
+elapses before the instance is **READY**; when the `timeout` of `onRun`, if it has one, expires (lifecycle constraint 10
+says when one that comes due near `onRun`'s exit does not apply); when the instance becomes **UNHEALTHY**, having failed
+`failureThreshold` consecutive health-check probes after **READY**; when the scheduler loses the **Service host** (step
+6 below); or, with ENV_DAEMON, when the daemon of an **Environment** the **Service Session** entered fails for good
+after `onRun` is launched in that **Service Session** ([Daemons](#daemons)), unless the current instance has already
+failed in that **Service Session** and no relaunch has launched `onRun` in it since: the daemon's failure is then no
+further failure of the **Service**, and a relaunch decided for that failed instance, if one follows, begins a new
+**Service Session** ([Template Schemas §4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item
+11). In a new **Service Session**, a daemon that fails for good before `onRun` is launched there is a start failure, as
+an **Environment**'s failed `onEnter` is. A **start failure** occurs when a **Service Session** fails before `onRun` is
+launched: a requested port cannot be allocated on the chosen host, an **Environment**'s `onEnter` fails (with
+ENV_DAEMON, also the `onExit` or `onEnter` of a daemon's re-entry, [Template Schemas
+§4.6](2023-09-Template-Schemas#46-environment-daemons-extension-env_daemon) item 4), the daemon of an **Environment**
+the **Service Session** entered fails for good (ENV_DAEMON), or the **Service**'s `onEnter` exits non-zero, times out,
+or emits `openjd_fail`. A daemon that fails for good in a **Service Session** that has already had a start failure is no
+further failure: that start failure is the only one. Nothing observed after the scope has completed is a failure of the
 **Service**, whatever its kind, and the restart policy is not consulted: an exit, a timeout, a failed probe, an
 `openjd_fail` line, or the loss of the host, whether or not the scheduler's cancelation had yet reached the process.
 Nor, once the scheduler has decided to end a **Service Session**, whether to relaunch the **Service** in a new one after
@@ -655,10 +656,10 @@ scheduler takes steps 1–4; steps 5–8 govern the outcomes those steps can pro
    an earlier Service Session, fails on its own and is retried under the ordinary Task retry rules, re-resolving
    `Service.*` when it runs again, and in a new **Session** where step 8 ends its old one; a Task that no longer needs
    the **Service** completes normally.
-2. If `onRun` is still running (the readiness-timeout, **UNHEALTHY**, and `openjd_fail` cases, and with ENV_DAEMON a
-   daemon that failed for good) the scheduler cancels it and waits for it to exit, which it does when its process exits
-   (lifecycle constraint 10), without waiting for its descendants; constraint 5 above forbids a second `onRun` in the
-   **Session** before then.
+2. If `onRun` is still running (the readiness-timeout, `timeout`, **UNHEALTHY**, and `openjd_fail` cases, and with
+   ENV_DAEMON a daemon that failed for good) the scheduler cancels it and waits for it to be over, which it is when its
+   output drain ends after its process exits (lifecycle constraint 10), without waiting for its descendants; constraint
+   5 above forbids a second `onRun` in the **Session** before then.
 3. If the **Service**'s restart policy has restarts remaining, the scheduler relaunches the **Service**. If the policy's
    `completedTasks` is `RERUN`, every Task in the scope that had completed successfully is first returned to the queue,
    except the Tasks of a Step that has failed or that is in the scope of a **FAILED** **Service** (step 7); with `KEEP`,
