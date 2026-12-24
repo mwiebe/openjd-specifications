@@ -9,13 +9,12 @@
 # 9.10--with-consumers-listed-by-job-environment.yaml with actions that reach
 # the Service. Detector declines Client, since it cannot wait for itself.
 #
-# Detector binds its port 1 s after launch and is READY at once after, so an
-# onEnter that runs before READY cannot reach it. Client's onEnter and onExit
-# and the Task each reach Detector once, with no retry; onExit reports a miss
-# and exits 0, as How Jobs Are Run advises an onExit that reaches a Service.
-# onEnter and onExit send the time their process started, and Detector marks
-# a request sent before it was READY, which catches an onEnter that starts too
-# early but connects late.
+# Detector binds its port 1 s after launch and is READY at once after.
+# Client's onEnter and onExit and the Task each reach Detector once, with no
+# retry; onExit reports a miss and exits 0, as How Jobs Are Run advises an
+# onExit that reaches a Service. onEnter and onExit send the time their script
+# began, and Detector marks a request sent before it was READY, so an onEnter
+# that runs before READY fails to connect or is marked.
 #
 # On one host this cannot check that a Session on another host enters Client
 # without waiting for this host's instance (item 2), or several Sessions on one

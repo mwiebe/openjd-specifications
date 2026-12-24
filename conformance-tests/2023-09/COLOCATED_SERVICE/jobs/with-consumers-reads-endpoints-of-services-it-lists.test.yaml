@@ -9,11 +9,12 @@
 #
 # Each binds its port and is READY at once after, Store 1 s after launch and
 # Base 2.5 s. Top's onEnter reaches each once, with no retry, and sends the
-# time its process started, and each marks a request sent before it was
-# READY. So an onEnter that begins before Base is READY fails: the fixture
-# checks the wait for Base, the WITH_CONSUMERS Service and the later to be
-# READY, and not the wait for Store, which is READY first. Top's onRun reaches
-# both again for each request and answers the Task with what they said.
+# time its script began, and each marks a request sent before it was READY.
+# So an onEnter that begins before Base is READY fails to connect or is
+# marked. On a runner that starts Store and Base at once, the fixture checks
+# the wait for Base, the WITH_CONSUMERS Service, which is READY later, and
+# not the wait for Store. Top's onRun reaches both again for each request and
+# answers the Task with what they said.
 #
 # On one host this cannot check that Top's host instance on each host uses
 # Base's host instance there, that a new Service Session of Base restarts
