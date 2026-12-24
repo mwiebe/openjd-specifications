@@ -1909,6 +1909,10 @@ Subject to the following constraints:
 6. If a task parameter is chunked, for example it has type `CHUNK[INT]`, it must not be
    combined with any other task parameter using the associative operator. For example if
    `A` is chunked, then `A * B` is permitted but `(A, B)` is an error.
+7. Every associative operator must contain at least two comma-separated expressions. For example
+   `(A, B)` and `(A, B) * C` are permitted, but `(A)`, `(A) * B` and `((A, B))` are errors.
+   With constraint 4, this means that an expression over N task parameters nests associative
+   operators at most N - 1 deep.
 
 For example, given the four Task Parameters named "A", "B", "C", and "D" with values:
 
@@ -1929,6 +1933,7 @@ The following table lists some expressions and the resulting parameter space.
 |(A,B,D)   |(A=1,B=10,D=a), (A=2,B-11,D=b), (A=3,B=10,D=c)|
 |(A,C)     |Error: length mismatch (A and C have differing numbers of values)|
 |(A,B,A)   |Error: each parameter may only appear once in the expression.|
+|(A)       |Error: an associative operator needs at least two expressions.|
 
 If `A` has type `CHUNK[INT]`, the parameter space is the same as if it had type `INT`,
 but each chunk provided to the `onRun` action specifies an integer range expression for

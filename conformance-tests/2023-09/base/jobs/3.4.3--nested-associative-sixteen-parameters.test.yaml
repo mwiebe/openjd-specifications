@@ -1,0 +1,70 @@
+template:
+  specificationVersion: jobtemplate-2023-09
+  name: TestJob
+  steps:
+  - name: Step1
+    parameterSpace:
+      taskParameterDefinitions:
+      - name: P0
+        type: INT
+        range: [1, 2]
+      - name: P1
+        type: INT
+        range: [11, 12]
+      - name: P2
+        type: INT
+        range: [21, 22]
+      - name: P3
+        type: INT
+        range: [31, 32]
+      - name: P4
+        type: INT
+        range: [41, 42]
+      - name: P5
+        type: INT
+        range: [51, 52]
+      - name: P6
+        type: INT
+        range: [61, 62]
+      - name: P7
+        type: INT
+        range: [71, 72]
+      - name: P8
+        type: INT
+        range: [81, 82]
+      - name: P9
+        type: INT
+        range: [91, 92]
+      - name: P10
+        type: INT
+        range: [101, 102]
+      - name: P11
+        type: INT
+        range: [111, 112]
+      - name: P12
+        type: INT
+        range: [121, 122]
+      - name: P13
+        type: INT
+        range: [131, 132]
+      - name: P14
+        type: INT
+        range: [141, 142]
+      - name: P15
+        type: INT
+        range: [151, 152]
+      combination: "(P0, (P1, (P2, (P3, (P4, (P5, (P6, (P7, (P8, (P9, (P10, (P11, (P12, (P13, (P14, P15)))))))))))))))"
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - print(r'TASK:P0={{Task.Param.P0}},P7={{Task.Param.P7}},P15={{Task.Param.P15}}')
+expected:
+  output:
+  - TASK:P0=1,P7=71,P15=151
+  - TASK:P0=2,P7=72,P15=152
+  forbidden:
+  - TASK:P0=1,P7=71,P15=152
+  - TASK:P0=2,P7=72,P15=151
