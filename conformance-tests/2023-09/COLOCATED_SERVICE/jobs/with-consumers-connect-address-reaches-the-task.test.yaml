@@ -1,0 +1,76 @@
+# How Jobs Are Run, "Services placed with their consumers" item 3 (RFC 0014):
+# in a Session on a host, Service.<name>.<port>.* are the values of the host
+# instance on that host, and connectAddress and port reach the service
+# process from the Sessions on that host. Detector listens on the bindAddress
+# and port it was given; the Task connects once, with no retry, to the
+# connectAddress and port it was given, and Detector echoes what it sent.
+#
+# Neither side enters a wrapping Environment, so a loopback connectAddress
+# meets item 3 here. On one host this cannot check that the port is kept from
+# being reachable from other hosts where the scheduler can (item 3), or several
+# Sessions on one host reaching the host instance at the same time. Reaching
+# it from inside a container needs a wrapping Environment, not a second host.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [SERVICE, COLOCATED_SERVICE, ENV_PARAMS, EXPR]
+  name: WithConsumersConnectAddressReachesTheTask
+  services:
+  - name: Detector
+    placement: WITH_CONSUMERS
+    ports:
+    - name: main
+    healthCheck:
+      type: STDOUT
+      readinessTimeoutSeconds: 60
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["{{ Service.File.Serve }}", "{{ Service.Detector.main.bindAddress }}", "{{ Service.Detector.main.port }}"]
+          cancelation:
+            mode: TERMINATE
+      embeddedFiles:
+      - name: Serve
+        type: TEXT
+        data: |
+          import socket, sys
+          host, port = sys.argv[1], int(sys.argv[2])
+          s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+          s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          s.bind((host, port))
+          s.listen(16)
+          print("openjd_service_ready: detector up", flush=True)
+          while True:
+              c, _ = s.accept()
+              msg = c.recv(64).decode()
+              c.sendall(("detector heard: " + msg).encode())
+              c.close()
+  steps:
+  - name: Render
+    dependencies:
+    - service: Detector
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["{{ Task.File.Ask }}", "{{ Service.Detector.main.connectAddress }}", "{{ Service.Detector.main.port }}"]
+      embeddedFiles:
+      - name: Ask
+        type: TEXT
+        data: |
+          import socket, sys
+          try:
+              c = socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=10)
+              c.sendall(b"frame 1 ready")
+              reply = c.recv(64).decode()
+              c.close()
+          except OSError as e:
+              print("TASK COULD NOT REACH THE DETECTOR:", e, flush=True)
+              sys.exit(1)
+          print("TASK GOT REPLY [" + reply + "]", flush=True)
+
+expected:
+  output:
+  - "TASK GOT REPLY [detector heard: frame 1 ready]"
+  forbidden:
+  - TASK COULD NOT REACH THE DETECTOR

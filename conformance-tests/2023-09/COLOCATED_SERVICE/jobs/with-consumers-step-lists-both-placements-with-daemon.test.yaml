@@ -1,0 +1,161 @@
+# Template Schemas §9.10 (RFC 0014), with §4.6 and How Jobs Are Run "Services
+# placed with their consumers" item 2: one Step lists an ANY_HOST Service and a
+# WITH_CONSUMERS Service and runs an ENV_DAEMON daemon in a Step Environment,
+# as in the RFC's driving simulator example. This is the job template
+# 9.10--step-lists-both-placements-with-daemon.yaml with actions that use each
+# endpoint.
+#
+# Central and Local bind their ports 1 s after launch and are READY at once
+# after. A Step Environment of a Step that lists a Service is entered only once
+# the Service is READY (lifecycle constraint 3, item 2), so Helper's onEnter
+# reaches both, once each with no retry. The Task then reaches all three.
+#
+# On one host this cannot check that Tasks are placed only on hosts that meet
+# Local's host requirements, with its Service Session's amounts reserved apart
+# (item 1), that a Session on another host does not wait for this host's
+# instance (item 2), or several Sessions on one host using Local's host
+# instance at the same time, each with a daemon of its own.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions: [SERVICE, COLOCATED_SERVICE, ENV_DAEMON, ENV_PARAMS, EXPR]
+  name: WithConsumersStepListsBothPlacementsWithDaemon
+  services:
+  - name: Central
+    ports:
+    - name: main
+    healthCheck:
+      type: STDOUT
+      readinessTimeoutSeconds: 60
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["{{ Service.File.Serve }}", "{{ Service.Central.main.bindAddress }}", "{{ Service.Central.main.port }}", "central"]
+          cancelation:
+            mode: TERMINATE
+      embeddedFiles:
+      - name: Serve
+        type: TEXT
+        data: |
+          import socket, sys, time
+          host, port, name = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+          time.sleep(1)
+          s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+          s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          s.bind((host, port))
+          s.listen(16)
+          print("openjd_service_ready:", name, "up", flush=True)
+          while True:
+              c, _ = s.accept()
+              c.recv(64)
+              c.sendall(name.encode())
+              c.close()
+  - name: Local
+    placement: WITH_CONSUMERS
+    ports:
+    - name: main
+    healthCheck:
+      type: STDOUT
+      readinessTimeoutSeconds: 60
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["{{ Service.File.Serve }}", "{{ Service.Local.main.bindAddress }}", "{{ Service.Local.main.port }}", "local"]
+          cancelation:
+            mode: TERMINATE
+      embeddedFiles:
+      - name: Serve
+        type: TEXT
+        data: |
+          import socket, sys, time
+          host, port, name = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+          time.sleep(1)
+          s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+          s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          s.bind((host, port))
+          s.listen(16)
+          print("openjd_service_ready:", name, "up", flush=True)
+          while True:
+              c, _ = s.accept()
+              c.recv(64)
+              c.sendall(name.encode())
+              c.close()
+  steps:
+  - name: Drive
+    dependencies:
+    - service: Central
+    - service: Local
+    stepEnvironments:
+    - name: Helper
+      ports:
+      - name: main
+      variables:
+        HELPER_ADDRESS: "127.0.0.1:{{ Env.Port.main }}"
+      healthCheck:
+        type: TCP_CONNECT
+        readinessIntervalSeconds: 1
+        readinessTimeoutSeconds: 60
+      script:
+        actions:
+          onEnter:
+            command: python
+            args: ["{{ Env.File.Reach }}", "{{ Service.Central.main.connectAddress }}", "{{ Service.Central.main.port }}", "{{ Service.Local.main.connectAddress }}", "{{ Service.Local.main.port }}"]
+          onDaemonRun:
+            command: python
+            args: ["{{ Env.File.Daemon }}", "{{ Env.Port.main }}"]
+        embeddedFiles:
+        - name: Reach
+          type: TEXT
+          data: |
+            import socket, sys
+            for host, port in ((sys.argv[1], sys.argv[2]), (sys.argv[3], sys.argv[4])):
+                try:
+                    c = socket.create_connection((host, int(port)), timeout=10)
+                    c.sendall(b"helper onEnter")
+                    print("HELPER ONENTER REACHED", c.recv(64).decode(), flush=True)
+                    c.close()
+                except OSError as e:
+                    print("HELPER ONENTER COULD NOT REACH", port, e, flush=True)
+                    sys.exit(1)
+        - name: Daemon
+          type: TEXT
+          data: |
+            import socket, sys
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.bind(("127.0.0.1", int(sys.argv[1])))
+            s.listen(16)
+            while True:
+                c, _ = s.accept()
+                try:
+                    if c.recv(64):
+                        c.sendall(b"helper")
+                except OSError:
+                    pass
+                c.close()
+    script:
+      actions:
+        onRun:
+          command: python
+          args: ["{{ Task.File.Use }}", "{{ Service.Central.main.connectAddress }}", "{{ Service.Central.main.port }}", "{{ Service.Local.main.connectAddress }}", "{{ Service.Local.main.port }}"]
+      embeddedFiles:
+      - name: Use
+        type: TEXT
+        data: |
+          import os, socket, sys
+          host, port = os.environ["HELPER_ADDRESS"].split(":")
+          said = []
+          for addr in ((sys.argv[1], int(sys.argv[2])), (sys.argv[3], int(sys.argv[4])), (host, int(port))):
+              c = socket.create_connection(addr, timeout=10)
+              c.sendall(b"task")
+              said.append(c.recv(64).decode())
+              c.close()
+          print("TASK REACHED", ",".join(said), flush=True)
+
+expected:
+  output:
+  - HELPER ONENTER REACHED central
+  - HELPER ONENTER REACHED local
+  - TASK REACHED central,local,helper
+  forbidden:
+  - HELPER ONENTER COULD NOT REACH

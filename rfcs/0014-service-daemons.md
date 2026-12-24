@@ -897,9 +897,8 @@ validation where the template shows the Environments a Session enters, and other
 `COLOCATED_SERVICE` and their stages, and [§9.9](../wiki/2023-09-Template-Schemas.md#99-validation) indexes them with
 the other Service rules. The conformance suite's [ENV_DAEMON README](../conformance-tests/2023-09/ENV_DAEMON/README.md)
 and [COLOCATED_SERVICE README](../conformance-tests/2023-09/COLOCATED_SERVICE/README.md) describe the rules their
-fixtures verify and list every fixture, and the COLOCATED_SERVICE README lists the job-run fixtures to add with a
-prototype of that form. The runner treats both
-extensions as unreleased, as it does `SERVICE`.
+fixtures verify and list every fixture, and the COLOCATED_SERVICE README names the rules its job-run fixtures cannot
+check on one host. The runner treats both extensions as unreleased, as it does `SERVICE`.
 
 ## Design Choice Rationale
 
@@ -1992,7 +1991,7 @@ The prototype is the [`service-daemons-prototype`](https://github.com/mwiebe/ope
 branch of [mwiebe/openjd-rs](https://github.com/mwiebe/openjd-rs), developed alongside this RFC. It is built on the
 [`service-extension`](https://github.com/mwiebe/openjd-rs/tree/service-extension) branch, which implements RFC 0009 (see
 [its Prototype section](0009-service.md#prototype)). At this RFC's head, the prototype is at
-[`d81af2fd`](https://github.com/mwiebe/openjd-rs/commit/d81af2fd8b989afedd22e43baa69c168488175ca), on
+[`4cf1714b`](https://github.com/mwiebe/openjd-rs/commit/4cf1714b39f457e9b494567a56c5c8c4bb112cea), on
 `service-extension` [`b92bf216`](https://github.com/mwiebe/openjd-rs/commit/b92bf216a9a1e64a1b887251c8785e0891395a1f).
 It implements `ENV_DAEMON` in `openjd-model`, `openjd-sessions`, and `openjd-cli`: template validation and Job creation
 of §4.6 to §4.6.3, and daemons in Task Sessions and Service Sessions, which `openjd run` runs. On Linux, its
@@ -2001,10 +2000,23 @@ environment templates, and 43 jobs), and still pass all 423 under `conformance-t
 `conformance-tests/2023-09/ENV_PARAMS` that run there. For `COLOCATED_SERVICE` it implements template validation and Job
 creation of [§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service) in
 `openjd-model`, including the dependency check over the combined Job and the combined attribute check, and keeps each
-Service's placement in the Job; its `openjd check` and `openjd run` pass all 23 tests under
-`conformance-tests/2023-09/COLOCATED_SERVICE` (16 job templates, 2 environment templates, and 5 jobs), and each invalid
-one is rejected for the rule it tests. It does not run a `WITH_CONSUMERS` Service: `openjd run` refuses a run that would
-start one, before any Session starts.
+Service's placement in the Job. `openjd run` is one host that runs one Task Session at a time, and runs a
+`WITH_CONSUMERS` Service as the host instance of that host, through the same code as an `ANY_HOST` one, by [How Jobs Are
+Run, *Services placed with their consumers*](../wiki/How-Jobs-Are-Run.md#services-placed-with-their-consumers). Its
+`openjd check` and `openjd run` pass all 30 tests under `conformance-tests/2023-09/COLOCATED_SERVICE` (16 job templates,
+2 environment templates, and 12 jobs, 7 of which run a `WITH_CONSUMERS` Service), and each invalid one is rejected for
+the rule it tests. On one host those 7 pass on a runner that gives a `WITH_CONSUMERS` Service the behavior of an
+`ANY_HOST` one on loopback, so they do not show the six behaviors that set form B apart and that need a scheduler with
+more than one host, or one that runs several Sessions at once. In that section's numbering they are:
+
+1. readiness per host: a Session on another host does not wait for this host's instance (item 2);
+2. a count of restarts per host, and one host's failure with no restarts left failing the scope on the others
+   (item 6);
+3. ending a `KEEP` host instance early (item 4);
+4. host loss, an omitted `completedTasks` read as `RERUN` there, and a host that reappears (item 7);
+5. placing Tasks only on hosts that meet the Service's host requirements, with its amounts reserved apart (item 1);
+6. several Sessions of the Job on one host using one host instance at the same time, which [Choosing a
+   form](#choosing-a-form) gives as a reason to choose form B.
 
 These parts of the proposal changed while the prototype was developed alongside it:
 
@@ -2081,6 +2093,14 @@ These were hard to implement or are left open:
    `openjd run`'s Service ports and the daemons' ports, so a daemon is never given a number a Service holds or has
    released (§4.6.1). The prototype still redacts an `openjd_redacted_env` value that `onDaemonHealthCheck` prints,
    though item 7 honors no message from it; which of the two the specification means is open.
+6. **A `WITH_CONSUMERS` Service's endpoint under a wrapping Environment.** `openjd run` cannot tell whether a wrapping
+   Environment gives its actions a network namespace of their own. It gives a `WITH_CONSUMERS` Service the loopback
+   `bindAddress` and `connectAddress` it gives an `ANY_HOST` one, also when a wrapping Environment may be entered by
+   the Service's own Service Session or by a consumer's Session. This differs from item 3 of [Services placed with
+   their consumers](../wiki/How-Jobs-Are-Run.md#services-placed-with-their-consumers). A wrapper with host networking
+   reaches the endpoint, and one with a network namespace of its own fails at its first connection. For that case
+   `openjd run` logs a line, after the Service's endpoints, that names the Service and the wrapping Environments that
+   may be entered on each side.
 
 ## Implementation Impact
 
