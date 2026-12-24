@@ -1134,14 +1134,12 @@ daemon relaunch in place and an `openjd_service_ready` in it counts as its havin
 and visible to a template (see the next section), so which of that output counts must not be left to the runtime.
 [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 cases 1 to 3 say which it
 is, with a minimum the runtime must read; this section argues the minimum. Item 4 keeps `onDaemonRun`'s `timeout` in
-force while the runtime reads that output, as [§5](../wiki/2023-09-Template-Schemas.md#5-action) and RFC 0009's
-[lifecycle constraint 10](../wiki/How-Jobs-Are-Run.md#service-lifecycle) keep an Action's during its drain: one that
-comes due then ends any reading past the minimum and may give the failure its reason, but, as in constraint 10, it does
-not change the failure, so the exit and the instance's own output decide the re-entry whether or not a timeout comes
-due. Making such a timeout a relaunch in place was considered and rejected: the outcome would then depend on how long a
-runtime chooses to read past the minimum, and not even monotonically on how late it learns of the exit. Whether the
-minimum must also be read within §5's 10 seconds when the runtime learns of the exit late, or those 10 seconds count for
-a daemon from when the runtime learns of the exit, is not yet settled.
+force during that read, as [§5](../wiki/2023-09-Template-Schemas.md#5-action) and RFC 0009's [lifecycle constraint
+10](../wiki/How-Jobs-Are-Run.md#service-lifecycle) do during a drain, except that it never ends reading the minimum.
+Making a timeout that comes due then a relaunch in place was considered and rejected: the outcome would then depend on
+the runtime even for a daemon whose deciding line is within the minimum, the one case this section promises the same
+outcome on every runtime. Whether the minimum must also be read within §5's 10 seconds when the runtime learns of the
+exit late, or those 10 seconds count for a daemon from when the runtime learns of the exit, is not yet settled.
 
 65,536 bytes is the default capacity of a pipe on Linux with 4,096-byte pages, 16 pages
 ([pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html)), and the size at which the prototype caps a line. A
