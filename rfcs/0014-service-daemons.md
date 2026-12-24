@@ -897,8 +897,8 @@ validation where the template shows the Environments a Session enters, and other
 `COLOCATED_SERVICE` and their stages, and [§9.9](../wiki/2023-09-Template-Schemas.md#99-validation) indexes them with
 the other Service rules. The conformance suite's [ENV_DAEMON README](../conformance-tests/2023-09/ENV_DAEMON/README.md)
 and [COLOCATED_SERVICE README](../conformance-tests/2023-09/COLOCATED_SERVICE/README.md) describe the rules their
-fixtures verify and list every fixture, and the COLOCATED_SERVICE README names the rules its job-run fixtures cannot
-check on one host. The runner treats both extensions as unreleased, as it does `SERVICE`.
+fixtures verify and list every fixture, and each COLOCATED_SERVICE job-run fixture's header names the rules it cannot
+check on one host ([Prototype](#prototype)). The runner treats both extensions as unreleased, as it does `SERVICE`.
 
 ## Design Choice Rationale
 
@@ -1846,8 +1846,9 @@ for Windows, and it reaches the Linux parts across hosts as above. This needs no
 
 ### What this section has not checked
 
-No co-simulation has run under the prototype. The prototype does not run `WITH_CONSUMERS` Services, and `fastdds` is not
-installed where it was checked. The pattern's templates pass `openjd check` with a Docker Environment Template that
+No co-simulation has run under the prototype. The prototype runs a `WITH_CONSUMERS` Service only as the host instance of
+its one host, with no Docker wrapping Environment (see [Prototype](#prototype) item 6), and `fastdds` is not installed
+where it was checked. The pattern's templates pass `openjd check` with a Docker Environment Template that
 defines the wrap hooks, and an `ANY_HOST` Service that requests `RosGraph` is rejected for §9.10 constraint 1, as the
 pattern says. The form A variant runs under `openjd run` with a Python process that binds the UDP port in place of
 `fastdds`: the daemon becomes READY through the `ss` probe, and the Task reads `ROS_DISCOVERY_SERVER` with the allocated
@@ -2010,8 +2011,8 @@ the rule it tests. On one host those 7 pass on a runner that gives a `WITH_CONSU
 or one that runs several Sessions at once. In the numbering of that section, this includes:
 
 1. readiness per host (item 2);
-2. a count of restarts per host (the section's opening paragraph, item 7), and one host's failure failing the scope on
-   every host (item 6);
+2. a count of restarts per host (the section's opening paragraph, item 7), and one host's failure with no restarts left
+   failing the scope on every host (item 6);
 3. ending a `KEEP` host instance early (item 4);
 4. host loss, and a host that reappears (item 7);
 5. placing Tasks only on hosts that meet the Service's host requirements, with its amounts reserved apart (item 1);

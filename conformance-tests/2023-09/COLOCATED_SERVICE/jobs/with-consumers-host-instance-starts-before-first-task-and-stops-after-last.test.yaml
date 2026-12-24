@@ -6,9 +6,11 @@
 # ended early or suspended between the Tasks (item 4, constraint 9): one
 # Service Session serves both Tasks of Render.
 #
-# Each Task reaches Detector once, with no retry. Detector binds its port 1 s
-# after launch and is READY at once after, so a Task that runs before the host
-# instance is READY cannot reach it. Detector records each request in
+# Each Task reaches Detector once, with no retry, and sends the time its
+# process started. Detector binds its port 1 s after launch and is READY at
+# once after, so a Task that runs before READY cannot reach it, and Detector
+# marks a request from a Task that started before READY, which catches a Task
+# that starts too early but connects late. Detector records each request in
 # its Service Session's working directory, and its onExit, which runs as that
 # Service Session ends (constraint 7), prints the requests it served. A host
 # instance stopped before the last Task, or started again in a new Service
@@ -18,8 +20,9 @@
 # that Tasks are placed only on hosts that meet the Service's host
 # requirements, with the Service Session's amounts reserved apart (item 1);
 # that a Session on another host does not wait for this host's instance
-# (item 2); ending a KEEP host instance early (item 4); or several Sessions on
-# one host using the host instance at the same time.
+# (item 2); that a host instance that is not KEEP stays while the scope has
+# work on other hosts (item 4 and the section's opening paragraph); or several
+# Sessions on one host using the host instance at the same time.
 template:
   specificationVersion: jobtemplate-2023-09
   extensions: [SERVICE, COLOCATED_SERVICE, ENV_PARAMS, EXPR]
@@ -54,13 +57,15 @@ template:
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind((host, port))
           s.listen(16)
+          ready_at = time.time()
           print("openjd_service_ready: detector up", flush=True)
           while True:
               c, _ = s.accept()
-              msg = c.recv(64).decode()
+              who, sent = c.recv(64).decode().rsplit(" ", 1)
+              mark = " (SENT BEFORE READY)" if float(sent) < ready_at else ""
               with open(os.path.join(wd, "served.txt"), "a") as f:
-                  f.write(msg + "\n")
-              c.sendall(b"detector")
+                  f.write(who + mark + "\n")
+              c.sendall(("detector" + mark).encode())
               c.close()
       - name: Report
         type: TEXT
@@ -90,11 +95,12 @@ template:
       - name: Ask
         type: TEXT
         data: |
-          import socket, sys
+          import socket, sys, time
+          started = time.time()
           host, port, n = sys.argv[1], int(sys.argv[2]), sys.argv[3]
           try:
               c = socket.create_connection((host, port), timeout=10)
-              c.sendall(("task " + n).encode())
+              c.sendall(("task " + n + " " + repr(started)).encode())
               reply = c.recv(64).decode()
               c.close()
           except OSError as e:
@@ -109,6 +115,7 @@ expected:
   - "DETECTOR EXIT AFTER ['task 1', 'task 2']"
   forbidden:
   - COULD NOT REACH THE DETECTOR
+  - SENT BEFORE READY
   - "DETECTOR EXIT AFTER []"
   - "DETECTOR EXIT AFTER ['task 1']"
   - "DETECTOR EXIT AFTER ['task 2']"
