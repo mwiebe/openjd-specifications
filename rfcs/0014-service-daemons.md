@@ -1135,16 +1135,13 @@ and visible to a template (see the next section), so which of that output counts
 [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 cases 1 to 3 say which it
 is, with a minimum the runtime must read; this section argues the minimum. Item 4 keeps `onDaemonRun`'s `timeout` in
 force while the runtime reads that output, as [§5](../wiki/2023-09-Template-Schemas.md#5-action) and RFC 0009's
-[lifecycle constraint 10](../wiki/How-Jobs-Are-Run.md#service-lifecycle) keep an Action's during its drain, and a
-timeout that comes due then makes the relaunch in place. So whether a daemon whose `timeout` comes due just after it
-exits is re-entered depends on how soon its runtime learns of the exit and how long it reads, as for one that exits just
-after its readiness timeout ([A runtime orders a daemon's exit by when it learns of
-it](#a-runtime-orders-a-daemons-exit-by-when-it-learns-of-it)); when no timeout comes due during the read, nothing about
-when the runtime reads decides the re-entry. Taking such a timeout as the exit would keep the outcome independent of the
-runtime, but would make item 4 an exception to §5 and to constraint 10; a template that relies on the re-entry can give
-`onDaemonRun` no `timeout`. Whether the minimum must also be read, and the timeout stop applying, within §5's 10 seconds
-when the runtime learns of the exit late, or those 10 seconds count for a daemon from when the runtime learns of the
-exit, is not yet settled.
+[lifecycle constraint 10](../wiki/How-Jobs-Are-Run.md#service-lifecycle) keep an Action's during its drain: one that
+comes due then ends any reading past the minimum and may give the failure its reason, but, as in constraint 10, it does
+not change the failure, so the exit and the instance's own output decide the re-entry whether or not a timeout comes
+due. Making such a timeout a relaunch in place was considered and rejected: the outcome would then depend on how long a
+runtime chooses to read past the minimum, and not even monotonically on how late it learns of the exit. Whether the
+minimum must also be read within §5's 10 seconds when the runtime learns of the exit late, or those 10 seconds count for
+a daemon from when the runtime learns of the exit, is not yet settled.
 
 65,536 bytes is the default capacity of a pipe on Linux with 4,096-byte pages, 16 pages
 ([pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html)), and the size at which the prototype caps a line. A
@@ -1197,17 +1194,17 @@ read them. Before the daemon has been READY since the Session entered the Enviro
 Environment has started, and the most likely cause of a daemon that exits without becoming READY is that another process
 took its port in the moment between allocation and bind. When the Environment declares ports and restarts remain, the
 runtime then exits and re-enters the Environment, with new numbers, as RFC 0009 asks a scheduler to begin a new Service
-Session with new ports when it suspects a port conflict. An instance that emitted `openjd_fail`, that the runtime
-canceled, or whose `timeout` came due while the runtime read its output after its exit, is relaunched in place. Item 4's
-test counts a ready line or a probe success of an instance in whatever state the runtime saw it: an instance that
-printed its ready line could use its port, whatever happened to it after. RFC 0009 differs here: what its scheduler acts
-on after it has learned that `onRun` has exited makes no instance READY, and an `openjd_fail` read then only gives the
-failure's reason ([lifecycle constraint 10](../wiki/How-Jobs-Are-Run.md#service-lifecycle)), so in the same case a
-Service may get new ports where a daemon keeps its own. Its port-conflict rule is a recommendation, while a daemon's
-re-entry is required (below). Both tests look at one entry: RFC 0009 asks whether any instance of the current Service
-Session has been READY, and §4.6 whether the daemon has been READY since the Session entered the Environment, which a
-re-entry starts again. Re-entering runs `onEnter` again, and resolves the Environment's `variables` and embedded files
-again, since `onEnter` may have written the old number into a file, and counts as a restart.
+Session with new ports when it suspects a port conflict. An instance that emitted `openjd_fail`, or that the runtime
+canceled, is relaunched in place. Item 4's test counts a ready line or a probe success of an instance in whatever state
+the runtime saw it: an instance that printed its ready line could use its port, whatever happened to it after. RFC 0009
+differs here: what its scheduler acts on after it has learned that `onRun` has exited makes no instance READY, and an
+`openjd_fail` read then only gives the failure's reason ([lifecycle constraint
+10](../wiki/How-Jobs-Are-Run.md#service-lifecycle)), so in the same case a Service may get new ports where a daemon
+keeps its own. Its port-conflict rule is a recommendation, while a daemon's re-entry is required (below). Both tests
+look at one entry: RFC 0009 asks whether any instance of the current Service Session has been READY, and §4.6 whether
+the daemon has been READY since the Session entered the Environment, which a re-entry starts again. Re-entering runs
+`onEnter` again, and resolves the Environment's `variables` and embedded files again, since `onEnter` may have written
+the old number into a file, and counts as a restart.
 
 The re-entry is required rather than permitted. Whether `onExit` and `onEnter` run a second time is visible to a
 template, for example as an `onEnter` that warms a cache for ten minutes, so two runtimes that chose differently would
@@ -2001,8 +1998,8 @@ The prototype is the [`service-daemons-prototype`](https://github.com/mwiebe/ope
 branch of [mwiebe/openjd-rs](https://github.com/mwiebe/openjd-rs), developed alongside this RFC. It is built on the
 [`service-extension`](https://github.com/mwiebe/openjd-rs/tree/service-extension) branch, which implements RFC 0009 (see
 [its Prototype section](0009-service.md#prototype)). At this RFC's head, the prototype is at
-[`4cf1714b`](https://github.com/mwiebe/openjd-rs/commit/4cf1714b39f457e9b494567a56c5c8c4bb112cea), on
-`service-extension` [`b92bf216`](https://github.com/mwiebe/openjd-rs/commit/b92bf216a9a1e64a1b887251c8785e0891395a1f).
+[`8e8e2b62`](https://github.com/mwiebe/openjd-rs/commit/8e8e2b62e7fc69daed86c3c61c6bf6274543c689), on
+`service-extension` [`8d9b4296`](https://github.com/mwiebe/openjd-rs/commit/8d9b42961384bebef54818aae79236244a2379f6).
 It implements `ENV_DAEMON` in `openjd-model`, `openjd-sessions`, and `openjd-cli`: template validation and Job creation
 of §4.6 to §4.6.3, and daemons in Task Sessions and Service Sessions, which `openjd run` runs. On Linux, its
 `openjd check` and `openjd run` pass all 113 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3

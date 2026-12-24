@@ -3017,16 +3017,14 @@ daemon's lifecycle for template authors. The rules are:
    *timeout* ([&lt;Action&gt;](#5-action)), each of which the runtime cancels if it is still running, and in every other
    case, the relaunch is in place, as above. *onDaemonRun*'s *timeout* applies near its exit as [How Jobs Are
    Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint 10 says *onRun*'s does, with the read of cases 1 and 2
-   below as the drain: it stays in force during that read, and one that comes due then ends the read; a *timeout* that
-   came due before the runtime learned of the exit, and that it had not yet acted on, does not apply, and the exit
-   decides. When the exit is item 3's failure and the *timeout* comes due during that read, the *timeout* is not a
-   second failure, but where constraint 10 lets it give *onRun*'s failure only its reason, here it makes the failure a
-   timeout's and not the exit's, so the relaunch is in place and not a re-entry; when the exit is not a failure (items 3
-   and 6), neither is the *timeout*. So whether *onDaemonRun*'s *timeout* comes due before that read is over can decide
-   between a re-entry and a relaunch in place; when it does not, which lines decide does not depend on when the runtime
-   reads them (case 3). The re-entry is an exit and a new entry of the Environment for every purpose except two: it
-   counts as one restart, rather than starting a new count (item 5), and it is not an exit in the sense of item 6. So
-   the Environment's *variables* and its script's `let` are resolved again with the new numbers, its embedded files are
+   below as the drain: it stays in force during that read, and one that comes due then ends any reading past case 2's
+   minimum; a *timeout* that came due before the runtime learned of the exit, and that it had not yet acted on, does not
+   apply. Either way the exit decides. A *timeout* that comes due during that read is not a second failure and changes
+   neither the failure nor the choice between a re-entry and a relaunch in place, but when the exit is item 3's failure
+   it may give the failure its reason if no `openjd_fail` does; when the exit is not a failure (items 3 and 6), neither
+   is the *timeout*. The re-entry is an exit and a new entry of the Environment for every purpose except two: it counts
+   as one restart, rather than starting a new count (item 5), and it is not an exit in the sense of item 6. So the
+   Environment's *variables* and its script's `let` are resolved again with the new numbers, its embedded files are
    materialized again, and the lifetime of the files of item 8 ends at the re-entry's *onExit*. A failure of the
    *onExit* or the *onEnter* it runs is a failure of the Environment, as when entering it. Nothing has read the old
    numbers but the Environment itself, since nothing after it has started.
@@ -3047,14 +3045,13 @@ daemon's lifecycle for template authors. The rules are:
       to be written: what it can read at once.
 
       1. It reads at least the first 65,536 bytes of what it can read at once from that pipe, or all of it when there is
-         less, unless *onDaemonRun*'s *timeout* comes due first and ends the read (the second paragraph of this item);
-         constraint 10 has no such minimum. Whether this minimum must also be read, and *onDaemonRun*'s *timeout* stop
-         applying, within the 10 seconds of [&lt;Action&gt;](#5-action) when the runtime learns of the exit late is not
-         yet settled ([RFC
+         less; constraint 10 has no such minimum. Whether this minimum must also be read within the 10 seconds of
+         [&lt;Action&gt;](#5-action) when the runtime learns of the exit late is not yet settled ([RFC
          0014](https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0014-service-daemons.md#a-daemons-output-after-its-exit-a-minimum-to-read)).
       2. Beyond this minimum, it may read more, but for a bounded time only, as constraint 10 says, and not past 10
          seconds after *onDaemonRun* exits, the longest drain that [&lt;Action&gt;](#5-action) allows after a command
-         exits.
+         exits, nor past the moment *onDaemonRun*'s *timeout* comes due during the read (the second paragraph of this
+         item).
 
       Each line that ends within what it reads this way is the instance's own output too. A line of the instance's own
       output ends at a newline: what follows the last newline that the runtime reads under cases 1 and 2 is never the
