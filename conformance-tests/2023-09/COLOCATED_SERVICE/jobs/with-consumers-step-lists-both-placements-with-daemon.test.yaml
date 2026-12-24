@@ -5,15 +5,15 @@
 # 9.10--step-lists-both-placements-with-daemon.yaml with actions that use each
 # endpoint.
 #
-# Each Service binds its port and is READY at once after, Central 1 s after
-# launch and Local 2.5 s. A Step Environment of a Step that lists a Service is
+# Each Service binds its port, Central 1 s after launch and Local 2.5 s, and is
+# READY 0.5 s after that. A Step Environment of a Step that lists a Service is
 # entered only once the Service is READY (lifecycle constraint 3, item 2), so
-# Helper's onEnter reaches both, once each with no retry. It sends the time
-# its script began, and each Service marks a request sent before it was
-# READY, so an onEnter that begins too early fails to connect or is marked. On
-# a runner that starts Central and Local at once, the fixture checks the wait
-# for Local, the WITH_CONSUMERS Service, which is READY later, and not the
-# wait for Central. The Task then reaches all three.
+# Helper's onEnter reaches both, once each with no retry. It sends the time its
+# script began, and each Service marks a request sent before it was READY, so an
+# onEnter that begins too early fails to connect or is marked. On a runner that
+# starts Central and Local at once, the fixture checks the wait for Local, the
+# WITH_CONSUMERS Service, which is READY later, and not the wait for Central.
+# The Task then reaches all three.
 #
 # On one host this cannot check that Tasks are placed only on hosts that meet
 # Local's host requirements, with its Service Session's amounts reserved apart
@@ -49,6 +49,9 @@ template:
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind((host, port))
           s.listen(16)
+          # Wait before READY, so a request sent early waits in the backlog
+          # and is marked, rather than racing the bind.
+          time.sleep(0.5)
           ready_at = time.time()
           print("openjd_service_ready:", name, "up", flush=True)
           while True:
@@ -82,6 +85,9 @@ template:
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind((host, port))
           s.listen(16)
+          # Wait before READY, so a request sent early waits in the backlog
+          # and is marked, rather than racing the bind.
+          time.sleep(0.5)
           ready_at = time.time()
           print("openjd_service_ready:", name, "up", flush=True)
           while True:

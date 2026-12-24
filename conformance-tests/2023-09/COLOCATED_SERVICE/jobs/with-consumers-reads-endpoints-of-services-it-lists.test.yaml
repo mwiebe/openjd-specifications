@@ -7,14 +7,14 @@
 # 9.10--with-consumers-depends-on-with-consumers.yaml and
 # 9.10--with-consumers-depends-on-any-host.yaml in one Job.
 #
-# Each binds its port and is READY at once after, Store 1 s after launch and
-# Base 2.5 s. Top's onEnter reaches each once, with no retry, and sends the
-# time its script began, and each marks a request sent before it was READY.
-# So an onEnter that begins before Base is READY fails to connect or is
-# marked. On a runner that starts Store and Base at once, the fixture checks
-# the wait for Base, the WITH_CONSUMERS Service, which is READY later, and
-# not the wait for Store. Top's onRun reaches both again for each request and
-# answers the Task with what they said.
+# Each binds its port, Store 1 s after launch and Base 2.5 s, and is READY 0.5 s
+# after that. Top's onEnter reaches each once, with no retry, and sends the time
+# its script began, and each marks a request sent before it was READY. So an
+# onEnter that begins before Base is READY fails to connect or is marked. On a
+# runner that starts Store and Base at once, the fixture checks the wait for
+# Base, the WITH_CONSUMERS Service, which is READY later, and not the wait for
+# Store. Top's onRun reaches both again for each request and answers the Task
+# with what they said.
 #
 # On one host this cannot check that Top's host instance on each host uses
 # Base's host instance there, that a new Service Session of Base restarts
@@ -52,6 +52,9 @@ template:
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind((host, port))
           s.listen(16)
+          # Wait before READY, so a request sent early waits in the backlog
+          # and is marked, rather than racing the bind.
+          time.sleep(0.5)
           ready_at = time.time()
           print("openjd_service_ready:", name, "up", flush=True)
           while True:
@@ -85,6 +88,9 @@ template:
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind((host, port))
           s.listen(16)
+          # Wait before READY, so a request sent early waits in the backlog
+          # and is marked, rather than racing the bind.
+          time.sleep(0.5)
           ready_at = time.time()
           print("openjd_service_ready:", name, "up", flush=True)
           while True:

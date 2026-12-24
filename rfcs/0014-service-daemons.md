@@ -1848,14 +1848,14 @@ for Windows, and it reaches the Linux parts across hosts as above. This needs no
 
 No co-simulation has run under the prototype. The prototype runs a `WITH_CONSUMERS` Service only as the host instance of
 its one host, no Docker wrapping Environment has been run with one (see the endpoint under a wrapping Environment, among
-the items left open in [Prototype](#prototype)), and `fastdds` is not installed where it was checked. The pattern's templates pass `openjd check` with a Docker Environment Template that
-defines the wrap hooks, and an `ANY_HOST` Service that requests `RosGraph` is rejected for §9.10 constraint 1, as the
-pattern says. The form A variant runs under `openjd run` with a Python process that binds the UDP port in place of
-`fastdds`: the daemon becomes READY through the `ss` probe, and the Task reads `ROS_DISCOVERY_SERVER` with the allocated
-port, while the server runs without it. DDS implementations other than Fast DDS, and the Zenoh router setups described,
-have not been tried. Each pattern starts its server with `--server-id 0`, as the ROS 2 tutorial does, so two Jobs'
-servers on a host have the same server identity; that they stay apart then has not been tested, and current Fast DDS
-documents the flag as deprecated.
+the items left open in [Prototype](#prototype)), and `fastdds` is not installed where it was checked. The pattern's
+templates pass `openjd check` with a Docker Environment Template that defines the wrap hooks, and an `ANY_HOST` Service
+that requests `RosGraph` is rejected for §9.10 constraint 1, as the pattern says. The form A variant runs under
+`openjd run` with a Python process that binds the UDP port in place of `fastdds`: the daemon becomes READY through the
+`ss` probe, and the Task reads `ROS_DISCOVERY_SERVER` with the allocated port, while the server runs without it. DDS
+implementations other than Fast DDS, and the Zenoh router setups described, have not been tried. Each pattern starts its
+server with `--server-id 0`, as the ROS 2 tutorial does, so two Jobs' servers on a host have the same server identity;
+that they stay apart then has not been tested, and current Fast DDS documents the flag as deprecated.
 
 ## Security Considerations
 
@@ -2002,13 +2002,14 @@ environment templates, and 43 jobs), and still pass all 423 under `conformance-t
 creation of [§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service) in
 `openjd-model`, including the dependency check over the combined Job and the combined attribute check, and keeps each
 Service's placement in the Job. `openjd run` is one host that runs one Task Session at a time, and runs a
-`WITH_CONSUMERS` Service as the host instance of that host, through the same code as an `ANY_HOST` one, by [How Jobs Are
-Run, *Services placed with their consumers*](../wiki/How-Jobs-Are-Run.md#services-placed-with-their-consumers). Its
-`openjd check` and `openjd run` pass all 30 tests under `conformance-tests/2023-09/COLOCATED_SERVICE` (16 job templates,
-2 environment templates, and 12 jobs, 7 of which run a `WITH_CONSUMERS` Service), and each invalid one is rejected for
-the rule it tests. On one host those 7 pass on a runner that gives a `WITH_CONSUMERS` Service the behavior of an
-`ANY_HOST` one on loopback. They do not show what sets form B apart, which needs a scheduler with more than one host,
-or one that runs several Sessions at once. In the numbering of that section, what they do not show includes:
+`WITH_CONSUMERS` Service as the host instance of that host, through the same code as an `ANY_HOST` one, as [How Jobs Are
+Run, *Services placed with their consumers*](../wiki/How-Jobs-Are-Run.md#services-placed-with-their-consumers) describes
+for each host. On Linux, its `openjd check` and `openjd run` pass all 30 tests under
+`conformance-tests/2023-09/COLOCATED_SERVICE` (16 job templates, 2 environment templates, and 12 jobs, 7 of which run a
+`WITH_CONSUMERS` Service), and each invalid one is rejected for the rule it tests. On one host those 7 pass on a runner
+that gives a `WITH_CONSUMERS` Service the behavior of an `ANY_HOST` one on loopback. They do not show what sets form B
+apart, which needs a scheduler with more than one host, or one that runs several Sessions at once. In the numbering of
+that section, what they do not show includes:
 
 1. readiness per host (item 2);
 2. a count of restarts per host (the section's opening paragraph, item 7), and one host's failure with no restarts left
@@ -2101,7 +2102,7 @@ These were hard to implement or are left open:
    `bindAddress` and `connectAddress` it gives an `ANY_HOST` one, also when a wrapping Environment may be entered by
    the Service's own Service Session or by a consumer's Session. This differs from item 3 of [Services placed with
    their consumers](../wiki/How-Jobs-Are-Run.md#services-placed-with-their-consumers). A wrapper with host networking
-   reaches the endpoint, and one with a network namespace of its own fails at its first connection. For that case
+   reaches the endpoint, and one with a network namespace of its own does not reach it. For that case
    `openjd run` logs a line, after the Service's endpoints, that names the Service and the wrapping Environments that
    may be entered on each side.
 
@@ -2114,8 +2115,8 @@ These were hard to implement or are left open:
   added a second action slot for a Service's `onHealthCheck`, which this can build on. For `COLOCATED_SERVICE`, a
   single-host runner such as `openjd run` has one host, so a `WITH_CONSUMERS` Service behaves as an `ANY_HOST` one on
   that host, with the endpoint that [item 3](../wiki/How-Jobs-Are-Run.md#services-placed-with-their-consumers) asks for
-  (the prototype differs under a wrapping Environment, among the items left open in [Prototype](#prototype)); the model needs the new
-  field and the checks of §9.10.
+  (the prototype differs under a wrapping Environment, among the items left open in [Prototype](#prototype)); the model
+  needs the new field and the checks of §9.10.
 - **Python (openjd-model-for-python, openjd-sessions-for-python)**: As for RFC 0009 and RFC 0010, the Python packages
   would get both extensions through their Rust-backed bindings to openjd-rs, extended to the new model fields and the
   daemon's Session behavior. The pure-Python pydantic model would need the same model changes as `openjd-model`.

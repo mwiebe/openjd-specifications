@@ -1,15 +1,16 @@
-# How Jobs Are Run, "Services placed with their consumers" item 2, with
-# Service lifecycle constraints 3 and 6, and Template Schemas §9.1 rule 3
-# (RFC 0014): a Job Environment that lists a WITH_CONSUMERS Service puts every
-# Step whose Sessions enter it in the Service's scope, and a Session enters it
-# on a host only once the host instance there is READY. When the scope
-# completes, the Service is not stopped while the Session is still inside the
-# Environment, so the Environment's onExit finds it at the endpoint its
-# onEnter read. This is the job template
-# 9.10--with-consumers-listed-by-job-environment.yaml with actions that reach
-# the Service. Detector declines Client, since it cannot wait for itself.
+# How Jobs Are Run, "Services placed with their consumers" item 2, with Service
+# lifecycle constraints 3 and 6 (RFC 0014): a Session enters a Job Environment
+# that lists a WITH_CONSUMERS Service on a host only once the host instance
+# there is READY. (By Template Schemas §9.1 rule 3 the Environment puts Render
+# in the Service's scope, which is how the Service comes to run here; no
+# assertion depends on that rule alone.) When the scope completes, the Service
+# is not stopped while the Session is still inside the Environment, so the
+# Environment's onExit finds it at the endpoint its onEnter read. This is the
+# job template 9.10--with-consumers-listed-by-job-environment.yaml with actions
+# that reach the Service. Detector declines Client, since it cannot wait for
+# itself.
 #
-# Detector binds its port 1 s after launch and is READY at once after.
+# Detector binds its port 1 s after launch and is READY 0.5 s after that.
 # Client's onEnter and onExit and the Task each reach Detector once, with no
 # retry; onExit reports a miss and exits 0, as How Jobs Are Run advises an
 # onExit that reaches a Service. onEnter and onExit send the time their script
@@ -82,6 +83,9 @@ template:
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind((host, port))
           s.listen(16)
+          # Wait before READY, so a request sent early waits in the backlog
+          # and is marked, rather than racing the bind.
+          time.sleep(0.5)
           ready_at = time.time()
           print("openjd_service_ready: detector up", flush=True)
           while True:

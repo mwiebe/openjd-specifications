@@ -7,8 +7,8 @@
 # Service Session serves both Tasks of Render.
 #
 # Each Task reaches Detector once, with no retry, and sends the time its
-# script began. Detector binds its port 1 s after launch and is READY at once
-# after, so a Task that runs before READY fails to connect or is marked:
+# script began. Detector binds its port 1 s after launch and is READY 0.5 s
+# after that, so a Task that runs before READY fails to connect or is marked:
 # Detector marks a request from a Task whose script began before READY.
 # Detector records each launch of onRun and each request in its Service
 # Session's working directory, and its onExit, which runs as that Service
@@ -60,11 +60,18 @@ template:
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind((host, port))
           s.listen(16)
+          # Wait before READY, so a Task that connects early waits in the
+          # backlog and is marked, rather than racing the bind.
+          time.sleep(0.5)
           ready_at = time.time()
           print("openjd_service_ready: detector up", flush=True)
           while True:
               c, _ = s.accept()
-              who, sent = c.recv(64).decode().rsplit(" ", 1)
+              parts = c.recv(64).decode().split()
+              if len(parts) != 3:
+                  c.close()
+                  continue
+              who, sent = " ".join(parts[:2]), parts[2]
               mark = " (SENT BEFORE READY)" if float(sent) < ready_at else ""
               with open(os.path.join(wd, "served.txt"), "a") as f:
                   f.write(who + mark + "\n")
