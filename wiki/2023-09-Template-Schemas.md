@@ -3017,17 +3017,19 @@ daemon's lifecycle for template authors. The rules are:
    *timeout* ([&lt;Action&gt;](#5-action)), each of which the runtime cancels if it is still running, and in every other
    case, the relaunch is in place, as above. *onDaemonRun*'s *timeout* applies near its exit as [How Jobs Are
    Run](How-Jobs-Are-Run#service-lifecycle) lifecycle constraint 10 says *onRun*'s does, with the read of cases 1 and 2
-   below as the drain, except that it never ends reading case 2's minimum: it stays in force during that read, and one
-   that comes due then ends any reading past case 2's minimum; a *timeout* that came due before the runtime learned of
-   the exit, and that it had not yet acted on, does not apply. Either way the exit decides: a *timeout* that comes due
-   during that read is not a second failure, and when the exit is item 3's failure it may give the failure its reason if
-   no `openjd_fail` does; output past the point where it ends the reading is not the instance's own output (case 4).
-   When the exit is not a failure (items 3 and 6), neither is the *timeout*. The re-entry is an exit and a new entry of
-   the Environment for every purpose except two: it counts as one restart, rather than starting a new count (item 5),
-   and it is not an exit in the sense of item 6. So the Environment's *variables* and its script's `let` are resolved
-   again with the new numbers, its embedded files are materialized again, and the lifetime of the files of item 8 ends
-   at the re-entry's *onExit*. A failure of the *onExit* or the *onEnter* it runs is a failure of the Environment, as
-   when entering it. Nothing has read the old numbers but the Environment itself, since nothing after it has started.
+   below, from when the runtime learns of the exit, as the drain, except that it never ends reading case 2's minimum: it
+   stays in force during that read, and one that comes due then ends any reading past case 2's minimum; a *timeout* that
+   came due before the runtime learned of the exit, and that it had not yet acted on, does not apply. Either way the
+   exit decides whether the instance failed and, by the re-entry test, how it is relaunched: a *timeout* that comes due
+   during that read is not a second failure and does not itself choose between them, and when the exit is item 3's
+   failure it may give the failure its reason if no `openjd_fail` does; output past the point where it ends the reading
+   is not the instance's own output (case 4). When the exit is not a failure (items 3 and 6), neither is the *timeout*.
+   The re-entry is an exit and a new entry of the Environment for every purpose except two: it counts as one restart,
+   rather than starting a new count (item 5), and it is not an exit in the sense of item 6. So the Environment's
+   *variables* and its script's `let` are resolved again with the new numbers, its embedded files are materialized
+   again, and the lifetime of the files of item 8 ends at the re-entry's *onExit*. A failure of the *onExit* or the
+   *onEnter* it runs is a failure of the Environment, as when entering it. Nothing has read the old numbers but the
+   Environment itself, since nothing after it has started.
 
    When *onDaemonRun* exits, on its own or after the runtime canceled it, and whether or not the exit is a failure, the
    runtime handles the instance's output and processes as the cases below say. In cases 1 to 3 the instance's output is

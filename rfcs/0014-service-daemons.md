@@ -1136,10 +1136,11 @@ and visible to a template (see the next section), so which of that output counts
 is, with a minimum the runtime must read; this section argues the minimum. Item 4 keeps `onDaemonRun`'s `timeout` in
 force during that read, as [§5](../wiki/2023-09-Template-Schemas.md#5-action) and RFC 0009's [lifecycle constraint
 10](../wiki/How-Jobs-Are-Run.md#service-lifecycle) do during a drain, except that it never ends reading the minimum.
-Making a timeout that comes due then a relaunch in place was considered and rejected: the outcome would then depend on
-the runtime even for a daemon whose deciding line is within the minimum, the one case this section promises the same
-outcome on every runtime. Whether the minimum must also be read within §5's 10 seconds when the runtime learns of the
-exit late, or those 10 seconds count for a daemon from when the runtime learns of the exit, is not yet settled.
+Making a timeout that comes due then a relaunch in place was considered and rejected. It would change the outcome only
+for a daemon that exits with no deciding line, the silent exit after a lost port that the re-entry exists for, and there
+it would take an exit before the timeout as a timeout on a runtime that learns of the exit late or reads longer: an exit
+taken as later than it was, which item 3 rules out, and not even monotonically in the runtime's latency. Whether the
+minimum must also be read within §5's 10 seconds when the runtime learns of the exit late is not yet settled.
 
 65,536 bytes is the default capacity of a pipe on Linux with 4,096-byte pages, 16 pages
 ([pipe(7)](https://man7.org/linux/man-pages/man7/pipe.7.html)), and the size at which the prototype caps a line. A
