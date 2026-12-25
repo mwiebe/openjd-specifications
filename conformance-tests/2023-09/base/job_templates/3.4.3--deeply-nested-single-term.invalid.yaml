@@ -1,3 +1,7 @@
+# `A` inside 639 levels of parentheses: 1,279 characters, under the 1,280
+# limit. It is invalid by constraint 7, and an implementation must reject
+# it without exhausting its stack. The runner checks only that `check`
+# fails, so check the message by hand when changing a parser.
 specificationVersion: jobtemplate-2023-09
 name: TestJob
 steps:
