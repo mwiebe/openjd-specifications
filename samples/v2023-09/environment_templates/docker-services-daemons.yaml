@@ -1,0 +1,487 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+#
+# ----
+# Demonstrates
+# ----
+# An external Docker Environment that wraps every kind of action a Session
+# runs: RFC 0008's Environment and Task hooks, RFC 0009's Service hooks
+# (SERVICE), and RFC 0014's daemon hooks (ENV_DAEMON). A Step, or a Service
+# through its own `environment: Docker` dependency, chooses the image, so a
+# Service Session can run a different image from the Tasks that use it, as in
+# RFC 0014's detector example. It is a generic pattern: nothing in it knows what
+# the Service or daemon is.
+#
+# The Session's container:
+#   onEnter starts one container per Session from the chosen image, with the
+#   Session Working Directory and the Mounts bind-mounted at the same paths.
+#   Every wrapped Environment action, Task, Service onEnter and onExit, and
+#   daemon runs in it with `docker exec`, so a daemon's loopback ports (form A)
+#   reach the Tasks of its Session without being published: the daemon and the
+#   Tasks share the container's network namespace. Template Schemas §4.3.1
+#   asks a wrapper with a namespace of its own to do exactly this. Its Network
+#   parameter is the container's network: "bridge" (Docker's default) or "host".
+#
+# A Service's process (onWrapServiceRun):
+#   runs in a container of its own, started from the same image, because a
+#   container's published ports are fixed when it starts and the Session's
+#   container started before the Service's ports were known. The wrap script
+#   reads the Service's ports from WrappedService.* and makes each reachable as
+#   Template Schemas §4.3.1 says:
+#     - if every bindAddress is a wildcard (0.0.0.0 or ::), it publishes each
+#       port under the same number with its protocol (`-p P:P/tcp`), and the
+#       process binds the wildcard inside the container;
+#     - otherwise, such as the loopback address a single-host runner gives,
+#       it runs the container with host networking, since a loopback or
+#       host-specific bindAddress reaches a forwarded port only with host
+#       networking. The script prints an openjd_status line saying which.
+#   The Service's onHealthCheck runs in the Service's container, in its network
+#   namespace.
+#
+# Stopping: the run hooks have a NOTIFY_THEN_TERMINATE cancelation, and on the
+# notice the wrap script ends the wrapped process inside its container itself,
+# as Template Schemas §4.6 item 10 and §9.7 ask, since `docker exec` does not
+# forward signals. onExit stops the Session's container and removes any Service
+# container left behind.
+#
+# Each consumer reads a Service's connectAddress from the scheduler. Whether a
+# Task's container reaches it depends on the address the scheduler gives and on
+# the Task container's Network:
+#   - a scheduler that gives a loopback connectAddress (a single-host runner)
+#     is reached only from a Task container with Network "host";
+#   - a scheduler that gives an address of the host that the containers reach,
+#     such as the Docker bridge's gateway with a wildcard bindAddress, is
+#     reached from the default "bridge" network.
+# See How Jobs Are Run, "Services placed with their consumers", item 3.
+#
+# The Environment declares four parameters:
+#
+#   Image    The container image. Defaults to the template-level DockerImage
+#            Job Parameter.
+#   Mounts   Host paths the actions read or write (LIST[PATH]), bind-mounted
+#            at the same paths, after path mapping. The Session Working
+#            Directory is always mounted.
+#   Gpus     The value for `docker run --gpus`, such as "all". Empty means no
+#            GPUs. Both containers of a Service Session get it.
+#   Network  "bridge" or "host", for the Session's container. A Service's
+#            container uses host networking whenever its ports need it, as
+#            above, whatever this says.
+#
+# A Step or a Service configures it with, for example:
+#
+#   dependencies:
+#     - environment: Docker
+#       parameters:
+#         Image: "example.com/detector:2.1"
+#
+# Run it locally with the openjd CLI and Docker, from this directory:
+#
+#   openjd run --environment docker-services-daemons.yaml \
+#       ../job_templates/docker-detector-and-daemon.yaml
+#
+# That Job has a WITH_CONSUMERS Service in a container of its own, Tasks that
+# connect to it from theirs, and a form A daemon in the Tasks' container. It
+# needs Docker and the images it names, so it is not run in CI.
+#
+# Reference:
+#   https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0014-service-daemons.md
+#   https://github.com/OpenJobDescription/openjd-specifications/wiki/2023-09-Template-Schemas#431-wrap-hook-template-variables
+#
+# ----
+# Requirements
+# ----
+# - bash shell
+# - docker, with permission for the job user to run containers
+# - images that provide `tail`, which keeps the Session's container running,
+#   and `sh` and `kill`, which the wrap script uses to stop a wrapped process
+#   inside the container
+# - for Gpus, the NVIDIA Container Toolkit on GPU hosts
+# - linux
+# - Mounted paths must not contain commas, which docker's --mount syntax
+#   uses as a separator.
+# - An implementation supporting the ENV_PARAMS, WRAP_ACTIONS, EXPR,
+#   FEATURE_BUNDLE_1, SERVICE and ENV_DAEMON extensions
+#
+# -----
+# Contributors to this template:
+#   Mark Wiebe (https://github.com/mwiebe)
+
+specificationVersion: environment-2023-09
+extensions:
+- ENV_PARAMS
+- WRAP_ACTIONS
+- EXPR
+- FEATURE_BUNDLE_1
+- SERVICE
+- ENV_DAEMON
+parameterDefinitions:
+- name: DockerImage
+  type: STRING
+  description: The container image for Sessions that do not choose their own.
+  default: "docker.io/library/ubuntu:24.04"
+environment:
+  name: Docker
+  description: >
+    Runs the Session's actions inside a container started from the image the
+    Session asked for, and each Service's process in a container of its own.
+  activation: ON_REQUEST
+  exclusiveGroup: SoftwareProvider
+  envParameterDefinitions:
+  - name: Image
+    type: STRING
+    minLength: 1
+    default: "{{Param.DockerImage}}"
+  - name: Mounts
+    type: LIST[PATH]
+    default: []
+  - name: Gpus
+    type: STRING
+    default: ""
+  - name: Network
+    type: STRING
+    allowedValues: [bridge, host]
+    default: bridge
+  hostRequirements:
+    attributes:
+    - name: attr.worker.os.family
+      anyOf: [linux]
+    amounts:
+    # A GPU is required only for Sessions that ask to use one.
+    - name: amount.worker.gpu
+      min: "{{ 1 if Env.Param.Gpus != '' else None }}"
+  script:
+    actions:
+      onEnter:
+        command: bash
+        # Values travel as argv, never as script text.
+        args:
+        - "{{Env.File.Enter}}"
+        - "{{Env.File.Common}}"
+        - "{{Env.Param.Image}}"
+        - "{{Env.Param.Gpus}}"
+        - "{{Env.Param.Network}}"
+        - "{{Env.Param.Mounts}}"
+      # Each wrapped action arrives as argv after "--", so it needs no quoting.
+      onWrapEnvEnter:
+        command: bash
+        args:
+        - "{{Env.File.Exec}}"
+        - "{{Env.File.Common}}"
+        - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
+        - "--"
+        - "{{WrappedAction.Command}}"
+        - "{{WrappedAction.Args}}"
+        cancelation:
+          mode: NOTIFY_THEN_TERMINATE
+      onWrapTaskRun:
+        command: bash
+        args:
+        - "{{Env.File.Exec}}"
+        - "{{Env.File.Common}}"
+        - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
+        - "--"
+        - "{{WrappedAction.Command}}"
+        - "{{WrappedAction.Args}}"
+        cancelation:
+          mode: NOTIFY_THEN_TERMINATE
+      onWrapEnvExit:
+        command: bash
+        args:
+        - "{{Env.File.Exec}}"
+        - "{{Env.File.Common}}"
+        - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
+        - "--"
+        - "{{WrappedAction.Command}}"
+        - "{{WrappedAction.Args}}"
+        cancelation:
+          mode: NOTIFY_THEN_TERMINATE
+      # RFC 0009: a Service's onEnter and onExit run in the Session's container,
+      # its onRun in a container of its own, and its onHealthCheck in that one.
+      onWrapServiceEnter:
+        command: bash
+        args:
+        - "{{Env.File.Exec}}"
+        - "{{Env.File.Common}}"
+        - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
+        - "--"
+        - "{{WrappedAction.Command}}"
+        - "{{WrappedAction.Args}}"
+        cancelation:
+          mode: NOTIFY_THEN_TERMINATE
+      onWrapServiceRun:
+        command: bash
+        args:
+        - "{{Env.File.ServiceRun}}"
+        - "{{Env.File.Common}}"
+        - "--name"
+        - "{{WrappedService.Name}}"
+        - "--image"
+        - "{{Env.Param.Image}}"
+        - "--gpus"
+        - "{{Env.Param.Gpus}}"
+        # One --port and --bind per port, in declaration order.
+        - "{{ flatten([['--port', string(WrappedService.Ports[i]) + '/' + lower(WrappedService.Protocols[i]), '--bind', WrappedService.BindAddresses[i]] for i in range(len(WrappedService.Ports))]) }}"
+        - "{{ flatten([['--mount', m] for m in Env.Param.Mounts]) }}"
+        - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
+        - "--"
+        - "{{WrappedAction.Command}}"
+        - "{{WrappedAction.Args}}"
+        cancelation:
+          mode: NOTIFY_THEN_TERMINATE
+      onWrapServiceHealthCheck:
+        command: bash
+        args:
+        - "{{Env.File.Exec}}"
+        - "{{Env.File.Common}}"
+        - "--service"
+        - "{{WrappedService.Name}}"
+        - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
+        - "--"
+        - "{{WrappedAction.Command}}"
+        - "{{WrappedAction.Args}}"
+        cancelation:
+          mode: NOTIFY_THEN_TERMINATE
+      onWrapServiceExit:
+        command: bash
+        args:
+        - "{{Env.File.Exec}}"
+        - "{{Env.File.Common}}"
+        - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
+        - "--"
+        - "{{WrappedAction.Command}}"
+        - "{{WrappedAction.Args}}"
+        cancelation:
+          mode: NOTIFY_THEN_TERMINATE
+      # RFC 0014: a daemon of an Environment entered after this one runs in the
+      # Session's container beside the Tasks, so its loopback ports need no
+      # publishing.
+      onWrapDaemonRun:
+        command: bash
+        args:
+        - "{{Env.File.Exec}}"
+        - "{{Env.File.Common}}"
+        - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
+        - "--"
+        - "{{WrappedAction.Command}}"
+        - "{{WrappedAction.Args}}"
+        cancelation:
+          mode: NOTIFY_THEN_TERMINATE
+      onWrapDaemonHealthCheck:
+        command: bash
+        args:
+        - "{{Env.File.Exec}}"
+        - "{{Env.File.Common}}"
+        - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
+        - "--"
+        - "{{WrappedAction.Command}}"
+        - "{{WrappedAction.Args}}"
+        cancelation:
+          mode: NOTIFY_THEN_TERMINATE
+      onExit:
+        command: bash
+        # onExit also runs when onEnter failed before it started a container.
+        args: ["{{Env.File.Exit}}", "{{Env.File.Common}}"]
+    embeddedFiles:
+    - name: Common
+      type: TEXT
+      data: |
+        # Sourced by the other scripts.
+        SESSION_DIR={{ repr_sh(Session.WorkingDirectory) }}
+        STATE_DIR="$SESSION_DIR/.openjd-docker"
+
+        # The --mount arguments for the Session Working Directory and each path
+        # given, at the same path. A path that does not exist yet (an output)
+        # gets its parent created and mounted. Duplicates are skipped, which
+        # docker rejects.
+        mount_args() {
+            MOUNT_ARGS=()
+            declare -A mounted=()
+            local dir
+            for dir in "$SESSION_DIR" "$@"; do
+                if [ ! -d "$dir" ]; then
+                    dir="$(dirname -- "$dir")"
+                    mkdir -p -- "$dir"
+                fi
+                if [ -z "${mounted[$dir]+x}" ]; then
+                    mounted[$dir]=1
+                    MOUNT_ARGS+=(--mount "type=bind,src=$dir,dst=$dir")
+                fi
+            done
+        }
+
+        # The cidfile of a Service's container.
+        service_cidfile() {
+            echo "$STATE_DIR/service-$1.cid"
+        }
+    - name: Enter
+      type: TEXT
+      data: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        # argv: <common> <image> <gpus> <network> [<path> ...]
+        source "$1"
+        IMAGE="$2"
+        GPUS="$3"
+        NETWORK="$4"
+        shift 4
+        mkdir -p -- "$STATE_DIR"
+
+        # --init runs a minimal init as PID 1, so that the container stops as
+        # soon as onExit asks it to. --user runs it as the job user, so that
+        # files written to mounted paths belong to that user, not root.
+        RUN_ARGS=(--rm --detach --init --user "$(id -u):$(id -g)" --workdir "$SESSION_DIR"
+                  --network "$NETWORK" --entrypoint tail)
+        if [ -n "$GPUS" ]; then
+            RUN_ARGS+=(--gpus "$GPUS")
+        fi
+        mount_args "$@"
+        RUN_ARGS+=("${MOUNT_ARGS[@]}")
+
+        echo "openjd_status: Starting container from $IMAGE (network $NETWORK)"
+        DOCKER_CONTAINER_ID=$(docker container run "${RUN_ARGS[@]}" "$IMAGE" -f /dev/null)
+        echo "openjd_env: DOCKER_CONTAINER_ID=$DOCKER_CONTAINER_ID"
+    - name: Exec
+      type: TEXT
+      data: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        # argv: <common> [--service <name>] [-e KEY=value ...] -- <command> [args ...]
+        # Runs the command in the Session's container, or with --service in
+        # that Service's container, and on SIGTERM or SIGINT ends it there.
+        source "$1"
+        shift
+        CID="${DOCKER_CONTAINER_ID:-}"
+        if [ "${1:-}" = "--service" ]; then
+            SERVICE="$2"
+            shift 2
+            # Before the Service's container has started, a probe fails.
+            CID="$(cat -- "$(service_cidfile "$SERVICE")" 2>/dev/null || true)"
+            if [ -z "$CID" ]; then
+                echo "The container of Service $SERVICE has not started" >&2
+                exit 1
+            fi
+        fi
+        if [ -z "$CID" ]; then
+            echo "No container: the Docker Environment's onEnter did not start one" >&2
+            exit 1
+        fi
+        ENV_ARGS=()
+        while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+            ENV_ARGS+=("$1")
+            shift
+        done
+        shift
+
+        # The command records its PID inside the container, so that a notice
+        # can end it there: docker exec does not forward signals.
+        mkdir -p -- "$STATE_DIR"
+        PIDFILE="$(mktemp -p "$STATE_DIR" exec.XXXXXXXX)"
+        trap 'rm -f -- "$PIDFILE"' EXIT
+        docker container exec -i "${ENV_ARGS[@]}" "$CID" \
+            sh -c 'echo $$ > "$1"; shift; exec "$@"' sh "$PIDFILE" "$@" </dev/null &
+        CHILD=$!
+        stop() {
+            local pid
+            pid="$(cat -- "$PIDFILE" 2>/dev/null || true)"
+            if [ -n "$pid" ]; then
+                docker container exec "$CID" kill -TERM "$pid" 2>/dev/null || true
+                # Exit when the wrapped process does.
+                while docker container exec "$CID" kill -0 "$pid" 2>/dev/null; do
+                    sleep 1
+                done
+            fi
+            exit 143
+        }
+        trap stop TERM INT
+        wait "$CHILD"
+    - name: ServiceRun
+      type: TEXT
+      data: |
+        #!/usr/bin/env bash
+        set -euo pipefail
+        # argv: <common> --name <service> --image <image> --gpus <gpus>
+        #       [--port <n>/<proto> --bind <address>] ... [--mount <path>] ...
+        #       [-e KEY=value ...] -- <command> [args ...]
+        source "$1"
+        shift
+        NAME= IMAGE= GPUS=
+        PORTS=() BINDS=() MOUNTS=() ENV_ARGS=()
+        while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+            case "$1" in
+                --name) NAME="$2" ;;
+                --image) IMAGE="$2" ;;
+                --gpus) GPUS="$2" ;;
+                --port) PORTS+=("$2") ;;
+                --bind) BINDS+=("$2") ;;
+                --mount) MOUNTS+=("$2") ;;
+                -e) ENV_ARGS+=(-e "$2") ;;
+                *) echo "Unknown argument: $1" >&2; exit 2 ;;
+            esac
+            shift 2
+        done
+        shift
+        mkdir -p -- "$STATE_DIR"
+        CIDFILE="$(service_cidfile "$NAME")"
+        # A relaunch starts a new container; docker refuses an existing cidfile.
+        rm -f -- "$CIDFILE"
+
+        # Publish each port only when every bindAddress is a wildcard. A loopback
+        # or host-specific bindAddress reaches a forwarded port only with host
+        # networking (Template Schemas §4.3.1).
+        NET_ARGS=()
+        WILDCARD=1
+        for b in "${BINDS[@]}"; do
+            case "$b" in
+                0.0.0.0|::) ;;
+                *) WILDCARD=0 ;;
+            esac
+        done
+        if [ "${#PORTS[@]}" -gt 0 ] && [ "$WILDCARD" = 1 ]; then
+            for p in "${PORTS[@]}"; do
+                NET_ARGS+=(-p "${p%/*}:$p")
+            done
+            echo "openjd_status: Service $NAME: publishing ports ${PORTS[*]}"
+        elif [ "${#PORTS[@]}" -gt 0 ]; then
+            NET_ARGS+=(--network host)
+            echo "openjd_status: Service $NAME: host networking for bindAddress ${BINDS[*]}"
+        fi
+
+        RUN_ARGS=(--rm --init --cidfile "$CIDFILE" --user "$(id -u):$(id -g)" --workdir "$SESSION_DIR"
+                  "${NET_ARGS[@]}" "${ENV_ARGS[@]}" --entrypoint "$1")
+        shift
+        if [ -n "$GPUS" ]; then
+            RUN_ARGS+=(--gpus "$GPUS")
+        fi
+        mount_args "${MOUNTS[@]}"
+        RUN_ARGS+=("${MOUNT_ARGS[@]}")
+
+        docker container run --sig-proxy=false "${RUN_ARGS[@]}" "$IMAGE" "$@" </dev/null &
+        CHILD=$!
+        stop() {
+            local cid
+            cid="$(cat -- "$CIDFILE" 2>/dev/null || true)"
+            if [ -n "$cid" ]; then
+                docker container kill --signal TERM "$cid" >/dev/null 2>&1 || true
+                # Exit when the Service's process does.
+                docker container wait "$cid" >/dev/null 2>&1 || true
+            fi
+            exit 143
+        }
+        trap stop TERM INT
+        wait "$CHILD"
+    - name: Exit
+      type: TEXT
+      data: |
+        #!/usr/bin/env bash
+        set -uo pipefail
+        source "$1"
+        # Remove any Service container that a hard kill left behind.
+        for f in "$STATE_DIR"/service-*.cid; do
+            [ -f "$f" ] || continue
+            cid="$(cat -- "$f")"
+            if [ -n "$cid" ]; then
+                docker container rm --force "$cid" >/dev/null 2>&1 || true
+            fi
+        done
+        if [ -n "${DOCKER_CONTAINER_ID:-}" ]; then
+            docker container stop -t 30 "$DOCKER_CONTAINER_ID" >/dev/null
+        fi

@@ -296,10 +296,15 @@ steps:
 
 The example needs a Docker Environment that lists `SERVICE`, defines RFC 0009's `onWrapService*` hooks, and makes a
 Service's ports reachable, for example with host networking or by publishing `WrappedService.Ports` when it starts the
-Service's container. The Docker sample in this repository,
-`samples/v2023-09/environment_templates/docker-env-params.yaml`, meets none of these: it runs every action with `docker
-exec` in one container per Session, so a queue that attaches it rejects this Job (§1.2.2 item 4). Such a Docker
-Environment wraps the detector's actions with `onWrapServiceRun` and the render's with `onWrapTaskRun`. A Docker
+Service's container. The sample
+[`docker-services-daemons.yaml`](../samples/v2023-09/environment_templates/docker-services-daemons.yaml) is one. It
+runs a Service's `onRun` in a container of its own and every other action of a Session in one container per Session,
+and it also defines RFC 0014's daemon hooks. The sample
+[`docker-detector-and-daemon.yaml`](../samples/v2023-09/job_templates/docker-detector-and-daemon.yaml) runs this example
+under it with stand-in images, beside a form A daemon in the render's container. The repository's other Docker sample,
+`samples/v2023-09/environment_templates/docker-env-params.yaml`, defines only RFC 0008's hooks and runs every action
+with `docker exec` in one container per Session, so a queue that attaches it rejects this Job (§1.2.2 item 4). Such a
+Docker Environment wraps the detector's actions with `onWrapServiceRun` and the render's with `onWrapTaskRun`. A Docker
 Environment that derives a GPU amount from its `Gpus` parameter, as the sample in this repository does, adds one GPU to
 the combined host requirements of each side that sets it, and a host instance's amounts are reserved apart from the
 render Session's, so each host needs two GPUs. To share one GPU, the template gives `Gpus` to one side only and has the
@@ -2033,9 +2038,10 @@ These parts of the proposal changed while the prototype was developed alongside 
    check probes. RFC 0009 then limited a Service's to 1 to 10 entries with no name repeated, and a daemon's check
    follows the same rule ([§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon)
    constraint 4).
-2. **Job-run fixtures and a sample.** The 43 job fixtures under `conformance-tests/2023-09/ENV_DAEMON/jobs`, most of
-   which the first draft listed as fixtures to add and the rest of which reviews and audits of this RFC asked for, and
-   the asset-cache sample `samples/v2023-09/job_templates/daemon-asset-cache.yaml` were written against the prototype.
+2. **Job-run fixtures and samples.** The 43 job fixtures under `conformance-tests/2023-09/ENV_DAEMON/jobs`, most of
+   which the first draft listed as fixtures to add and the rest of which reviews and audits of this RFC asked for, the
+   asset-cache sample `samples/v2023-09/job_templates/daemon-asset-cache.yaml`, and the Docker samples of the [detector
+   example](#a-detector-in-its-own-container-beside-a-render) were written against the prototype.
 
 These were hard to implement or are left open:
 
@@ -2109,7 +2115,18 @@ These were hard to implement or are left open:
    their consumers](../wiki/How-Jobs-Are-Run.md#services-placed-with-their-consumers). A wrapper with host networking
    reaches the endpoint, and one with a network namespace of its own does not reach it. For that case
    `openjd run` logs a line, after the Service's endpoints, that names the Service and the wrapping Environments that
-   may be entered on each side.
+   may be entered on each side. The [detector example](#a-detector-in-its-own-container-beside-a-render)'s Docker
+   samples, run on Linux with Docker 25.0, show both:
+
+   1. The form A daemon, in the render Tasks' container, is reached on its loopback port with that container on Docker's
+      default bridge network and with host networking.
+   2. The detector's container uses host networking, because its `bindAddress` is loopback, and its `TCP_CONNECT`
+      check passes. A render Task whose container uses host networking reaches it. One whose container is on the
+      default bridge network has a loopback interface of its own, and its connection to the `connectAddress` is
+      refused.
+   3. By hand, outside `openjd run`: a detector container that binds the wildcard address and publishes its port only
+      on the bridge's gateway address is reached at that address from a container on the bridge network, from one with
+      host networking, and by a probe from the host, and not on the host's loopback address.
 
 ## Implementation Impact
 
