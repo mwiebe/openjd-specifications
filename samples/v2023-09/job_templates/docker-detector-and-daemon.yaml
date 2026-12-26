@@ -39,8 +39,8 @@
 # Requirements
 # ----
 # - docker, with permission for the job user to run containers
-# - the two images below, or images that provide `python3` (Detector) and
-#   busybox `httpd`, `wget`, `sh` and `tail` (Render)
+# - the two images below, or images that provide `python3`, `sh` and `tail`
+#   (Detector) and busybox `httpd`, `wget`, `sh` and `tail` (Render)
 # - linux
 # - An implementation supporting the SERVICE, COLOCATED_SERVICE, ENV_PARAMS,
 #   ENV_DAEMON and EXPR extensions, with the Docker Environment attached
