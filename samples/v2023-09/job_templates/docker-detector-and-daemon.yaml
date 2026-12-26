@@ -90,6 +90,9 @@ services:
   ports:
   - name: api
   healthCheck:
+    # As in RFC 0014's example. With a wildcard bindAddress the Docker
+    # Environment publishes the port, and a TCP_CONNECT check can then pass
+    # before the Detector listens; see its header.
     type: TCP_CONNECT
     readinessTimeoutSeconds: 120
   restartPolicy:
