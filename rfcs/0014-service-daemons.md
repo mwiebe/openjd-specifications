@@ -308,8 +308,9 @@ Docker Environment wraps the detector's actions with `onWrapServiceRun` and the 
 Environment that derives a GPU amount from its `Gpus` parameter, as both Docker samples in this repository do, adds one
 GPU to the combined host requirements of each side that sets it, and a host instance's amounts are reserved apart from
 the render Session's, so each host needs two GPUs. To share one GPU, the template gives `Gpus` to one side only and has
-the other reach the GPU some other way, which this specification does not provide. Each host runs two containers, and
-the scheduler gives each host's detector a `connectAddress` that the render's container reaches on that host.
+the other reach the GPU some other way, which this specification does not provide. Each host runs at least two
+containers (the sample runs three: the Service Session's, the detector's and the render's), and the scheduler gives each
+host's detector a `connectAddress` that the render's container reaches on that host.
 
 ### A driving simulator with both forms and RFC 0009 Services
 
@@ -2126,10 +2127,10 @@ These were hard to implement or are left open:
       refused.
    3. With the Docker bridge's gateway address as the `bindAddress` and `connectAddress`, given by hand to the
       sample's Service wrap script outside `openjd run`, the detector's container uses host networking and binds that
-      address. A container on the default bridge network reaches it there, and so does a `TCP_CONNECT` probe from the
-      host, and it is not reachable on the host's loopback address. The bridge's gateway is an address of the host that
-      both sides reach and that other hosts do not, which is what item 3 asks for. The prototype does not give it,
-      because it cannot tell that the wrapper is Docker on the default bridge.
+      address. A container on the default bridge network reaches it there, and so does a TCP connection from the host,
+      and it is not reachable on the host's loopback address. The bridge's gateway is an address of the host that both
+      sides reach and that other hosts do not route to by default, which is what item 3 asks for. The prototype does
+      not give it, because it cannot tell that the wrapper is Docker on the default bridge.
 
 ## Implementation Impact
 
