@@ -1,0 +1,156 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+#
+# ----
+# Demonstrates
+# ----
+# RFC 0014's detector example, runnable, under the Docker Environment Template
+# ../environment_templates/docker-services-daemons.yaml, with both forms of
+# daemon:
+#
+#   - "Detector" is a Service with placement WITH_CONSUMERS (form B): one
+#     instance on each host that runs Render Tasks, in a Service Session that
+#     enters the Docker Environment with an image of its own. Its process is a
+#     Python http.server that stands in for a detector, and it binds
+#     Service.Detector.api.bindAddress.
+#   - "FrameCache" is a Step Environment of Render with an onDaemonRun (form A):
+#     a busybox httpd in the Tasks' own container, on a loopback port that the
+#     runtime allocates. Its COMMAND health check runs in that container too.
+#
+# Each Render Task reaches the daemon at 127.0.0.1 and the Detector at its
+# connectAddress, from inside the Tasks' container, and prints one line for
+# each. A Task fails if either cannot be reached.
+#
+# TaskNetwork is the Tasks' container network. Whether the Tasks reach the
+# Detector depends on it and on the connectAddress the scheduler gives: a
+# loopback connectAddress, which a single-host runner gives, is reached only
+# with TaskNetwork "host". The daemon is reached on either network, since it
+# runs in the Tasks' container.
+#
+# Run it locally with the openjd CLI and Docker, from this directory:
+#
+#   openjd run --environment ../environment_templates/docker-services-daemons.yaml \
+#       docker-detector-and-daemon.yaml -p TaskNetwork=host
+#
+# Reference:
+#   https://github.com/OpenJobDescription/openjd-specifications/blob/mainline/rfcs/0014-service-daemons.md
+#   https://github.com/OpenJobDescription/openjd-specifications/wiki/How-Jobs-Are-Run#services-placed-with-their-consumers
+#
+# ----
+# Requirements
+# ----
+# - docker, with permission for the job user to run containers
+# - the two images below, or images that provide `python3` (Detector) and
+#   busybox `httpd`, `wget`, `sh` and `tail` (Render)
+# - linux
+# - An implementation supporting the SERVICE, COLOCATED_SERVICE, ENV_PARAMS,
+#   ENV_DAEMON and EXPR extensions, with the Docker Environment attached
+#
+# -----
+# Contributors to this template:
+#   Mark Wiebe (https://github.com/mwiebe)
+
+specificationVersion: jobtemplate-2023-09
+extensions:
+- SERVICE
+- COLOCATED_SERVICE
+- ENV_PARAMS
+- ENV_DAEMON
+- EXPR
+name: DockerDetectorAndDaemon
+
+parameterDefinitions:
+- name: FrameEnd
+  type: INT
+  default: 3
+  minValue: 1
+- name: DetectorImage
+  type: STRING
+  default: "docker.io/library/python:3.12-slim"
+- name: RenderImage
+  type: STRING
+  default: "docker.io/library/busybox:1.36"
+- name: TaskNetwork
+  type: STRING
+  description: The Render Tasks' container network.
+  allowedValues: [bridge, host]
+  default: bridge
+
+services:
+- name: Detector
+  placement: WITH_CONSUMERS  # One instance on each host that runs Render Tasks.
+  dependencies:
+  # The queue's Docker Environment, configured for this Service's Sessions only.
+  - environment: Docker
+    parameters:
+      Image: "{{Param.DetectorImage}}"
+  ports:
+  - name: api
+  healthCheck:
+    type: TCP_CONNECT
+    readinessTimeoutSeconds: 120
+  restartPolicy:
+    maxRestarts: 1
+    completedTasks: KEEP
+  script:
+    actions:
+      onRun:
+        command: python3
+        args:
+        - "-m"
+        - "http.server"
+        - "--bind"
+        - "{{Service.Detector.api.bindAddress}}"
+        - "{{Service.Detector.api.port}}"
+        cancelation:
+          mode: NOTIFY_THEN_TERMINATE
+
+steps:
+- name: Render
+  dependencies:
+  - service: Detector
+  - environment: Docker
+    parameters:
+      Image: "{{Param.RenderImage}}"
+      Network: "{{Param.TaskNetwork}}"
+  parameterSpace:
+    taskParameterDefinitions:
+    - name: Frame
+      type: INT
+      range: "1-{{Param.FrameEnd}}"
+  stepEnvironments:
+  - name: FrameCache
+    ports:
+    - name: http  # The runtime allocates a number on 127.0.0.1.
+    variables:
+      FRAME_CACHE_URL: "http://127.0.0.1:{{Env.Port.http}}/"
+    healthCheck:
+      type: COMMAND
+      readinessTimeoutSeconds: 60
+    restartPolicy:
+      maxRestarts: 1
+    script:
+      actions:
+        onEnter:
+          command: sh
+          args: ["-c", "mkdir -p frame-cache && echo cached > frame-cache/index.html"]
+        onDaemonRun:
+          command: busybox
+          args: ["httpd", "-f", "-h", "frame-cache", "-p", "127.0.0.1:{{Env.Port.http}}"]
+        onDaemonHealthCheck:
+          command: wget
+          args: ["-q", "-O", "/dev/null", "http://127.0.0.1:{{Env.Port.http}}/"]
+  script:
+    actions:
+      onRun:
+        command: sh
+        args:
+        - "-c"
+        - |
+          set -eu
+          wget -q -T 10 -O /dev/null "$FRAME_CACHE_URL"
+          echo "Frame $1: reached the FrameCache daemon at $FRAME_CACHE_URL"
+          wget -q -T 10 -O /dev/null "$2"
+          echo "Frame $1: reached the Detector at $2"
+        - "render"
+        - "{{Task.Param.Frame}}"
+        - "http://{{ join_host_port(Service.Detector.api.connectAddress, Service.Detector.api.port) }}/"
