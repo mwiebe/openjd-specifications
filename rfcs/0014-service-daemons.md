@@ -1997,12 +1997,12 @@ The prototype is the [`service-daemons-prototype`](https://github.com/mwiebe/ope
 branch of [mwiebe/openjd-rs](https://github.com/mwiebe/openjd-rs), developed alongside this RFC. It is built on the
 [`service-extension`](https://github.com/mwiebe/openjd-rs/tree/service-extension) branch, which implements RFC 0009 (see
 [its Prototype section](0009-service.md#prototype)). At this RFC's head, the prototype is at
-[`5fbb0c24`](https://github.com/mwiebe/openjd-rs/commit/5fbb0c2466af3bdb476faf4883e73eaee15a1f09), on
-`service-extension` [`8d9b4296`](https://github.com/mwiebe/openjd-rs/commit/8d9b42961384bebef54818aae79236244a2379f6).
+[`fd5cea3c`](https://github.com/mwiebe/openjd-rs/commit/fd5cea3c540ec1590d0b1985f1838a7b95372abc), on
+`service-extension` [`48874fcf`](https://github.com/mwiebe/openjd-rs/commit/48874fcfc0857e577423fa52ecad3ecb99fe7048).
 It implements `ENV_DAEMON` in `openjd-model`, `openjd-sessions`, and `openjd-cli`: template validation and Job creation
 of §4.6 to §4.6.3, and daemons in Task Sessions and Service Sessions, which `openjd run` runs. On Linux, its
 `openjd check` and `openjd run` pass all 113 tests under `conformance-tests/2023-09/ENV_DAEMON` (67 job templates, 3
-environment templates, and 43 jobs), and still pass all 423 under `conformance-tests/2023-09/SERVICE` and all 481 under
+environment templates, and 43 jobs), and still pass all 425 under `conformance-tests/2023-09/SERVICE` and all 481 under
 `conformance-tests/2023-09/ENV_PARAMS` that run there. For `COLOCATED_SERVICE` it implements template validation and Job
 creation of [§9.10](../wiki/2023-09-Template-Schemas.md#910-serviceplacement-extension-colocated_service) in
 `openjd-model`, including the dependency check over the combined Job and the combined attribute check, and keeps each
