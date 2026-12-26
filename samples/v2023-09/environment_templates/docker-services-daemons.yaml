@@ -32,7 +32,10 @@
 #     - otherwise, if every bindAddress is a wildcard (0.0.0.0 or ::), it
 #       publishes each port under the same number with its protocol
 #       (`-p P:P/tcp`), which makes it reachable on every interface of the
-#       host, as a wildcard bindAddress asks;
+#       host, as a wildcard bindAddress asks. Docker's userland proxy, its
+#       default, accepts a connection to a published port before the Service
+#       listens, so a TCP_CONNECT check of a published port can pass early:
+#       use a COMMAND or STDOUT check with this branch;
 #     - otherwise it uses host networking: a loopback bindAddress, such as a
 #       single-host runner gives, reaches a forwarded port only with host
 #       networking (§4.3.1), and another address of the host can be bound only
@@ -98,7 +101,7 @@
 # ----
 # Requirements
 # ----
-# - bash 4.4 or later, setsid and timeout
+# - bash 4.4 or later, and setsid
 # - docker, with permission for the job user to run containers
 # - images that provide `tail`, which keeps the Session's container running,
 #   and `sh`, which the wrap script uses to record and signal a wrapped

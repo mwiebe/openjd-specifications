@@ -16,6 +16,9 @@
 #     a busybox httpd in the Tasks' own container, on a loopback port that the
 #     runtime allocates. Its COMMAND health check runs in that container too.
 #
+# Under the openjd CLI, run it with TaskNetwork=host (see below): with the
+# default, bridge, the Tasks cannot reach the Detector's loopback address.
+#
 # Each Render Task reaches the daemon at 127.0.0.1 and the Detector at its
 # connectAddress, from inside the Tasks' container, and prints one line for
 # each. A Task fails if either cannot be reached.
