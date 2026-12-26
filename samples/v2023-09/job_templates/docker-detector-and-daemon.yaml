@@ -13,8 +13,9 @@
 #     Python http.server that stands in for a detector, and it binds
 #     Service.Detector.api.bindAddress.
 #   - "FrameCache" is a Step Environment of Render with an onDaemonRun (form A):
-#     a busybox httpd in the Tasks' own container, on a loopback port that the
-#     runtime allocates. Its COMMAND health check runs in that container too.
+#     a busybox httpd in a container that shares the Tasks' container's
+#     network, on a loopback port that the runtime allocates. Its COMMAND
+#     health check runs in the Tasks' container.
 #
 # Under the openjd CLI, run it with TaskNetwork=host (see below): with the
 # default, bridge, the Tasks cannot reach the Detector's loopback address.
@@ -27,7 +28,7 @@
 # Detector depends on it and on the connectAddress the scheduler gives: a
 # loopback connectAddress, which a single-host runner gives, is reached only
 # with TaskNetwork "host". The daemon is reached on either network, since it
-# runs in the Tasks' container.
+# shares the Tasks' container's network.
 #
 # Run it locally with the openjd CLI and Docker, from this directory:
 #
@@ -42,7 +43,7 @@
 # Requirements
 # ----
 # - docker, with permission for the job user to run containers
-# - the two images below, or images that provide `python3`, `sh` and `tail`
+# - the two images below, or images that provide `python3` and `tail`
 #   (Detector) and busybox `httpd`, `wget`, `sh` and `tail` (Render)
 # - linux
 # - An implementation supporting the SERVICE, COLOCATED_SERVICE, ENV_PARAMS,
