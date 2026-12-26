@@ -297,19 +297,19 @@ steps:
 The example needs a Docker Environment that lists `SERVICE`, defines RFC 0009's `onWrapService*` hooks, and makes a
 Service's ports reachable, for example with host networking or by publishing `WrappedService.Ports` when it starts the
 Service's container. The sample
-[`docker-services-daemons.yaml`](../samples/v2023-09/environment_templates/docker-services-daemons.yaml) is one. It
-runs a Service's `onRun` in a container of its own and every other action of a Session in one container per Session,
-and it also defines RFC 0014's daemon hooks. The sample
+[`docker-services-daemons.yaml`](../samples/v2023-09/environment_templates/docker-services-daemons.yaml) is one. It runs
+a Service's `onRun` and `onHealthCheck` in a container of its own and every other action of a Session in one container
+per Session, and it also defines RFC 0014's daemon hooks. The sample
 [`docker-detector-and-daemon.yaml`](../samples/v2023-09/job_templates/docker-detector-and-daemon.yaml) runs this example
 under it with stand-in images, beside a form A daemon in the render's container. The repository's other Docker sample,
 `samples/v2023-09/environment_templates/docker-env-params.yaml`, defines only RFC 0008's hooks and runs every action
 with `docker exec` in one container per Session, so a queue that attaches it rejects this Job (§1.2.2 item 4). Such a
 Docker Environment wraps the detector's actions with `onWrapServiceRun` and the render's with `onWrapTaskRun`. A Docker
-Environment that derives a GPU amount from its `Gpus` parameter, as the sample in this repository does, adds one GPU to
-the combined host requirements of each side that sets it, and a host instance's amounts are reserved apart from the
-render Session's, so each host needs two GPUs. To share one GPU, the template gives `Gpus` to one side only and has the
-other reach the GPU some other way, which this specification does not provide. Each host runs two containers, and the
-scheduler gives each host's detector a `connectAddress` that the render's container reaches on that host.
+Environment that derives a GPU amount from its `Gpus` parameter, as both Docker samples in this repository do, adds one
+GPU to the combined host requirements of each side that sets it, and a host instance's amounts are reserved apart from
+the render Session's, so each host needs two GPUs. To share one GPU, the template gives `Gpus` to one side only and has
+the other reach the GPU some other way, which this specification does not provide. Each host runs two containers, and
+the scheduler gives each host's detector a `connectAddress` that the render's container reaches on that host.
 
 ### A driving simulator with both forms and RFC 0009 Services
 
@@ -2124,9 +2124,12 @@ These were hard to implement or are left open:
       check passes. A render Task whose container uses host networking reaches it. One whose container is on the
       default bridge network has a loopback interface of its own, and its connection to the `connectAddress` is
       refused.
-   3. By hand, outside `openjd run`: a detector container that binds the wildcard address and publishes its port only
-      on the bridge's gateway address is reached at that address from a container on the bridge network, from one with
-      host networking, and by a probe from the host, and not on the host's loopback address.
+   3. With the Docker bridge's gateway address as the `bindAddress` and `connectAddress`, given by hand to the
+      sample's Service wrap script outside `openjd run`, the detector's container uses host networking and binds that
+      address. A container on the default bridge network reaches it there, and so does a `TCP_CONNECT` probe from the
+      host, and it is not reachable on the host's loopback address. The bridge's gateway is an address of the host that
+      both sides reach and that other hosts do not, which is what item 3 asks for. The prototype does not give it,
+      because it cannot tell that the wrapper is Docker on the default bridge.
 
 ## Implementation Impact
 
