@@ -37,19 +37,22 @@
 #       single-host runner gives, reaches a forwarded port only with host
 #       networking (§4.3.1), and another address of the host can be bound only
 #       there. A scheduler that gives the Docker bridge's gateway address as
-#       bindAddress and connectAddress keeps the port off other hosts and
-#       reaches it from containers on the bridge network.
+#       bindAddress and connectAddress has it reached from containers on the
+#       bridge network. Other hosts do not route to that address by default; a
+#       firewall rule that drops traffic to it from other interfaces makes
+#       sure.
 #   The script prints an openjd_status line saying which. With Network
 #   "bridge", a daemon of the Service Session runs in the Session's container,
 #   which the Service's process does not share; a Service that uses its own
 #   Session's daemon needs Network "host".
 #
-# Stopping: every hook has a NOTIFY_THEN_TERMINATE cancelation, and on its
-# notice the wrap script ends the wrapped process inside its container itself,
-# by the wrapped action's own cancelation method, and exits when it exits, as
-# Template Schemas §4.6 item 10 and §9.7 ask, since `docker exec` does not
-# forward signals. onExit stops the Session's container and removes any Service
-# container left behind.
+# Stopping: every hook has a NOTIFY_THEN_TERMINATE cancelation. On its notice,
+# or at the wrapped action's timeout, the wrap script ends the wrapped process's
+# process group inside its container itself, by the wrapped action's own
+# cancelation method, and exits when the process does, as Template Schemas
+# §4.6 item 10 and §9.7 ask, since `docker exec` does not forward signals. A
+# daemon's process group is also ended when the daemon exits. onExit stops the
+# Session's container and removes any Service container left behind.
 #
 # Each consumer reads a Service's connectAddress from the scheduler. Whether a
 # Task's container reaches it depends on that address and on the Task
@@ -167,56 +170,66 @@ environment:
         - "{{Env.Param.Network}}"
         - "{{Env.Param.Mounts}}"
       # Each wrapped action arrives as argv after "--", so it needs no quoting.
-      # Every hook forwards the wrapped action's timeout, and its notify period
-      # as --grace: on the hook's own notice, the wrap script signals the
-      # wrapped process inside its container, SIGTERM and then SIGKILL after
-      # --grace seconds, or SIGKILL at once for a TERMINATE action. The hook's
-      # notify period is 10 s longer, so that the script finishes first.
+      # The wrap script ends the wrapped action itself, inside its container:
+      #   - at the wrapped action's timeout (--timeout), which the script
+      #     enforces, since a runtime may end a timed-out hook without its
+      #     notice; the hook's own timeout is a later backstop;
+      #   - on the hook's notice, by the wrapped action's cancelation method:
+      #     SIGTERM to its process group, then SIGKILL after its notify period
+      #     (--grace), or SIGKILL at once for a TERMINATE action. The hook's
+      #     notify period is 10 s longer, so that the script finishes first,
+      #     within the 600 s limit.
       onWrapEnvEnter:
         command: bash
         args:
         - "{{Env.File.Exec}}"
         - "{{Env.File.Common}}"
         - "--grace"
-        - "{{ WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0 }}"
+        - "{{ min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) }}"
+        - "--timeout"
+        - "{{ WrappedAction.Timeout if WrappedAction.Timeout != None else 0 }}"
         - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
         - "--"
         - "{{WrappedAction.Command}}"
         - "{{WrappedAction.Args}}"
-        timeout: "{{WrappedAction.Timeout}}"
+        timeout: "{{ WrappedAction.Timeout + min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) + 30 if WrappedAction.Timeout != None else None }}"
         cancelation:
           mode: NOTIFY_THEN_TERMINATE
-          notifyPeriodInSeconds: "{{ (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10 }}"
+          notifyPeriodInSeconds: "{{ min(600, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10) }}"
       onWrapTaskRun:
         command: bash
         args:
         - "{{Env.File.Exec}}"
         - "{{Env.File.Common}}"
         - "--grace"
-        - "{{ WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0 }}"
+        - "{{ min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) }}"
+        - "--timeout"
+        - "{{ WrappedAction.Timeout if WrappedAction.Timeout != None else 0 }}"
         - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
         - "--"
         - "{{WrappedAction.Command}}"
         - "{{WrappedAction.Args}}"
-        timeout: "{{WrappedAction.Timeout}}"
+        timeout: "{{ WrappedAction.Timeout + min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) + 30 if WrappedAction.Timeout != None else None }}"
         cancelation:
           mode: NOTIFY_THEN_TERMINATE
-          notifyPeriodInSeconds: "{{ (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10 }}"
+          notifyPeriodInSeconds: "{{ min(600, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10) }}"
       onWrapEnvExit:
         command: bash
         args:
         - "{{Env.File.Exec}}"
         - "{{Env.File.Common}}"
         - "--grace"
-        - "{{ WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0 }}"
+        - "{{ min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) }}"
+        - "--timeout"
+        - "{{ WrappedAction.Timeout if WrappedAction.Timeout != None else 0 }}"
         - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
         - "--"
         - "{{WrappedAction.Command}}"
         - "{{WrappedAction.Args}}"
-        timeout: "{{WrappedAction.Timeout}}"
+        timeout: "{{ WrappedAction.Timeout + min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) + 30 if WrappedAction.Timeout != None else None }}"
         cancelation:
           mode: NOTIFY_THEN_TERMINATE
-          notifyPeriodInSeconds: "{{ (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10 }}"
+          notifyPeriodInSeconds: "{{ min(600, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10) }}"
       # RFC 0009: a Service's onEnter and onExit run in the Session's container,
       # its onRun in a container of its own, and its onHealthCheck in that one.
       onWrapServiceEnter:
@@ -225,22 +238,26 @@ environment:
         - "{{Env.File.Exec}}"
         - "{{Env.File.Common}}"
         - "--grace"
-        - "{{ WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0 }}"
+        - "{{ min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) }}"
+        - "--timeout"
+        - "{{ WrappedAction.Timeout if WrappedAction.Timeout != None else 0 }}"
         - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
         - "--"
         - "{{WrappedAction.Command}}"
         - "{{WrappedAction.Args}}"
-        timeout: "{{WrappedAction.Timeout}}"
+        timeout: "{{ WrappedAction.Timeout + min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) + 30 if WrappedAction.Timeout != None else None }}"
         cancelation:
           mode: NOTIFY_THEN_TERMINATE
-          notifyPeriodInSeconds: "{{ (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10 }}"
+          notifyPeriodInSeconds: "{{ min(600, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10) }}"
       onWrapServiceRun:
         command: bash
         args:
         - "{{Env.File.ServiceRun}}"
         - "{{Env.File.Common}}"
         - "--grace"
-        - "{{ WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0 }}"
+        - "{{ min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) }}"
+        - "--timeout"
+        - "{{ WrappedAction.Timeout if WrappedAction.Timeout != None else 0 }}"
         - "--name"
         - "{{WrappedService.Name}}"
         - "--image"
@@ -255,75 +272,85 @@ environment:
         - "--"
         - "{{WrappedAction.Command}}"
         - "{{WrappedAction.Args}}"
-        timeout: "{{WrappedAction.Timeout}}"
+        timeout: "{{ WrappedAction.Timeout + min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) + 30 if WrappedAction.Timeout != None else None }}"
         cancelation:
           mode: NOTIFY_THEN_TERMINATE
-          notifyPeriodInSeconds: "{{ (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10 }}"
+          notifyPeriodInSeconds: "{{ min(600, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10) }}"
       onWrapServiceHealthCheck:
         command: bash
         args:
         - "{{Env.File.Exec}}"
         - "{{Env.File.Common}}"
         - "--grace"
-        - "{{ WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0 }}"
+        - "{{ min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) }}"
+        - "--timeout"
+        - "{{ WrappedAction.Timeout if WrappedAction.Timeout != None else 0 }}"
         - "--service"
         - "{{WrappedService.Name}}"
         - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
         - "--"
         - "{{WrappedAction.Command}}"
         - "{{WrappedAction.Args}}"
-        timeout: "{{WrappedAction.Timeout}}"
+        timeout: "{{ WrappedAction.Timeout + min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) + 30 if WrappedAction.Timeout != None else None }}"
         cancelation:
           mode: NOTIFY_THEN_TERMINATE
-          notifyPeriodInSeconds: "{{ (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10 }}"
+          notifyPeriodInSeconds: "{{ min(600, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10) }}"
       onWrapServiceExit:
         command: bash
         args:
         - "{{Env.File.Exec}}"
         - "{{Env.File.Common}}"
         - "--grace"
-        - "{{ WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0 }}"
+        - "{{ min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) }}"
+        - "--timeout"
+        - "{{ WrappedAction.Timeout if WrappedAction.Timeout != None else 0 }}"
         - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
         - "--"
         - "{{WrappedAction.Command}}"
         - "{{WrappedAction.Args}}"
-        timeout: "{{WrappedAction.Timeout}}"
+        timeout: "{{ WrappedAction.Timeout + min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) + 30 if WrappedAction.Timeout != None else None }}"
         cancelation:
           mode: NOTIFY_THEN_TERMINATE
-          notifyPeriodInSeconds: "{{ (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10 }}"
+          notifyPeriodInSeconds: "{{ min(600, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10) }}"
       # RFC 0014: a daemon of an Environment entered after this one runs in the
       # Session's container beside the Tasks, so its loopback ports need no
-      # publishing.
+      # publishing. When the daemon exits, --end-group ends what it left behind
+      # in its process group, as a runtime does for an unwrapped daemon.
       onWrapDaemonRun:
         command: bash
         args:
         - "{{Env.File.Exec}}"
         - "{{Env.File.Common}}"
         - "--grace"
-        - "{{ WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0 }}"
+        - "{{ min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) }}"
+        - "--timeout"
+        - "{{ WrappedAction.Timeout if WrappedAction.Timeout != None else 0 }}"
+        - "--end-group"
         - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
         - "--"
         - "{{WrappedAction.Command}}"
         - "{{WrappedAction.Args}}"
-        timeout: "{{WrappedAction.Timeout}}"
+        timeout: "{{ WrappedAction.Timeout + min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) + 30 if WrappedAction.Timeout != None else None }}"
         cancelation:
           mode: NOTIFY_THEN_TERMINATE
-          notifyPeriodInSeconds: "{{ (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10 }}"
+          notifyPeriodInSeconds: "{{ min(600, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10) }}"
       onWrapDaemonHealthCheck:
         command: bash
         args:
         - "{{Env.File.Exec}}"
         - "{{Env.File.Common}}"
         - "--grace"
-        - "{{ WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0 }}"
+        - "{{ min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) }}"
+        - "--timeout"
+        - "{{ WrappedAction.Timeout if WrappedAction.Timeout != None else 0 }}"
         - "{{ flatten([['-e', e] for e in WrappedAction.Environment]) }}"
         - "--"
         - "{{WrappedAction.Command}}"
         - "{{WrappedAction.Args}}"
-        timeout: "{{WrappedAction.Timeout}}"
+        timeout: "{{ WrappedAction.Timeout + min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) + 30 if WrappedAction.Timeout != None else None }}"
         cancelation:
           mode: NOTIFY_THEN_TERMINATE
-          notifyPeriodInSeconds: "{{ (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10 }}"
+          notifyPeriodInSeconds: "{{ min(600, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10) }}"
       onExit:
         command: bash
         # onExit also runs when onEnter failed before it started a container.
@@ -356,11 +383,39 @@ environment:
             done
         }
 
-        # Signal a process inside a container with the shell's own kill, since
-        # an image need not have a kill executable: in_container_kill <cid>
-        # <signal> <pid>. Succeeds while the process exists.
+        # Signal the process group of a process that docker exec started (it
+        # leads its own group) with the container's shell's kill, since an
+        # image need not have a kill executable. dash wants "--" before a
+        # negative number and busybox refuses it, so both forms are tried.
+        # in_container_kill <cid> <signal> <pid>
         in_container_kill() {
-            docker container exec "$1" sh -c 'kill -s "$1" "$2"' sh "$2" "$3" 2>/dev/null
+            docker container exec "$1" sh -c \
+                'kill -s "$1" -- "-$2" 2>/dev/null || kill -s "$1" "-$2" 2>/dev/null' \
+                sh "$2" "$3" >/dev/null 2>&1
+        }
+
+        # At the wrapped action's timeout, send this script SIGTERM, which
+        # ends the action as a notice does. The timer has a process group of
+        # its own, so that stop_timer ends it and its sleep.
+        start_timer() {
+            TIMER=
+            if [ "$1" -gt 0 ]; then
+                setsid bash -c 'sleep "$1"; kill -TERM "$2"' timer "$1" "$$" </dev/null &
+                TIMER=$!
+            fi
+        }
+        stop_timer() {
+            if [ -n "${TIMER:-}" ]; then
+                kill -- "-$TIMER" 2>/dev/null || true
+            fi
+        }
+
+        # Wait until the local docker client CHILD exits or <seconds> pass.
+        wait_child_for() {
+            local end=$((SECONDS + $1))
+            while [ "$SECONDS" -lt "$end" ] && kill -0 "$CHILD" 2>/dev/null; do
+                sleep 0.2
+            done
         }
 
         # The cidfile of a Service's container.
@@ -399,18 +454,24 @@ environment:
       data: |
         #!/usr/bin/env bash
         set -euo pipefail
-        # argv: <common> --grace <seconds> [--service <name>] [-e KEY=value ...]
-        #       -- <command> [args ...]
+        # argv: <common> --grace <seconds> --timeout <seconds> [--service <name>]
+        #       [--end-group] [-e KEY=value ...] -- <command> [args ...]
         # Runs the command in the Session's container, or with --service in
-        # that Service's container. On SIGTERM or SIGINT it ends the command
-        # there and exits when the command does.
+        # that Service's container, and exits when the command does.
         source "$1"
-        GRACE="$3"
-        shift 3
+        shift
+        GRACE=0 TIMEOUT=0 SERVICE= END_GROUP=0
+        while :; do
+            case "${1:-}" in
+                --grace) GRACE="$2"; shift 2 ;;
+                --timeout) TIMEOUT="$2"; shift 2 ;;
+                --service) SERVICE="$2"; shift 2 ;;
+                --end-group) END_GROUP=1; shift ;;
+                *) break ;;
+            esac
+        done
         CID="${DOCKER_CONTAINER_ID:-}"
-        if [ "${1:-}" = "--service" ]; then
-            SERVICE="$2"
-            shift 2
+        if [ -n "$SERVICE" ]; then
             # Before the Service's container has started, a probe fails.
             CID="$(cat -- "$(service_cidfile "$SERVICE")" 2>/dev/null || true)"
             if [ -z "$CID" ]; then
@@ -429,18 +490,28 @@ environment:
         done
         shift
 
-        # The command records its PID inside the container, so that a notice
-        # can end it there: docker exec does not forward signals. The docker
-        # client runs in a session of its own, so the notice to this script's
-        # process group does not end the client before the command.
+        # The command records its PID inside the container, so that the script
+        # can end its process group there: docker exec does not forward
+        # signals. The docker client runs in a session of its own, so that the
+        # notice to this script's process group does not end the client first.
         mkdir -p -- "$STATE_DIR"
         PIDFILE="$(mktemp -p "$STATE_DIR" exec.XXXXXXXX)"
-        trap 'rm -f -- "$PIDFILE"' EXIT
+        cleanup() {
+            stop_timer
+            local pid
+            pid="$(cat -- "$PIDFILE" 2>/dev/null || true)"
+            if [ "$END_GROUP" = 1 ] && [ -n "$pid" ]; then
+                in_container_kill "$CID" KILL "$pid" || true
+            fi
+            rm -f -- "$PIDFILE"
+        }
+        trap cleanup EXIT
         setsid docker container exec -i "${ENV_ARGS[@]}" "$CID" \
             sh -c 'echo $$ > "$1"; shift; exec "$@"' sh "$PIDFILE" "$@" </dev/null &
         CHILD=$!
         stop() {
-            local pid waited=0
+            trap '' TERM INT
+            local pid
             # A notice can come before the command has started.
             while [ ! -s "$PIDFILE" ] && kill -0 "$CHILD" 2>/dev/null; do
                 sleep 0.2
@@ -448,34 +519,35 @@ environment:
             pid="$(cat -- "$PIDFILE" 2>/dev/null || true)"
             if [ -n "$pid" ]; then
                 if [ "$GRACE" -gt 0 ] && in_container_kill "$CID" TERM "$pid"; then
-                    while [ "$waited" -lt "$GRACE" ] && in_container_kill "$CID" 0 "$pid"; do
-                        sleep 1
-                        waited=$((waited + 1))
-                    done
+                    wait_child_for "$GRACE"
                 fi
                 in_container_kill "$CID" KILL "$pid" || true
             fi
-            wait "$CHILD" || true
+            # The client exits when the command does, or at once if the
+            # container is gone.
+            wait_child_for 10
             exit 143
         }
         trap stop TERM INT
+        start_timer "$TIMEOUT"
         wait "$CHILD"
     - name: ServiceRun
       type: TEXT
       data: |
         #!/usr/bin/env bash
         set -euo pipefail
-        # argv: <common> --grace <seconds> --name <service> --image <image>
-        #       --gpus <gpus> --network <network>
+        # argv: <common> --grace <seconds> --timeout <seconds> --name <service>
+        #       --image <image> --gpus <gpus> --network <network>
         #       [--port <n>/<proto> --bind <address>] ... [--mount <path>] ...
         #       [-e KEY=value ...] -- <command> [args ...]
         source "$1"
         shift
-        GRACE=0 NAME= IMAGE= GPUS= NETWORK=bridge
+        GRACE=0 TIMEOUT=0 NAME= IMAGE= GPUS= NETWORK=bridge
         PORTS=() BINDS=() MOUNTS=() ENV_ARGS=()
         while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
             case "$1" in
                 --grace) GRACE="$2" ;;
+                --timeout) TIMEOUT="$2" ;;
                 --name) NAME="$2" ;;
                 --image) IMAGE="$2" ;;
                 --gpus) GPUS="$2" ;;
@@ -491,7 +563,13 @@ environment:
         shift
         mkdir -p -- "$STATE_DIR"
         CIDFILE="$(service_cidfile "$NAME")"
-        # A relaunch starts a new container; docker refuses an existing cidfile.
+        # A relaunch starts a new container, and docker refuses an existing
+        # cidfile. An earlier launch's container may still run if its hook was
+        # killed, and may hold the ports, so it is removed first.
+        OLD="$(cat -- "$CIDFILE" 2>/dev/null || true)"
+        if [ -n "$OLD" ]; then
+            docker container rm --force "$OLD" >/dev/null 2>&1 || true
+        fi
         rm -f -- "$CIDFILE"
 
         # With host networking for the Session's container, the Service's
@@ -536,24 +614,35 @@ environment:
         # this script's process group does not end it before the container.
         setsid docker container run --sig-proxy=false "${RUN_ARGS[@]}" "$IMAGE" "$@" </dev/null &
         CHILD=$!
+        # The Go template for .State.Status, written so that it is not read as
+        # an expression of this template.
+        STATUS_FORMAT='{''{.State.Status}''}'
         stop() {
+            trap '' TERM INT
             local cid
-            # A notice can come before docker has created the container.
-            while [ ! -s "$CIDFILE" ] && kill -0 "$CHILD" 2>/dev/null; do
+            # A notice can come before docker has created or started the
+            # container, and a created container does not take a signal.
+            while kill -0 "$CHILD" 2>/dev/null; do
+                cid="$(cat -- "$CIDFILE" 2>/dev/null || true)"
+                if [ -n "$cid" ] && [ "$(docker container inspect -f "$STATUS_FORMAT" "$cid" 2>/dev/null)" != created ]; then
+                    break
+                fi
                 sleep 0.2
             done
             cid="$(cat -- "$CIDFILE" 2>/dev/null || true)"
             if [ -n "$cid" ]; then
                 if [ "$GRACE" -gt 0 ]; then
                     docker container kill --signal TERM "$cid" >/dev/null 2>&1 || true
-                    timeout "$GRACE" docker container wait "$cid" >/dev/null 2>&1 || true
+                    wait_child_for "$GRACE"
                 fi
                 docker container kill --signal KILL "$cid" >/dev/null 2>&1 || true
             fi
-            wait "$CHILD" || true
+            wait_child_for 10
             exit 143
         }
+        trap stop_timer EXIT
         trap stop TERM INT
+        start_timer "$TIMEOUT"
         wait "$CHILD"
     - name: Exit
       type: TEXT

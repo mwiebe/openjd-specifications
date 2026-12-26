@@ -35,7 +35,7 @@ Please see the [CONTRIBUTING guide](../CONTRIBUTING.md) for additional informati
 | [path-mapping](./v2023-09/job_templates/path-mapping.yaml) | path mapping |
 | [service-http-assets](./v2023-09/job_templates/service-http-assets.yaml) | SERVICE extension (RFC 0009): Service, a Step's `service:` entry in `dependencies`, service ports, TCP_CONNECT health check, restart policy, openjd_env within a service, join_host_port, embedded files |
 | [daemon-asset-cache](./v2023-09/job_templates/daemon-asset-cache.yaml) | ENV_DAEMON extension (RFC 0014): a Step Environment daemon beside the Tasks, a runtime-allocated loopback port read as `Env.Port.http` and passed to the Tasks in `variables`, STDOUT health check, restart policy, embedded files |
-| [docker-detector-and-daemon](./v2023-09/job_templates/docker-detector-and-daemon.yaml) | SERVICE, COLOCATED_SERVICE and ENV_DAEMON extensions (RFC 0009, RFC 0014): a `placement: WITH_CONSUMERS` Service that enters the Docker Environment with an image of its own, Tasks that reach it at its `connectAddress` from their own container, a form A daemon beside them; run with docker-services-daemons |
+| [docker-detector-and-daemon](./v2023-09/job_templates/docker-detector-and-daemon.yaml) | SERVICE, COLOCATED_SERVICE, ENV_DAEMON, ENV_PARAMS and EXPR extensions (RFC 0009, RFC 0014): a `placement: WITH_CONSUMERS` Service that enters the Docker Environment with an image of its own, Tasks that reach it at its `connectAddress` from their own container, a form A daemon beside them; run with docker-services-daemons |
 | [stdout-messages](./v2023-09/job_templates/stdout-messages.yaml) | stdout messages, embedded files |
 | [task-parameter-definition-showcase](./v2023-09/job_templates/task-parameter-definition-showcase.yaml) | task parameters, task parameter combination operators |
 | [ui-controls-showcase](./v2023-09/job_templates/ui-controls-showcase.yaml) | job parameters, ui metadata, embedded file |
@@ -48,7 +48,7 @@ Please see the [CONTRIBUTING guide](../CONTRIBUTING.md) for additional informati
 | [environment-variables](./v2023-09/environment_templates/environment-variables.yaml) | environment, variables section |
 | [conda-env-params](./v2023-09/environment_templates/conda-env-params.yaml) | ENV_PARAMS and EXPR extensions, environment parameters defaulting to job parameters, per-step environment `enableIf`, conda, openjd_env |
 | [docker-env-params](./v2023-09/environment_templates/docker-env-params.yaml) | ENV_PARAMS and WRAP_ACTIONS extensions, `activation: ON_REQUEST`, per-step container image, mounts, and GPUs, parameter-dependent environment hostRequirements, LIST[PATH] environment parameter, docker |
-| [docker-services-daemons](./v2023-09/environment_templates/docker-services-daemons.yaml) | ENV_PARAMS, WRAP_ACTIONS, SERVICE and ENV_DAEMON extensions: RFC 0008, RFC 0009 and RFC 0014 wrap hooks, a Service's process in a container of its own with its ports published or on host networking as its `bindAddress` needs, daemons in the Session's container, stopping a wrapped process on cancel, docker |
+| [docker-services-daemons](./v2023-09/environment_templates/docker-services-daemons.yaml) | ENV_PARAMS, WRAP_ACTIONS, EXPR, FEATURE_BUNDLE_1, SERVICE and ENV_DAEMON extensions: RFC 0008, RFC 0009 and RFC 0014 wrap hooks, a Service's process in a container of its own with its ports published or on host networking as its `bindAddress` needs, daemons in the Session's container, ending a wrapped process inside its container at its timeout or cancel, docker |
 
 ## License
 
