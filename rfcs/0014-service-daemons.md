@@ -2129,8 +2129,9 @@ These were hard to implement or are left open:
       sample's Service wrap script outside `openjd run`, the detector's container uses host networking and binds that
       address. A container on the default bridge network reaches it there, and so does a TCP connection from the host,
       and it is not reachable on the host's loopback address. The bridge's gateway is an address of the host that both
-      sides reach and that other hosts do not route to by default, which is what item 3 asks for. The prototype does
-      not give it, because it cannot tell that the wrapper is Docker on the default bridge.
+      sides reach, as item 3 asks. Other hosts do not route to it by default, but the host accepts traffic to it on any
+      interface, so keeping the port from other hosts where it can, as item 3 also asks, takes a firewall rule. The
+      prototype does not give it, because it cannot tell that the wrapper is Docker on the default bridge.
 
 ## Implementation Impact
 
