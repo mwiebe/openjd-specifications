@@ -310,7 +310,8 @@ Docker Environment that derives a GPU amount from its `Gpus` parameter, as both 
 adds one GPU to the combined host requirements of each side that sets it, and a host instance's amounts are reserved
 apart from the render Session's, so each host needs two GPUs. To share one GPU, the template gives `Gpus` to one side
 only and has the other reach the GPU some other way, which this specification does not provide. Each host runs at least
-two containers (the sample runs three: the Service Session's, the detector's and the render's), and the scheduler gives
+two containers (the sample runs four: the Service
+Session's, the detector's, the render Session's and its daemon's), and the scheduler gives
 each host's detector a `connectAddress` that the render's container reaches on that host.
 
 ### A driving simulator with both forms and RFC 0009 Services
@@ -2118,7 +2119,7 @@ These were hard to implement or are left open:
    reaches the endpoint, and one with a network namespace of its own does not reach it. For that case
    `openjd run` logs a line, after the Service's endpoints, that names the Service and the wrapping Environments that
    may be entered on each side. The [detector example](#a-detector-in-its-own-container-beside-a-render)'s Docker
-   samples, run on Linux with Docker 25.0, show both:
+   samples, run on Linux with Docker 25.0, show what each network gives:
 
    1. The form A daemon, in a container that joins the render Tasks' container's network, is reached on its loopback
       port with that container on Docker's default bridge network and with host networking.

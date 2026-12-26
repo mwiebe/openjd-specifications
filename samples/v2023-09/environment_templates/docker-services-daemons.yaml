@@ -26,7 +26,9 @@
 #   loopback ports (form A) reach the Tasks without being published, as
 #   Template Schemas §4.3.1 asks of a wrapper that gives actions a namespace of
 #   their own. It sees the image and the mounted paths, not files that earlier
-#   actions wrote elsewhere in the Session's container.
+#   actions wrote elsewhere in the Session's container. Its health check runs
+#   in the Session's container, which shares the daemon's network but not its
+#   processes or its other files.
 #
 # A Service's process (onWrapServiceRun):
 #   runs as the main process of a container of its own, from the same image,
@@ -57,7 +59,8 @@
 #
 # Stopping: the daemon and Service hooks have a NOTIFY_THEN_TERMINATE
 # cancelation. On its notice the wrap script runs `docker stop` with the
-# wrapped action's notify period, which sends the container SIGTERM and then
+# wrapped action's notify period (at most 570 s, so that the hook's own period,
+# 30 s longer, stays within 600 s), which sends the container SIGTERM and then
 # SIGKILL, and it exits when the container does, as Template Schemas §4.6 item
 # 10 and §9.7 ask. The container's init (`--init`) ends the container when the
 # wrapped process exits, and with it everything that process started.
@@ -69,9 +72,8 @@
 #     or onExit stops the Session's container.
 #   - A runtime may end a hook at its timeout without the notice. A daemon's
 #     or Service's container then runs on until its next launch or onExit
-#     removes it.
-#   - onExit stops the Session's container and removes any daemon or Service
-#     container left behind.
+#     removes it. Template Schemas §5 recommends that a wrap script enforce
+#     the timeout itself; this sample does not, to stay simple.
 #
 # Each consumer reads a Service's connectAddress from the scheduler. Whether a
 # Task's container reaches it depends on that address and on the Task
@@ -88,7 +90,7 @@
 #            at the same paths, after path mapping. The Session Working
 #            Directory is always mounted.
 #   Gpus     The value for `docker run --gpus`, such as "all". Empty means no
-#            GPUs. Both containers of a Service Session get it.
+#            GPUs. Every container the Environment starts gets it.
 #   Network  "bridge" or "host", for the Session's containers.
 #
 # A Step or a Service configures it with, for example:
@@ -238,7 +240,7 @@ environment:
         - "{{Env.File.Run}}"
         - "{{Env.File.Common}}"
         - "--grace"
-        - "{{ min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) }}"
+        - "{{ min(570, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) }}"
         - "--image"
         - "{{Env.Param.Image}}"
         - "--gpus"
@@ -256,7 +258,7 @@ environment:
         timeout: "{{WrappedAction.Timeout}}"
         cancelation:
           mode: NOTIFY_THEN_TERMINATE
-          notifyPeriodInSeconds: "{{ min(600, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10) }}"
+          notifyPeriodInSeconds: "{{ min(600, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 30) }}"
       onWrapServiceHealthCheck:
         command: bash
         args:
@@ -288,7 +290,7 @@ environment:
         - "{{Env.File.Run}}"
         - "{{Env.File.Common}}"
         - "--grace"
-        - "{{ min(590, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) }}"
+        - "{{ min(570, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0)) }}"
         - "--image"
         - "{{Env.Param.Image}}"
         - "--gpus"
@@ -303,7 +305,7 @@ environment:
         timeout: "{{WrappedAction.Timeout}}"
         cancelation:
           mode: NOTIFY_THEN_TERMINATE
-          notifyPeriodInSeconds: "{{ min(600, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 10) }}"
+          notifyPeriodInSeconds: "{{ min(600, (WrappedAction.Cancelation.NotifyPeriodInSeconds if WrappedAction.Cancelation.NotifyPeriodInSeconds != None else 0) + 30) }}"
       onWrapDaemonHealthCheck:
         command: bash
         args:
@@ -448,6 +450,9 @@ environment:
             trap '' TERM INT
             if [ -n "$CID" ]; then
                 docker container stop --time "$GRACE" "$CID" >/dev/null 2>&1 || true
+                # A stop before the container runs does nothing, and a start
+                # still on its way would then run it; removing it prevents that.
+                docker container rm --force "$CID" >/dev/null 2>&1 || true
             fi
             exit 143
         }
@@ -516,7 +521,11 @@ environment:
         # while the container runs. --init makes the command's exit end the
         # container, and with it everything the command started.
         CID="$(docker container create "${RUN_ARGS[@]}" "$IMAGE" "$@")"
-        docker container start --attach "$CID" </dev/null &
+        # The client runs in a session of its own: it forwards signals to the
+        # container, and the notice to this script's process group would
+        # otherwise reach the wrapped process twice, or before a SIGKILL that
+        # its cancelation method asks for alone.
+        setsid docker container start --attach "$CID" </dev/null &
         wait "$!"
     - name: Exit
       type: TEXT
