@@ -5,7 +5,7 @@ Conformance tests for the draft `CONTROL_FLOW` extension defined in
 [RFC 0012 — Step Output Variables](../../../rfcs/0012-step-output-variables.md), and
 [RFC 0013 — Step Loops](../../../rfcs/0013-step-loops.md).
 
-> **Status.** There are 664 tests: 4 in `env_templates`, 332 in `job_templates`, and 328
+> **Status.** There are 665 tests: 4 in `env_templates`, 332 in `job_templates`, and 329
 > in `jobs`. Every Job Template that lists `CONTROL_FLOW` lists `ENV_PARAMS`, except
 > `1.1--control-flow-without-env-params`, because a Job Template that lists `CONTROL_FLOW`
 > must also list `ENV_PARAMS` and `EXPR` (RFC 0011 Design Choice 13). The `CONTROL_FLOW`
@@ -68,7 +68,9 @@ and its section.
   has a defined result, other JSON coercions implied by EXPR §1.2.3, `null`/objects/`NaN`/
   `Infinity`, the `<Directive>` grammar (whitespace placement, case-sensitive names, empty
   payload, line must begin with the prefix), CRLF and stderr, UTF-8, the 64 KiB line
-  floor (a line of exactly 65,536 bytes), logging of valid and invalid directives, and cancel-at-once on an invalid directive.
+  floor (a line of exactly 65,536 bytes), logging of valid and invalid directives,
+  cancel-at-once on an invalid directive, and a directive not yet processed when the command
+  exits, which satisfies `ONCE`.
 - **`@<FilePath>` values** (`jobs/3.7.1--file-*`): relative and absolute paths inside the
   Working Directory, BOM and multi-line JSON, trailing-whitespace trimming, escapes via an
   absolute path, `..`, or a symbolic link, missing file, directory, not exactly one JSON

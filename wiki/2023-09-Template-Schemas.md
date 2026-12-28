@@ -2452,17 +2452,17 @@ Where:
    32 characters.
 6. Constraint properties — Checked against each value as the Task reports it, so under `collect: LAST` every reported
    value must satisfy them. A value that violates one fails the Task. For `collect: APPEND`, `item` constraints and
-   `maxLength` are checked as each element is reported, and `minLength` when the Task's action exits. Only the
-   properties the definition declares are checked: a default implied by a job parameter definition, such as the
-   1024-character `maxLength` of a `RANGE_EXPR` parameter, does not apply. The `default` and `userInterface` properties
-   of job parameter definitions are not available. A `RANGE_EXPR` value's *minLength* and *maxLength* are checked
-   against both the value as reported and its canonical form, the rule that
-   [§2.10](#210-jobrangeexprparameterdefinition-extension-expr) gives a `RANGE_EXPR` Job Parameter in a document that
-   lists `ENV_PARAMS`, which a Job Template that lists `CONTROL_FLOW` does. The same holds for the values of Job outputs
-   ([2.17](#217-joboutputdefinition-extension-control_flow)) and of loop variables and loop outputs
-   ([3.8.2](#382-loopvariabledefinition), [3.8.3](#383-loopoutputvariabledefinition)), whose value as written is the
-   string their format string resolves to, except that a single `{{ }}` expression whose result is a `range_expr` has
-   only its canonical form, as [§4.5](#45-environmentparameterdefinition-extension-env_params) item 4 says for a
+   `maxLength` are checked as each element is reported, and `minLength` after the command of the Task's action exits
+   successfully (see [3.7.1](#371-reporting-output-values)). Only the properties the definition declares are checked: a
+   default implied by a job parameter definition, such as the 1024-character `maxLength` of a `RANGE_EXPR` parameter,
+   does not apply. The `default` and `userInterface` properties of job parameter definitions are not available. A
+   `RANGE_EXPR` value's *minLength* and *maxLength* are checked against both the value as reported and its canonical
+   form, the rule that [§2.10](#210-jobrangeexprparameterdefinition-extension-expr) gives a `RANGE_EXPR` Job Parameter
+   in a document that lists `ENV_PARAMS`, which a Job Template that lists `CONTROL_FLOW` does. The same holds for the
+   values of Job outputs ([2.17](#217-joboutputdefinition-extension-control_flow)) and of loop variables and loop
+   outputs ([3.8.2](#382-loopvariabledefinition), [3.8.3](#383-loopoutputvariabledefinition)), whose value as written is
+   the string their format string resolves to, except that a single `{{ }}` expression whose result is a `range_expr`
+   has only its canonical form, as [§4.5](#45-environmentparameterdefinition-extension-env_params) item 4 says for a
    computed value.
 
 Constraints:
@@ -2522,12 +2522,12 @@ the chunk being run, not merely of the parameter's whole range. In a Step that d
 literal, its integer elements are checked at template validation (a range expression cannot repeat a value); format
 string elements and computed ranges are checked when the parameter space is materialized, where a duplicate fails the
 Step (or fails Job creation, if that is when it is materialized). In any other Step a `<TaskSelector>` is not allowed.
-Collect modes, constraint properties, and the size limit apply to each Task of the chunk separately, and when the action
-exits successfully each Task must have its required values; if any Task doesn't, or the action fails, the whole chunk
-fails and no Task of it commits any output; a Task of the chunk that had already succeeded keeps its earlier state and
-values. In a Step whose *onFailure* is `CONTINUE`, each Task of the failed chunk that had not already succeeded has
-failed, so once that failure is final its `TaskFailed` is `true`, even if its own work finished before the chunk failed,
-including when the action is canceled for an invalid directive
+Collect modes, constraint properties, and the size limit apply to each Task of the chunk separately, and after the
+action's command exits successfully each Task must have its required values; if any Task doesn't, or the action fails,
+the whole chunk fails and no Task of it commits any output; a Task of the chunk that had already succeeded keeps its
+earlier state and values. In a Step whose *onFailure* is `CONTINUE`, each Task of the failed chunk that had not already
+succeeded has failed, so once that failure is final its `TaskFailed` is `true`, even if its own work finished before the
+chunk failed, including when the action is canceled for an invalid directive
 ([3.9](#39-continuing-after-task-failures-extension-control_flow)); a chunk that a user cancels, or that is canceled
 with its Step or Job, including because the Job has failed, has its Tasks canceled instead, and they are not caught (for
 a canceled retry of caught Tasks, see [3.9](#39-continuing-after-task-failures-extension-control_flow) item 2, and for a
@@ -2570,8 +2570,9 @@ under `APPEND`, the larger of its reported bytes and the [JSON
 serialization](#217-joboutputdefinition-extension-control_flow) of its stored form counts. When reading an `@` file, the
 runtime reads at most as many bytes as remain of that limit (not counting the current value of a `LAST` output that the
 directive replaces), plus one to detect a file that exceeds it. The render management system should encourage authors to
-declare `maxLength` on list outputs that feed a parameter space, and on `APPEND` outputs. The Task also fails if, when
-the action exits, a `ONCE` or `LAST` output has no value or an `APPEND` output has fewer elements than its *minLength*.
+declare `maxLength` on list outputs that feed a parameter space, and on `APPEND` outputs. The Task also fails if, after
+its action's command exits successfully, a `ONCE` or `LAST` output has no value or an `APPEND` output has fewer elements
+than its *minLength*; the runtime makes this check when it stops reading the action's output, as described below.
 In a Job that lists `CONTROL_FLOW`, a directive printed by any action of the Job Template other than the `onRun` of a
 Task of a Step that declares *outputVariables* cancels and fails that action. Under `WRAP_ACTIONS`, a line from a wrap
 hook counts as output of the action it runs in place of, so `onWrapTaskRun` reports the Task's outputs whichever
@@ -2584,6 +2585,21 @@ sets a declared output, or fails the Task if it is invalid, such as one that nam
 it has no outputs, including when the Step's *onFailure* catches the failure. Like the other messages, a directive line
 appears in the action's log by default. A runtime option to hide recognized messages may hide a valid directive, but an
 invalid one always stays in the log with the error.
+
+In a Job that lists `CONTROL_FLOW`, after the command of any action of the Job Template exits (under `WRAP_ACTIONS`, the
+command of the wrap hook that runs in its place), the runtime processes at least every line written to the action's
+streams before the command exited, by the command or by any process it started. It can do this by processing every line
+it has received and every line still waiting in the streams when it sees the command exit. This processing is not cut
+short at the 10 seconds of [5](#5-action), but the action's timeout applies. The runtime may then keep reading each
+stream until its end of file, but no later than 10 seconds after the command exits, as [5](#5-action) allows, and checks
+a Task's required values when it stops reading. If it reaches a stream's end of file, that stream's bytes after its last
+line terminator are processed as a final line; if it stops for any other reason, they are ordinary output and are not
+recognized as a directive. Reading to end of file is optional, so a template must not rely on a directive with no line
+terminator at the end of its output. A directive read after the command exits is processed like any other, except that
+an invalid one fails the action at once and reading stops; the command has already exited, so the runtime does not
+cancel it, and what happens to any descendant still running follows [5](#5-action). A timeout during this reading fails
+the action, and a cancel during it cancels the action whatever directives are read after it. A template must not rely on
+a directive that a descendant of the command prints after the command exits.
 
 An implementation's limit on the total size of output values over a Step's Tasks, or on output values over several Steps
 or the whole Job, or any limit that counts output values together with other values, must not, on account of the output
@@ -3767,6 +3783,8 @@ command's STDOUT or STDERR stream. An implementation may drain output that is al
 after the command exits, but must then complete the Action without waiting for descendants to close inherited streams.
 The Action's timeout continues to apply during this drain. Whether a descendant remains running is governed by the host's
 process-management policy; a template that relies on one must arrange its lifecycle and cleanup explicitly.
+In a Job that lists `CONTROL_FLOW`, for an action of the Job Template, [3.7.1](#371-reporting-output-values) requires
+the output written before the command exits to be processed in full, even past these 10 seconds.
 
 ### 5.1. `<CommandString>`
 

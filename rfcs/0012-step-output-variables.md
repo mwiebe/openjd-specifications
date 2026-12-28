@@ -610,8 +610,9 @@ has its own outputs. A directive says which Task it is for with a `<TaskSelector
    range.
 2. **Per Task.** Collect modes, constraint properties, and the size limit of [Limits](#limits) apply to each Task's
    values separately: under `ONCE`, `RenderTimeS[12]` may be reported once and `RenderTimeS[13]` once. When the
-   Action exits successfully, every Task in the chunk must have each of its `ONCE` and `LAST` outputs, and each of its
-   `APPEND` outputs meets its `minLength`.
+   Action's command exits successfully, the exit check ([Processing a directive](#processing-a-directive)) requires
+   every Task in the chunk to have each of its `ONCE` and `LAST` outputs, and each of its `APPEND` outputs to meet its
+   `minLength`.
 3. **The chunk is one attempt.** If the Action fails, is canceled, or times out, a directive is invalid, or the exit
    check of item 2 fails for any Task of the chunk, the whole chunk fails (or, if a user canceled it or it was canceled
    with its Step or Job, including by the scheduler because the Job has failed, is canceled; see below) and no Task in
@@ -677,9 +678,33 @@ directive is invalid if:
 11. it has no `<TaskSelector>` in a Step with a `CHUNK[INT]` parameter, has one in any other Step, or names a value
     that is not in the chunk being run.
 
-When the Action exits successfully, the runtime also checks that every `ONCE` and `LAST` output has a value and that
-every `APPEND` output's list satisfies its `minLength`, for each Task of a chunk. A missing value or a list that is too
-short fails the Task.
+When the Action's command exits successfully and the runtime has stopped reading its output (see below), the runtime
+also checks that every `ONCE` and `LAST` output has a value and that every `APPEND` output's list satisfies its
+`minLength`, for each Task of a chunk. This is the *exit check*. A missing value or a list that is too short fails the
+Task.
+
+**After the command exits.** [Template Schemas
+§5](https://github.com/OpenJobDescription/openjd-specifications/wiki/2023-09-Template-Schemas#5-action) completes an
+Action when its direct command exits, and says: "An implementation may drain output that is already in flight for at
+most 10 seconds after the command exits, but must then complete the Action without waiting for descendants to close
+inherited streams. The Action's timeout continues to apply during this drain." A Task's last line is often its
+directive, and the runtime may not have processed it yet when the command exits. So in a Session of a `CONTROL_FLOW`
+Job, after the command of any Action of the Job Template exits (under `WRAP_ACTIONS`, the command of the wrap hook that
+runs in its place), the runtime processes at least every line written to the Action's streams before the command exited,
+by the command or by any process it started. It can do this by processing every line it has received and every line in
+the bytes still waiting in the streams when it sees the command exit (the count that `FIONREAD` or `PeekNamedPipe`
+reports). This processing is not cut short at 10 seconds, but the Action's timeout applies. The runtime may then keep
+reading each stream until its end of file, but no later than 10 seconds after the command exits, and it runs the exit
+check when it stops reading. If it reaches a stream's end of file, that stream's bytes after its last line terminator
+are processed as a final line; if it stops for any other reason, they are ordinary output and are not recognized as a
+directive. Reading to end of file is optional, so a template must not rely on a directive with no line terminator at the
+end of its output. Output read after the command exits is output of the Action, and the runtime processes a directive on
+it as above. An invalid one fails the Action (for a Task's `onRun`, the Task's attempt) at once and the runtime stops
+reading; the command has already exited, so the runtime does not cancel it, and what happens to any descendant still
+running follows §5. If the Action's timeout expires during this reading, the Action times out, and a Task's attempt has
+no outputs. If the Action is canceled during it, the Action is canceled, and a directive read after the cancel does not
+change that. Output that a descendant of the command writes after the command exits is read only if it arrives before
+the runtime stops reading, so a template must not rely on a directive that a descendant prints after the command exits.
 
 If the attempt fails for any reason, including an invalid directive, a missing value, or an `onRun` action that
 fails, is canceled, or times out, it has no outputs. Values from it that the runtime has already forwarded are
@@ -959,8 +984,10 @@ is evaluated then.
 
 **As Actions run** (by the runtime, as it reads each line of an Action's output in a Session of a `CONTROL_FLOW` Job): the rules of
 [Processing a directive](#processing-a-directive), including type conversion, constraint properties, collect modes,
-`@` file paths, reverse mapping of `PATH` values, and the limits; and when `onRun` exits successfully, that every `ONCE` and `LAST` output has a value
-and every `APPEND` list meets its `minLength` (for each Task of a chunk).
+`@` file paths, reverse mapping of `PATH` values, and the limits; and the exit check, when the command of `onRun` exits
+successfully and the runtime has stopped reading its output ([Processing a directive](#processing-a-directive), *After
+the command exits*), that every `ONCE` and `LAST` output has a value and every `APPEND` list meets its `minLength` (for
+each Task of a chunk).
 
 **On re-run** (by the scheduler): the rules of [Retries and re-runs](#retries-and-re-runs).
 
@@ -1016,8 +1043,11 @@ The full survey, with per-system notes and references, is in
   mode; for `@`, open the file with the Action user's access, check that the opened file is inside the Session's
   Working Directory, and read it up to the remaining limit; convert and check the value against the Step's
   declarations; and report the value through a new callback so that the application running
-  the Session can forward it at once. At exit, check for missing values and return the collected values with the Task
-  result. The Session must be given the Step's output declarations along with its script, whether the Job lists
+  the Session can forward it at once. After the command exits, process every line already received or still waiting in
+  the streams, without the 10-second cap on the drain, optionally read on to end of file for at most 10 seconds, then
+  check for missing values ([Processing a directive](#processing-a-directive), *After the command exits*) and return
+  the collected values with the Task result. The Session must be given the Step's output declarations along with its
+  script, whether the Job lists
   `CONTROL_FLOW`, and for each Environment it enters, whether the Job Template or an Environment Template defines it. A runtime that runs
   Actions as another user reads `@` files through its cross-user helper. One existing behavior must change: openjd-rs
   truncates over-long lines silently in four places (`truncate_line` in `crates/openjd-sessions/src/subprocess.rs`,
@@ -1056,6 +1086,19 @@ and because it would make the value depend on whatever the file held at exit rat
 Letting the Action run to the end and failing it then would let a long render finish after its outputs were already
 known to be unusable. Rejected: the runtime cancels at once, which saves the rest of the run and makes the outcome the
 same in every runtime.
+
+### Running the exit check as soon as the command exits
+
+Running the exit check at the moment the command exits would ignore a directive the command printed just before it
+exited that the runtime had not yet processed. Rejected: a script's last line is often its directive, so whether a
+`ONCE` output had a value would depend on scheduling, and the same Task would succeed in one run and fail in the next.
+
+### Reading until end of file before the exit check
+
+Running the exit check only at end of file on the Action's streams would count every directive any descendant prints.
+Rejected: a descendant that inherits the streams can hold them open indefinitely, and Template Schemas §5 forbids
+extending the Action for it. The runtime processes everything written before the command exited, and may read output
+written after it only within the drain that §5 allows.
 
 ### A separate `TASK_METRICS` extension with an `openjd_metric:` directive
 

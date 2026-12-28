@@ -1,0 +1,44 @@
+# RFC 0012 §Processing a directive, "After the command exits": the runtime processes every
+# line the command wrote before it exited, and runs the ONCE exit check only then. The
+# command writes 60,000 empty lines and then the directive in one write (60,024 bytes) and
+# exits at once. On Linux the write fits in the default 64 KiB pipe buffer, and a runtime
+# takes longer to process and log the lines than the command takes to exit, so the
+# directive is usually not yet processed when the command exits; a runtime that ran the
+# exit check at that moment would fail the Task for a missing value. With a smaller pipe
+# buffer the write blocks until the runtime has read most of the lines, so the test still
+# passes but checks less. No descendant holds the streams open, so the test does not
+# depend on how long the runtime drains output after the command exits.
+template:
+  specificationVersion: jobtemplate-2023-09
+  extensions:
+  - EXPR
+  - ENV_PARAMS
+  - CONTROL_FLOW
+  name: TestJob
+  steps:
+  - name: P
+    outputVariables:
+    - name: V
+      type: INT
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            import os; os.write(1, b'\n' * 60000 + b'openjd_output_var: V=42\n'); os._exit(0)
+  - name: C
+    dependencies:
+    - dependsOn: P
+    script:
+      actions:
+        onRun:
+          command: python
+          args:
+          - -c
+          - |-
+            import json; print('GOT:' + json.dumps(json.loads({{repr_py(repr_json(Steps.P.Output.V))}})))
+expected:
+  output:
+  - GOT:42
