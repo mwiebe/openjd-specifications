@@ -1,0 +1,21 @@
+# Constraint 4: `BB` is not the name of a defined task parameter, and B does not
+# occur. The expression has two distinct names for two parameters.
+# conformance: xfail(openjd-py, reason="openjd-model 0.13.0 compares the number of distinct combination names with the number of task parameters, not the names, so openjd-cli 0.8.0 accepts this template")
+specificationVersion: jobtemplate-2023-09
+name: TestJob
+steps:
+- name: Step1
+  parameterSpace:
+    taskParameterDefinitions:
+    - name: A
+      type: INT
+      range: [1, 2]
+    - name: B
+      type: INT
+      range: [1, 2]
+    combination: "A * BB"
+  script:
+    actions:
+      onRun:
+        command: echo
+        args: ["test"]
