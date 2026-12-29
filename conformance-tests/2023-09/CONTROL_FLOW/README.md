@@ -616,6 +616,6 @@ uv run conformance-tests/run_openjd_cli_tests.py 2023-09/CONTROL_FLOW/jobs
 # Run the tests whose names contain "chunk"
 uv run conformance-tests/run_openjd_cli_tests.py '*/CONTROL_FLOW/*/*chunk*'
 
-# Run every test, including the other unreleased extensions
+# Run every test, including those of every unreleased extension
 uv run conformance-tests/run_openjd_cli_tests.py --include-unreleased
 ```

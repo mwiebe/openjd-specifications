@@ -1,3 +1,4 @@
+# conformance: xfail(openjd-py, reason="openjd-cli 0.8.0 does not support the ENV_PARAMS extension, so it rejects a template that lists it")
 # Template Schemas §7.4.2 (RFC 0010): in an entry whose enableIf is not known at template validation, a failure
 # that depends on a value is not reported before the Job is created. "{{ 1 // 0 }}" fails only if the entry is enabled,
 # so the template is valid. The same value in an entry with no enableIf fails for every input, and should be rejected

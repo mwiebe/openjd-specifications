@@ -1,3 +1,4 @@
+# conformance: xfail(openjd-py, reason="openjd-cli 0.8.0 does not support the ENV_PARAMS extension, so it rejects a template that lists it")
 # Template Schemas §7.4.2 (RFC 0010): a failure that depends on a value is not reported in a default that no
 # Step is known to take. "{{ 1 // 0 }}" in an Environment Template validated alone is valid; a Job whose Step takes it
 # is rejected when it is created.

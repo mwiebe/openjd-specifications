@@ -1,3 +1,4 @@
+# conformance: xfail(openjd-py, reason="openjd-cli 0.8.0 does not support the ENV_PARAMS extension, so it rejects a template that lists it")
 # Template Schemas §7.4.2 (RFC 0010): a failure that depends on a value is not reported before the Job is created in a
 # Step's value for an Environment that may be disabled for it, since Job creation does not check the effective values
 # of an Environment that is disabled for the Step (§3.2.2 item 3). Lic's own enableIf is not known, so the entry value

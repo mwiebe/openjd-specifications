@@ -1,3 +1,4 @@
+# conformance: xfail(openjd-py, reason="openjd-cli 0.8.0 does not support the ENV_PARAMS extension, so it rejects a template that lists it")
 # Template Schemas §7.4.2 (RFC 0010): in a disabled entry, a failure other than a parse error, a name that
 # resolves nowhere or an exceeded budget is not reported. "{{ int('x') }}" for the INT parameter N fails to convert,
 # but the entry has enableIf: false, so the template is valid.
