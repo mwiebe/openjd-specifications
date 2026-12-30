@@ -5,13 +5,14 @@ Conformance tests for the draft `CONTROL_FLOW` extension defined in
 [RFC 0012 — Step Output Variables](../../../rfcs/0012-step-output-variables.md), and
 [RFC 0013 — Step Loops](../../../rfcs/0013-step-loops.md).
 
-> **Status.** There are 665 tests: 4 in `env_templates`, 332 in `job_templates`, and 329
+> **Status.** There are 667 tests: 4 in `env_templates`, 334 in `job_templates`, and 329
 > in `jobs`. Every Job Template that lists `CONTROL_FLOW` lists `ENV_PARAMS`, except
 > `1.1--control-flow-without-env-params`, because a Job Template that lists `CONTROL_FLOW`
 > must also list `ENV_PARAMS` and `EXPR` (RFC 0011 Design Choice 13). The `CONTROL_FLOW`
-> prototype of openjd-rs, built on its `ENV_PARAMS` prototype, passes every test here. No
-> released implementation supports `CONTROL_FLOW` yet. The `ENV_PARAMS` prototype of
-> openjd-rs checked the `ENV_PARAMS` parts of the new Environment tests whose only other
+> prototype of openjd-rs, built on its `ENV_PARAMS` prototype, passes every test here
+> except `job_templates/2.17--200-outputs-feature-bundle-1`, since it still allows at most
+> 50 job outputs with `FEATURE_BUNDLE_1`. No released implementation supports
+> `CONTROL_FLOW` yet. The `ENV_PARAMS` prototype of openjd-rs checked the `ENV_PARAMS` parts of the new Environment tests whose only other
 > `CONTROL_FLOW` feature is a Step's `enableIf` that reads Job Parameters: with
 > `CONTROL_FLOW` and that `enableIf` removed, it reports every check that the test defers
 > for a Step not known to be enabled, and with that Step removed, the rest of the Job
@@ -270,17 +271,19 @@ and its section.
   (`3.8--loop-environment-entry`, `4--body-step-entry`), and `Job.EnvNames` may be read by the
   fields `CONTROL_FLOW` adds (`3--job-envnames-in-control-flow-fields`,
   `jobs/3--enableif-reads-job-envnames`).
-- **Job outputs** (`*2.17--*`): count and name rules, separate namespace from parameters,
-  `LIST[LIST[INT]]`, any Step readable without a dependency, path rules (`RawParam`,
-  `RawOutput`, and `TaskRawParam` allowed; `Param` of `PATH` and `LIST[PATH]` parameters
-  and `TaskParam` of a `PATH` Task parameter forbidden), other forbidden symbols, type and
-  `collect`, a literal *value* that breaks its own constraints
-  (`job_templates/2.17--literal-value-breaks-constraint`); at run time, failures at Job
-  creation and after a Step fail the run, valid or `null` job outputs don't, and job
-  outputs totaling exactly 1 MiB are accepted; a `RANGE_EXPR` job output's `minLength` and
-  `maxLength` are checked against both its value as written and its canonical form, and a
-  single `{{ }}` expression whose result is a `range_expr` has only its canonical form
-  (`jobs/2.17--job-output-range-expr-*`).
+- **Job outputs** (`*2.17--*`): at most 50 job outputs, or 200 with `FEATURE_BUNDLE_1`, as
+  for job parameters (`job_templates/2.17--50-outputs`, `2.17--51-outputs`,
+  `2.17--200-outputs-feature-bundle-1`, `2.17--201-outputs-feature-bundle-1`), name rules,
+  separate namespace from parameters, `LIST[LIST[INT]]`, any Step readable without a
+  dependency, path rules (`RawParam`, `RawOutput`, and `TaskRawParam` allowed; `Param` of
+  `PATH` and `LIST[PATH]` parameters and `TaskParam` of a `PATH` Task parameter
+  forbidden), other forbidden symbols, type and `collect`, a literal *value* that breaks
+  its own constraints (`job_templates/2.17--literal-value-breaks-constraint`); at run
+  time, failures at Job creation and after a Step fail the run, valid or `null` job
+  outputs don't, and job outputs totaling exactly 1 MiB are accepted; a `RANGE_EXPR` job
+  output's `minLength` and `maxLength` are checked against both its value as written and
+  its canonical form, and a single `{{ }}` expression whose result is a `range_expr` has
+  only its canonical form (`jobs/2.17--job-output-range-expr-*`).
 - **Continuing after Task failures** (`job_templates/1.1--onfailure-*`, `3--onfailure-*`,
   `3.8--*onfailure*`, `3.8.4--loop-*taskfailed*`, `7.3.1--taskfailed-*`, `jobs/3.9--*`,
   `jobs/3.8.5--continue-*`, `jobs/2.17--*-caught-step-output*`; RFC 0011 §Continuing after

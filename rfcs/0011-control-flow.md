@@ -1144,7 +1144,7 @@ the computed DAG of U2 requires (see
 A job output is declared at the Job level with a *value* expression, and is never written by a Task. GitHub Actions
 reusable workflows (`outputs.<name>.value`), Tekton Pipeline `results`, CWL workflow `outputs` (`outputSource`), and
 Argo workflow outputs all take this shape. It keeps one reporting mechanism, `openjd_output_var:`, and makes the Job
-one more consumer of Step outputs, with the reductions of EXPR available to it. Three further choices:
+one more consumer of Step outputs, with the reductions of EXPR available to it. Four further choices:
 
 * **Evaluated as soon as possible**, one output at a time, so a user interface can show `VideoCount` long before the
   renders that follow it finish. An output that reads only job parameters, such as the results directory, is known
@@ -1155,6 +1155,11 @@ one more consumer of Step outputs, with the reductions of EXPR available to it. 
 * **Not a symbol in the template.** Nothing in a Job runs after its outputs are known, so no format string can use
   them. They are for callers, including a future mechanism that feeds one Job's outputs into another's parameters,
   for which the shared type vocabulary is the point.
+* **The same count limit as job parameters.** Job outputs are the Job's typed results, as job parameters are its
+  typed inputs, so a Job Template may declare 50 of each, or 200 with `FEATURE_BUNDLE_1`. A Job that takes many inputs
+  can then report as many results. RFC 0010's Environment parameters stay at 50 with `FEATURE_BUNDLE_1`, because they
+  are internal to an Environment and no caller of the Job supplies or reads them. The 1 MiB floor on the total size of
+  job output values ([Job outputs](#job-outputs) item 7) does not change with the count.
 
 ### 10. Step input binding is progressive, and records facts rather than states
 
@@ -1490,7 +1495,9 @@ must also list `ENV_PARAMS` and `EXPR` (see [Extension name and dependencies](#e
   for the submitter and other callers to read. See [`<JobOutputDefinition>`](#joboutputdefinition) and
   [Job outputs](#job-outputs). Constraints:
     1. Minimum number of elements: If provided, then this list must contain at least one element.
-    2. Maximum number of elements: 50, whatever extensions are enabled.
+    2. Maximum number of elements: 50, or 200 with the `FEATURE_BUNDLE_1` extension, the same as for
+       *parameterDefinitions* (see [Design Choice 9](#9-job-outputs-are-expressions-over-step-outputs)). The total
+       size of the job output values is limited separately ([Job outputs](#job-outputs) item 7).
     3. No two elements in this list may have the same value for the `name` property. Job output names and job
        parameter names are separate namespaces, so a job output may have the same name as a job parameter.
 
@@ -2559,8 +2566,10 @@ an expression over the Job's parameters and its Steps' outputs. A Task never wri
    built from a `STRING`, which EXPR converts implicitly to `path`, is whatever that string holds, so a path that a
    Task reports belongs in a `PATH` output variable. A caller can use it directly
    on the submitting host, for example to download or open the results.
-7. **Limits.** A scheduler MUST accept job output values totaling at least 1 MiB (1,048,576 bytes) per Job, measured
-   as their JSON serialization (see [Limits](#limits)), and MAY accept more. The total counts each job output's current
+7. **Limits.** A Job Template declares at most 50 job outputs, or 200 with `FEATURE_BUNDLE_1`, as it does job
+   parameters ([Job Template](#job-template) *jobOutputDefinitions* constraint 2). Separately, a scheduler MUST accept
+   job output values totaling at least 1 MiB (1,048,576 bytes) per Job, measured as their JSON serialization (see
+   [Limits](#limits)), and MAY accept more. The total counts each job output's current
    value, and an output with no value counts nothing. Exceeding its limit fails the Job, as in item 3.
 8. **Secrets.** Job outputs are stored and displayed, so they are not redacted and MUST NOT be used to pass secrets.
 
@@ -2713,10 +2722,11 @@ Every rule this RFC adds, and when it is checked. The rules of RFC 0012 and RFC 
    optional-typed expression that reads a conditional Step's `Steps.*` symbol, an `Output` or `RawOutput` symbol of a
    Step whose *onFailure* is `CONTINUE`, or a `while` loop's `LAST` output (RFC 0013), where EXPR discards `null`.
 8. The Step dependency graph is acyclic, as today.
-9. *jobOutputDefinitions*: 1 to 50 elements; names are unique `<Identifier>`s; types and constraint properties as for
-    *outputVariables*; each *value* type-checks against its type, made optional, and references only the symbols
-    [`<JobOutputDefinition>`](#joboutputdefinition) allows; in particular, it may read the `Steps.*` symbols of any Step
-    except a loop's body Step (see
+9. *jobOutputDefinitions*: 1 to 50 elements, or 1 to 200 with `FEATURE_BUNDLE_1`, while the 1 MiB total of job output
+    values is checked when they are evaluated ([Job outputs](#job-outputs) item 7); names are unique `<Identifier>`s;
+    types and constraint properties as for *outputVariables*; each *value* type-checks against its type, made
+    optional, and references only the symbols [`<JobOutputDefinition>`](#joboutputdefinition) allows; in particular, it
+    may read the `Steps.*` symbols of any Step except a loop's body Step (see
     [RFC 0013 §`Steps.*` in and around a loop](0013-step-loops.md#steps-in-and-around-a-loop)), and reads values whose
     type is or contains `path` only through `RawOutput` and `TaskRawParam`; and a *value* with no `{{ }}` converts to
     its type and satisfies its constraint properties ([`<JobOutputDefinition>`](#joboutputdefinition) item 5).

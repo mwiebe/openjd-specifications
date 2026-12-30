@@ -80,7 +80,9 @@ Where:
    Job Parameters and the Steps' output variables, which the render management system reports to the Job's
    submitter and other callers. See: [&lt;JobOutputDefinition&gt;](#217-joboutputdefinition-extension-control_flow).
       * Minimum number of elements: If provided, then this list must contain at least one element.
-      * Maximum number of elements: The list must not contain more than 50 elements.
+      * Maximum number of elements: The list must not contain more than 50
+      elements or 200 elements with the `FEATURE_BUNDLE_1` extension. The total size of the Job outputs' values is
+      limited separately ([&lt;JobOutputDefinition&gt;](#217-joboutputdefinition-extension-control_flow) item 7).
       * No two elements in this list may have the same value for the `name` property.
 8. *jobEnvironments* — An ordered list of the environments that are required to run Tasks in the Jobs created by this
    Job Template. These are entered in the order provided at the start of every Session for Tasks in the Job, and exited
@@ -1045,9 +1047,10 @@ The render management system handles Job outputs as follows:
    and 4).
 6. **Paths.** A `PATH` or `LIST[PATH]` Job output built from `PATH` values is in the submission path context. A value
    built from a `STRING` is whatever that string holds.
-7. **Limits.** An implementation must accept Job output values totaling at least 1 MiB (1,048,576 bytes) per Job,
-   measured as their JSON serialization (see below), and may accept more. The total counts each Job output's current
-   value, and an output with no value counts nothing.
+7. **Limits.** A Job Template declares at most 50 Job outputs, or 200 with the `FEATURE_BUNDLE_1` extension, as
+   for Job Parameters ([§1.1](#11-job-template) item 7). Separately, an implementation must accept Job output values
+   totaling at least 1 MiB (1,048,576 bytes) per Job, measured as their JSON serialization (see below), and may accept
+   more. The total counts each Job output's current value, and an output with no value counts nothing.
 8. **Secrets.** Job outputs are stored and displayed, so they are not redacted and must not be used to pass secrets.
 
 **Measuring a value's size.** Where this specification measures a value by its *JSON serialization* (Job outputs in
