@@ -2724,14 +2724,14 @@ Every rule this RFC adds, and when it is checked. The rules of RFC 0012 and RFC 
    optional-typed expression that reads a conditional Step's `Steps.*` symbol, an `Output` or `RawOutput` symbol of a
    Step whose *onFailure* is `CONTINUE`, or a `while` loop's `LAST` output (RFC 0013), where EXPR discards `null`.
 8. The Step dependency graph is acyclic, as today.
-9. *jobOutputDefinitions*: 1 to 50 elements, or 1 to 200 with `FEATURE_BUNDLE_1`, while the 1 MiB total of job output
-    values is checked when they are evaluated ([Job outputs](#job-outputs) item 7); names are unique `<Identifier>`s;
-    types and constraint properties as for *outputVariables*; each *value* type-checks against its type, made
-    optional, and references only the symbols [`<JobOutputDefinition>`](#joboutputdefinition) allows; in particular, it
-    may read the `Steps.*` symbols of any Step except a loop's body Step (see
-    [RFC 0013 §`Steps.*` in and around a loop](0013-step-loops.md#steps-in-and-around-a-loop)), and reads values whose
-    type is or contains `path` only through `RawOutput` and `TaskRawParam`; and a *value* with no `{{ }}` converts to
-    its type and satisfies its constraint properties ([`<JobOutputDefinition>`](#joboutputdefinition) item 5).
+9. *jobOutputDefinitions*: 1 to 50 elements, or 1 to 200 with `FEATURE_BUNDLE_1`; the 1 MiB total of job output values
+    is checked when they are evaluated ([Job outputs](#job-outputs) item 7); names are unique `<Identifier>`s; types and
+    constraint properties as for *outputVariables*; each *value* type-checks against its type, made optional, and
+    references only the symbols [`<JobOutputDefinition>`](#joboutputdefinition) allows; in particular, it may read the
+    `Steps.*` symbols of any Step except a loop's body Step (see [RFC 0013 §`Steps.*` in and around a
+    loop](0013-step-loops.md#steps-in-and-around-a-loop)), and reads values whose type is or contains `path` only
+    through `RawOutput` and `TaskRawParam`; and a *value* with no `{{ }}` converts to its type and satisfies its
+    constraint properties ([`<JobOutputDefinition>`](#joboutputdefinition) item 5).
 10. Template validation reports an error that it can compute in a Step's materialization expressions, such as, with
     `FEATURE_BUNDLE_1`, a *timeout* of `"{{1 - 1}}"`, whatever the Step's *enableIf*, a Step Environment's *enableIf*,
     and for a body Step the loop's *enableIf* and *while*. So that *timeout* is an error at template validation in a

@@ -1048,9 +1048,10 @@ The render management system handles Job outputs as follows:
 6. **Paths.** A `PATH` or `LIST[PATH]` Job output built from `PATH` values is in the submission path context. A value
    built from a `STRING` is whatever that string holds.
 7. **Limits.** A Job Template declares at most 50 Job outputs, or 200 with the `FEATURE_BUNDLE_1` extension
-   ([§1.1](#11-job-template) item 7), as for Job Parameters (item 6). Separately, an implementation must accept Job
-   output values totaling at least 1 MiB (1,048,576 bytes) per Job, measured as their JSON serialization (see below),
-   and may accept more. The total counts each Job output's current value, and an output with no value counts nothing.
+   ([§1.1](#11-job-template) item 7), as §1.1 item 6 allows for Job Parameters. Separately, an implementation must
+   accept Job output values totaling at least 1 MiB (1,048,576 bytes) per Job, measured as their JSON serialization (see
+   below), and may accept more. The total counts each Job output's current value, and an output with no value counts
+   nothing.
 8. **Secrets.** Job outputs are stored and displayed, so they are not redacted and must not be used to pass secrets.
 
 **Measuring a value's size.** Where this specification measures a value by its *JSON serialization* (Job outputs in
