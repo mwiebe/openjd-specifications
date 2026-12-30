@@ -2457,15 +2457,16 @@ let:
 ### Limits
 
 Limits on output values, which a producer's Tasks report, are in [RFC 0012
-§Limits](0012-step-output-variables.md#limits), the limit on job output values is in [Job outputs](#job-outputs) item 7,
-and limits on loops, including how loops, body Steps, and their Tasks count toward the limits below, are in [RFC 0013
-§Limits](0013-step-loops.md#limits). RFC 0010's limits apply unchanged. Its limits on values and combined host
-requirements apply to each body Step instance as to a Step, and are checked when [`<Environment>`](#environment) items 3
-and 5 say. An implementation that limits a Step's *dependencies* must accept at least 50 `environment:` entries besides
-its entries that name Steps (its Template Schemas §3 *dependencies*). A STRING or PATH effective value, and each element
-of a LIST[STRING] or LIST[PATH] one, is at most 1024 characters where the Environment is not disabled for the Step (its
-Template Schemas §4.5 item 5). An implementation's limit on the distinct capabilities that a Step's combined host
-requirements name is at least 50 (its Template Schemas §3.3.3). This RFC adds two more:
+§Limits](0012-step-output-variables.md#limits), the limits on job outputs, their count and the total size of their
+values, are in [Job outputs](#job-outputs) item 7, and limits on loops, including how loops, body Steps, and their Tasks
+count toward the limits below, are in [RFC 0013 §Limits](0013-step-loops.md#limits). RFC 0010's limits apply unchanged.
+Its limits on values and combined host requirements apply to each body Step instance as to a Step, and are checked when
+[`<Environment>`](#environment) items 3 and 5 say. An implementation that limits a Step's *dependencies* must accept at
+least 50 `environment:` entries besides its entries that name Steps (its Template Schemas §3 *dependencies*). A STRING
+or PATH effective value, and each element of a LIST[STRING] or LIST[PATH] one, is at most 1024 characters where the
+Environment is not disabled for the Step (its Template Schemas §4.5 item 5). An implementation's limit on the distinct
+capabilities that a Step's combined host requirements name is at least 50 (its Template Schemas §3.3.3). This RFC adds
+two more:
 
 1. A scheduler MAY impose a maximum number of Tasks per Step, and MAY impose a maximum total number of Tasks per Job. A
    materialized parameter space that exceeds the Step limit, or that would take the Job's total over the Job limit, is
@@ -2569,8 +2570,9 @@ an expression over the Job's parameters and its Steps' outputs. A Task never wri
 7. **Limits.** A Job Template declares at most 50 job outputs, or 200 with `FEATURE_BUNDLE_1`, as it does job
    parameters ([Job Template](#job-template) *jobOutputDefinitions* constraint 2). Separately, a scheduler MUST accept
    job output values totaling at least 1 MiB (1,048,576 bytes) per Job, measured as their JSON serialization (see
-   [Limits](#limits)), and MAY accept more. The total counts each job output's current
-   value, and an output with no value counts nothing. Exceeding its limit fails the Job, as in item 3.
+   [Limits](#limits)), and MAY accept more. The total counts each job output's current value, and an output with no
+   value counts nothing. Job output values over the scheduler's size limit fail the Job, as in item 3; too many job
+   outputs is an error at template validation.
 8. **Secrets.** Job outputs are stored and displayed, so they are not redacted and MUST NOT be used to pass secrets.
 
 ```yaml
@@ -3007,8 +3009,9 @@ are in [RFC 0012 §Open Questions](0012-step-output-variables.md#open-questions)
 9. **`TASK_DEPENDENCIES` beside, not inside.** Adopted.
 10. **Standalone StepTemplates (#22).** Not replaced by this RFC. May a Step appended to a running Job reference
     `Steps.*`?
-11. **Job outputs.** Evaluated as soon as their inputs are known; a failure fails the Job; up to 50 per Job; not symbols
-    in the template. Should a later Job be able to take an earlier Job's outputs as parameters, and if so is that a
+11. **Job outputs.** Evaluated as soon as their inputs are known; a failure fails the Job; up to 50 per Job, or 200 with
+    `FEATURE_BUNDLE_1`, and at least 1 MiB of their values accepted ([Job outputs](#job-outputs) item 7); not symbols in
+    the template. Should a later Job be able to take an earlier Job's outputs as parameters, and if so is that a
     scheduler feature or part of OpenJD? Metaflow's `resume`, which runs a flow again from a failed step and reuses the
     earlier run's results for the steps before it, is a second use.
 12. **Progressive binding.** A pending Step's groups are evaluated as their inputs arrive, with *enableIf* first;

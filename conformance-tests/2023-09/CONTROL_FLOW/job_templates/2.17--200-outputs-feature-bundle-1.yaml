@@ -1,4 +1,4 @@
-# RFC 0011 §Job Template, jobOutputDefinitions constraint 2: at most 50, or 200 with FEATURE_BUNDLE_1.
+# RFC 0011 §Job Template, jobOutputDefinitions constraint 2: 50, or 200 with FEATURE_BUNDLE_1.
 # With FEATURE_BUNDLE_1, 200 is valid.
 specificationVersion: jobtemplate-2023-09
 extensions:

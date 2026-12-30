@@ -12,12 +12,13 @@ Conformance tests for the draft `CONTROL_FLOW` extension defined in
 > prototype of openjd-rs, built on its `ENV_PARAMS` prototype, passes every test here
 > except `job_templates/2.17--200-outputs-feature-bundle-1`, since it still allows at most
 > 50 job outputs with `FEATURE_BUNDLE_1`. No released implementation supports
-> `CONTROL_FLOW` yet. The `ENV_PARAMS` prototype of openjd-rs checked the `ENV_PARAMS` parts of the new Environment tests whose only other
-> `CONTROL_FLOW` feature is a Step's `enableIf` that reads Job Parameters: with
-> `CONTROL_FLOW` and that `enableIf` removed, it reports every check that the test defers
-> for a Step not known to be enabled, and with that Step removed, the rest of the Job
-> runs. The tests were written from the RFC text. If a test and the RFC disagree, the RFC
-> wins: fix the test, or raise the question on the RFC.
+> `CONTROL_FLOW` yet. The `ENV_PARAMS` prototype of openjd-rs checked the `ENV_PARAMS`
+> parts of the new Environment tests whose only other `CONTROL_FLOW` feature is a Step's
+> `enableIf` that reads Job Parameters: with `CONTROL_FLOW` and that `enableIf` removed,
+> it reports every check that the test defers for a Step not known to be enabled, and with
+> that Step removed, the rest of the Job runs. The tests were written from the RFC text.
+> If a test and the RFC disagree, the RFC wins: fix the test, or raise the question on the
+> RFC.
 
 ## What this extension does
 
