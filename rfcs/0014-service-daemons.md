@@ -2005,7 +2005,7 @@ The prototype is the [`service-daemons-prototype`](https://github.com/mwiebe/ope
 branch of [mwiebe/openjd-rs](https://github.com/mwiebe/openjd-rs), developed alongside this RFC. It is built on the
 [`service-extension`](https://github.com/mwiebe/openjd-rs/tree/service-extension) branch, which implements RFC 0009 (see
 [its Prototype section](0009-service.md#prototype)). At this RFC's head, the prototype is at
-[`a01f5e0f`](https://github.com/mwiebe/openjd-rs/commit/a01f5e0f27197f543dfb4b70ef1c7e3053306a98), on
+[`85087c27`](https://github.com/mwiebe/openjd-rs/commit/85087c2785c467ed810104c21c2cf4348ccc1243), on
 `service-extension` [`bd04e402`](https://github.com/mwiebe/openjd-rs/commit/bd04e402c4a49c0d900ae5e3ebb9d2d3b6c7ddc4).
 It implements `ENV_DAEMON` in `openjd-model`, `openjd-sessions`, and `openjd-cli`: template validation and Job creation
 of §4.6 to §4.6.3, and daemons in Task Sessions and Service Sessions, which `openjd run` runs. On Linux, its
@@ -2069,17 +2069,23 @@ These were hard to implement or are left open:
    leaves behind. On POSIX the prototype launches every action, a daemon's included, in a process group of its own, with
    `setsid`, or with a new process group for a daemon run as another user, as item 4 case 5 requires. When a daemon
    exits, the prototype ends the rest of its process group (on Windows, its process tree) and then reads the output as
-   [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 cases 1 to 4 say, with
-   three differences:
+   [§4.6](../wiki/2023-09-Template-Schemas.md#46-environment-daemons-extension-env_daemon) item 4 cases 1 to 4 say. The
+   read stops at the bytes the pipe held when the group was ended, counted with `FIONREAD` on POSIX and with
+   `PeekNamedPipe` on Windows, so output written after the count never counts as the instance's own. On Windows a
+   daemon's pipe is read on a thread that reads only bytes the pipe reports waiting and hands each chunk on as it reads
+   it, and it looks again at most 16 ms after it finds the pipe empty. At the exit the prototype reads the pipe dry
+   once, the bytes it reports then, behind what that thread has handed on, so the read takes all of them without
+   waiting, as on POSIX. The bytes that thread has already handed on are in hand, as item 4 case 1 says, and the
+   65,536 bytes of case 2 are counted past them. Where the bytes cannot be counted (on Windows, when the pipe cannot be
+   made), it reads the lines that come without a pause of 50 ms, for at most 5 s.
 
-   1. On Windows, for a daemon run as the runtime's own user, it does not count the bytes the pipe holds. It takes the
-      lines that come within 50 ms of each other, for 5 s in all, so it meets case 2's 65,536-byte minimum only for
-      output that comes without a pause.
-   2. On Windows, a daemon run as another user has its exit taken as any action's is, at its process's exit after
-      reading its output for at most 5 s more (see below), without ending its process tree, and all the output read
-      until then counts as the instance's own.
-   3. On POSIX, the read stops at the bytes it counted with `FIONREAD`, so output written after the count never counts
-      as the instance's own.
+   One difference on Windows is not settled. If `PeekNamedPipe` counts the data of a write still in progress when its
+   writer was ended, a read of those bytes, by the thread or at the exit, waits until the pipe gets more data or closes:
+   for as long as a process outside the tree holds the pipe open, or a process in it has not yet finished ending, since
+   the prototype does not wait for that. While it waits, the runtime does not act on the daemon at all, so neither
+   *onDaemonRun*'s *timeout* nor a cancel ends the wait. Item 4 case 2 reads without waiting. The prototype has not been
+   run on Windows to find out. At the exit it reads at most 65,536 bytes of the pipe, whatever `PeekNamedPipe` reports,
+   after those the thread has already handed on.
 
    A child that leaves the group survives (item 4 below). The messages in the output the prototype takes as the
    instance's own count as item 4 case 3 says. For the re-entry test, a probe's success counts too, including one whose
@@ -2091,12 +2097,13 @@ These were hard to implement or are left open:
       probe in progress then does not count even if it would succeed while the runtime cancels the instance. This
       differs from item 4.
 
-   A daemon that runs as another user goes through a helper process. On POSIX the helper watches the daemon's process,
-   takes its exit when the process exits, and then ends the group and reads as above. On Windows the helper takes the
-   exit when the process exits but reports it only once the output has closed or 5 s have passed, and two close events
-   may be taken in either order. This differs from §4.6 items 3 and 4, which take the exit when the process exits and
-   do not wait for the output: on that path a child that holds the output open keeps the daemon running in the
-   prototype's view for up to 5 s.
+   A daemon that runs as another user goes through a helper process, which takes the exit when the process exits (on
+   POSIX it watches the process; on Windows it asks every 50 ms or so, while the runtime reads its output promptly),
+   then ends the group or tree and reads as above. On Windows the helper gives the daemon a stderr pipe of its own, and
+   as §4.6 item 4 says of such a pipe, no line of it is taken as a message. Its exit read is tested on Linux. The
+   Windows paths, same user and through the helper, are built and checked for Windows with `clippy` on Linux, and their
+   tests that run only on Windows have not been run on a Windows host (item 4 below).
+
 3. **The cancel of every action.** Making a daemon's cancel follow its cancelation method changed how `openjd-sessions`
    cancels any action, in two ways its base does not have: after a `NOTIFY_THEN_TERMINATE` cancel the action's output is
    read until the end of its notify period rather than for 1 s after the cancel, and a later and shorter cancel still
@@ -2104,7 +2111,7 @@ These were hard to implement or are left open:
    holds its output, the action ends at most 5 s after the exit, where the base ends it 1 s after the cancel.
 4. **Processes left behind.** Cleaning up a Session kills each daemon's process group, including when the Session is
    dropped without cleanup, but a child that leaves the group, such as one started with `setsid`, is not killed. A
-   daemon that runs as another user, and the same paths on Windows and macOS, are not yet tested.
+   daemon that runs as another user, and the same paths on Windows and macOS, are not yet tested on those hosts.
 5. **Choices the specification leaves to implementations.** The prototype waits 250 ms before each relaunch of a
    daemon, which item 4 allows; `openjd run` backs off a Service's relaunches (none before the first, then 250 ms,
    doubling to at most 30 s), but not a daemon's. One record of the port numbers in use on the host is shared by
