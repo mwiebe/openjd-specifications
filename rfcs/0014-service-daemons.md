@@ -2005,7 +2005,7 @@ The prototype is the [`service-daemons-prototype`](https://github.com/mwiebe/ope
 branch of [mwiebe/openjd-rs](https://github.com/mwiebe/openjd-rs), developed alongside this RFC. It is built on the
 [`service-extension`](https://github.com/mwiebe/openjd-rs/tree/service-extension) branch, which implements RFC 0009 (see
 [its Prototype section](0009-service.md#prototype)). At this RFC's head, the prototype is at
-[`85087c27`](https://github.com/mwiebe/openjd-rs/commit/85087c2785c467ed810104c21c2cf4348ccc1243), on
+[`56362753`](https://github.com/mwiebe/openjd-rs/commit/56362753be43700518918cdd50797f8102fa3f96), on
 `service-extension` [`bd04e402`](https://github.com/mwiebe/openjd-rs/commit/bd04e402c4a49c0d900ae5e3ebb9d2d3b6c7ddc4).
 It implements `ENV_DAEMON` in `openjd-model`, `openjd-sessions`, and `openjd-cli`: template validation and Job creation
 of §4.6 to §4.6.3, and daemons in Task Sessions and Service Sessions, which `openjd run` runs. On Linux, its
@@ -2080,12 +2080,18 @@ These were hard to implement or are left open:
    made), it reads the lines that come without a pause of 50 ms, for at most 5 s.
 
    One difference on Windows is not settled. If `PeekNamedPipe` counts the data of a write still in progress when its
-   writer was ended, a read of those bytes, by the thread or at the exit, waits until the pipe gets more data or closes:
-   for as long as a process outside the tree holds the pipe open, or a process in it has not yet finished ending, since
-   the prototype does not wait for that. While it waits, the runtime does not act on the daemon at all, so neither
-   *onDaemonRun*'s *timeout* nor a cancel ends the wait. Item 4 case 2 reads without waiting. The prototype has not been
-   run on Windows to find out. At the exit it reads at most 65,536 bytes of the pipe, whatever `PeekNamedPipe` reports,
-   after those the thread has already handed on.
+   writer was ended, a read of those bytes waits until the pipe gets more data or closes: for as long as a process
+   outside the tree holds the pipe open, or a process in it has not yet finished ending, since the prototype does not
+   wait for that. What the wait holds up depends on when it happens:
+   1. While the daemon runs, a wait by that thread holds up only the daemon's output. The runtime still acts on the
+      daemon, and once the daemon has exited, the next case applies.
+   2. At the exit, the count waits for the thread's read to end, or waits in its own read, and the exit read waits
+      with it, so neither *onDaemonRun*'s *timeout* nor a cancel ends the wait. Item 4 case 2 reads without waiting.
+      For a daemon run as the same user, the count runs on a thread of the async runtime and blocks it, so on a
+      runtime with one thread every Session it runs stops too.
+
+   The prototype has not been run on Windows to find out. At the exit it reads at most 65,536 bytes of the pipe,
+   whatever `PeekNamedPipe` reports, after those the thread has already handed on.
 
    A child that leaves the group survives (item 4 below). The messages in the output the prototype takes as the
    instance's own count as item 4 case 3 says. For the re-entry test, a probe's success counts too, including one whose
